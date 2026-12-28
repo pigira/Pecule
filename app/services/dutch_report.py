@@ -75,12 +75,8 @@ class IncomeRow:
     income: Income
     gross_eur: float
     withheld_eur: float
-    credit_eur: float  # the part of a foreign tax that the treaty lets deduct
-    is_dutch: bool  # the Dutch dividend tax, an advance payment: deducted in full
-
-    @property
-    def deducted_eur(self) -> float:
-        return self.withheld_eur if self.is_dutch else self.credit_eur
+    credit_eur: float  # the part that is deducted: up to the treaty rate, or the Dutch one
+    is_dutch: bool  # by its ISIN: the Dutch dividend tax, an advance payment
 
     @property
     def is_dividend(self) -> bool:
@@ -123,16 +119,16 @@ class DutchReport:
     @property
     def foreign_credit_eur(self) -> float:
         """What the treaties let deduct, before the limit of the tax itself."""
-        return max(sum(row.credit_eur for row in self.income), 0.0)
+        return max(sum(row.credit_eur for row in self.income if not row.is_dutch), 0.0)
 
     @property
     def dutch_withheld_eur(self) -> float:
-        return sum(row.withheld_eur for row in self.income if row.is_dutch)
+        return sum(row.credit_eur for row in self.income if row.is_dutch)
 
     @property
     def uncredited_eur(self) -> float:
-        """Withheld abroad, above the treaty rate or without a known one."""
-        amount = sum(row.withheld_eur - row.credit_eur for row in self.income if not row.is_dutch)
+        """Withheld above the rate of the treaty or of the Dutch tax, or without a known one."""
+        amount = sum(row.withheld_eur - row.credit_eur for row in self.income)
         return amount if amount >= HALF_A_CENT else 0.0
 
     @property
@@ -351,14 +347,14 @@ def _last(known: _Known, day: date) -> tuple[date, float] | None:
 
 def _income_row(income: Income, rules: DutchRules) -> IncomeRow:
     """Everything received counts, gross, in every Envelope."""
-    rate = income.fx_rate or 1.0
-    gross_eur, withheld_eur = income.gross / rate, income.withholding / rate
+    fx_rate = income.fx_rate or 1.0
+    gross_eur, withheld_eur = income.gross / fx_rate, income.withholding / fx_rate
     source = (income.isin or "")[:2]
     is_dividend = income.type in tax_report.DIVIDENDS
     is_dutch = is_dividend and source == countries.NETHERLANDS
     credit_eur = 0.0
-    if is_dividend and not is_dutch:
-        credit_eur = taxation.credit_for_foreign_tax(
-            gross_eur, withheld_eur, treaty_rate=rules.treaty_rates.get(source)
-        )
+    if is_dividend:
+        # A company with a Dutch ISIN may be taxed elsewhere: more than the Dutch rate is not Dutch.
+        rate = rules.dividend_tax_rate if is_dutch else rules.treaty_rates.get(source)
+        credit_eur = taxation.credit_for_foreign_tax(gross_eur, withheld_eur, treaty_rate=rate)
     return IncomeRow(income, gross_eur, withheld_eur, credit_eur, is_dutch)

@@ -106,7 +106,7 @@ class PositionYear:
 class ActualReturn:
     changes_eur: float = 0.0  # of all the Positions
     income_eur: float = 0.0  # what the Envelopes received, gross
-    savings_interest_eur: float = 0.0
+    savings_interest_eur: float = 0.0  # with the FX result of the accounts: may be negative
     other_return_eur: float = 0.0
     debt_interest_eur: float = 0.0  # the only cost that is deducted
 

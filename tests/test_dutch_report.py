@@ -267,6 +267,33 @@ def test_a_typed_price_is_used_with_its_date(
     assert "PER Test" in page.split("À vérifier")[-1]
 
 
+def test_what_exceeds_the_dutch_dividend_tax_is_not_deducted(
+    client: TestClient, session: Session, settings: Settings
+) -> None:
+    """The ISIN starts with NL, but the company is taxed in Italy: 26 % withheld."""
+    broker = account(session, "CTO Berlin", "cto", "DE")
+    receive(session, broker, "dividende", date(2026, 6, 12), 100, 26, "NL0010273215", "Société")
+    report = build(session, settings)
+    assert report.dutch_withheld_eur == pytest.approx(15)
+    assert report.uncredited_eur == pytest.approx(11)
+    assert report.foreign_credit_eur == 0
+    assert "code ISIN commence par NL" in text_of(client.get(REPORT).text)
+
+
+def test_the_page_says_which_limit_of_the_foreign_credit_is_not_applied(
+    client: TestClient, fictional: dict
+) -> None:
+    assert "Pécule n'applique pas cette limite" in text_of(client.get(REPORT).text)
+
+
+def test_an_fx_loss_on_savings_lowers_the_actual_return(
+    client: TestClient, session: Session, settings: Settings
+) -> None:
+    client.post(DETAILS, data={**ALL_DETAILS, "savings_interest": "-300", "other_return": "1000"})
+    assert build(session, settings).actual.total_eur == pytest.approx(700)
+    assert "perte de change" in text_of(client.get(DETAILS).text)
+
+
 # ---- the year in progress ----------------------------------------------------------------
 
 

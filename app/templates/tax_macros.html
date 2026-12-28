@@ -125,7 +125,7 @@
     <td data-label="{{ t("Brut") }}">{{ row.gross_eur | money }}
       {% if income.currency != "EUR" %}<span class="cell-note">{{ income.gross | money(income.currency) }} ÷ {{ (income.fx_rate or 1) | rate }}</span>{% endif %}</td>
     <td data-label="{{ t("Retenue") }}">{{ row.withheld_eur | money }}</td>
-    <td data-label="{{ t("Crédit d'impôt") }}">{{ row.deducted_eur | money }}{% if row.is_dutch and row.withheld_eur %}<span class="cell-note">{{ t("impôt néerlandais") }}</span>{% endif %}</td>
+    <td data-label="{{ t("Crédit d'impôt") }}">{{ row.credit_eur | money }}{% if row.is_dutch and row.withheld_eur %}<span class="cell-note">{{ t("impôt néerlandais") }}</span>{% endif %}</td>
   </tr></tbody>
   {% endfor %}
 </table>

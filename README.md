@@ -219,7 +219,8 @@ is missing. When one French text has two meanings, a `##` suffix, never shown, t
   3 months, before that one per week, plus the last of each year and those of the days
   you traded.
 - They never replace an existing row, and never count as the current price: "Dernier
-  cours" and the "périmé" badge ignore them.
+  cours" and the "périmé" badge ignore them. One exception: the last price or rate of a past year,
+  when it was read on that very day, gives way to the close.
 - They are asked for after today's prices, not at the same time. When some cannot be fetched,
   the chart names them and offers "Réessayer". Once stored, no request is needed to draw a curve.
 

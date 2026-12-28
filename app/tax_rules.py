@@ -215,6 +215,7 @@ class DutchRules:
     # The most a country may withhold on dividends, by the start of the ISIN. A country that is
     # not there gives no credit.
     treaty_rates: Mapping[str, float]
+    dividend_tax_rate: float  # what a Dutch company withholds, an advance payment
     # The rates of savings and debts are only final after the end of the year.
     has_provisional_rates: bool
     sources: tuple[Source, ...]
@@ -246,6 +247,7 @@ NETHERLANDS_2026 = DutchRules(
     allowance_eur=59_357,
     debt_threshold_eur=3_800,
     treaty_rates=DUTCH_TREATY_RATES_2026,
+    dividend_tax_rate=0.15,
     has_provisional_rates=True,
     sources=(
         Source(
@@ -269,6 +271,12 @@ NETHERLANDS_2026 = DutchRules(
             "Formulier Opgaaf werkelijk rendement",
             "https://fiscaaldienstverleners.belastingdienst.nl/actueel/vraag-en-antwoord/"
             "formulier-opgaaf-werkelijk-rendement/",
+        ),
+        Source(
+            N_("Impôt néerlandais sur les dividendes : 15 %"),
+            "Dividendbelasting als u dividend uitkeert",
+            "https://www.belastingdienst.nl/wps/wcm/connect/bldcontentnl/belastingdienst/zakelijk/"
+            "winst/dividendbelasting/als_u_dividend_uitkeert/als_u_dividend_uitkeert",
         ),
         Source(
             N_("Biens à déclarer et cours du 1er janvier"),

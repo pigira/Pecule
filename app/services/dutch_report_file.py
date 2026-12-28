@@ -76,7 +76,7 @@ def report_csv(report: DutchReport) -> str:
                 "fx_rate": plain_number(income.fx_rate),
                 "gross_eur": number(line.gross_eur),
                 "withheld_eur": number(line.withheld_eur),
-                "credit_eur": number(line.deducted_eur),
+                "credit_eur": number(line.credit_eur),
                 "to_check": "fx_rate" if lacks_rate(income) else "",
             }
         )

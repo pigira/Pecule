@@ -37,7 +37,7 @@
         <p class="hint" id="partner-hint">{{ t("À deux, la part exonérée double. Écrivez alors ci-dessous les montants de vous deux.") }}</p>
       </div>
       {{ amount_field("savings", t("Épargne au 1er janvier {year}", year=year), t("Comptes bancaires et livrets, en France aussi, et les espèces chez vos courtiers.")) }}
-      {{ amount_field("savings_interest", t("Intérêts reçus sur cette épargne"), t("Ceux de l'année {year}, sauf ceux déjà importés dans Pécule. Ajoutez le gain de change des comptes en devise.", year=year)) }}
+      {{ amount_field("savings_interest", t("Intérêts reçus sur cette épargne"), t("Ceux de l'année {year}, sauf ceux déjà importés dans Pécule. Ajoutez le gain de change des comptes en devise, ou retirez la perte de change : le total peut être négatif.", year=year)) }}
       {{ amount_field("other_assets", t("Autres biens au 1er janvier {year}", year=year), t("Placements absents de Pécule, cryptomonnaies, résidence secondaire. Pas votre résidence principale.")) }}
       {{ amount_field("other_return", t("Rendement réel de ces autres biens"), t("Revenus et variation de valeur sur l'année. Un montant négatif est une perte. Pour une résidence secondaire que vous utilisez, ajoutez la « bijtelling eigen gebruik ».")) }}
       {{ amount_field("debts", t("Dettes au 1er janvier {year}", year=year), t("Sans le prêt de votre résidence principale. Pécule applique le seuil lui-même.")) }}

@@ -410,14 +410,14 @@ class DutchTaxDetailsForm(BaseModel):
     what it earned or cost over the year. Empty: not filled in, which is not zero."""
 
     savings: OptionalDecimal = None
-    savings_interest: OptionalDecimal = None
+    savings_interest: OptionalDecimal = None  # with the FX result: may be a loss
     other_assets: OptionalDecimal = None
     other_return: OptionalDecimal = None  # may be a loss
     debts: OptionalDecimal = None
     debt_interest: OptionalDecimal = None
     partner: OptionalDecimal = None  # 1: a tax partner all year; 0: none
 
-    @field_validator("savings", "savings_interest", "other_assets", "debts", "debt_interest")
+    @field_validator("savings", "other_assets", "debts", "debt_interest")
     @classmethod
     def _amount(cls, value: float | None) -> float | None:
         return None if value is None else check_not_negative(value)

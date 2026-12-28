@@ -8,6 +8,8 @@ Rules
 * Not every close is stored: see `calc.days_to_keep`.
 * A backfilled row never replaces an existing one, and never counts as the current price or
   rate (`is_backfilled`). Today's row is left to the refresh (pricing.py).
+* One exception: the last row of a past year, when the refresh wrote it that very day, maybe
+  before the close. The Dutch Tax report values the whole portfolio with it.
 * The splits of each Asset are read again once a day, and after a restart: the past closes
   depend on them (app/splits.py).
 * A failed request is tried a second time at once (fetching.py). A failure never raises out of
@@ -20,7 +22,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.orm import Session, selectinload, sessionmaker
 
@@ -39,7 +41,7 @@ from app.providers.base import (
 from app.services import history, pricing
 from app.services.fetching import fetch_all
 from app.services.fx import is_fresh
-from app.timeutil import local_today, utc_now
+from app.timeutil import local_today, to_local, utc_now
 
 logger = logging.getLogger(__name__)
 
@@ -60,6 +62,7 @@ class Gap:
     end: date
     trade_days: frozenset[date]  # their closes are stored, whatever their age
     is_first: bool  # nothing was ever fetched for this history
+    to_confirm: frozenset[date] = frozenset()  # their rows are replaced by the close
 
 
 @dataclass
@@ -75,6 +78,12 @@ class _Need:
 class _Stored:
     known: set[date] = field(default_factory=set)
     backfilled: set[date] = field(default_factory=set)
+    same_day: set[date] = field(default_factory=set)  # written by the refresh, on that day
+
+    @property
+    def newest_current(self) -> date | None:
+        """The row of the current price or rate."""
+        return max(self.known - self.backfilled, default=None)
 
 
 @dataclass(frozen=True)
@@ -82,6 +91,7 @@ class _Asked:
     start: date
     end: date
     trade_days: frozenset[date]
+    to_confirm: frozenset[date]
 
 
 @dataclass
@@ -138,16 +148,23 @@ def find_gaps(session: Session, settings: Settings, now: datetime | None = None)
         return failure is not None and is_fresh(failure.attempted_at, now, ttl)
 
     assets = traded_assets(session).values()
-    stored = _stored_days(session)
+    yesterday = today - timedelta(days=1)
+    stored = _stored_days(session, settings.display_timezone)
     gaps = []
-    for key, need in _needs(assets, today - timedelta(days=1)).items():
+    for key, need in _needs(assets, yesterday).items():
         if has_just_failed(key):
             continue
         days = stored.get(key, _Stored())
-        start = _first_missing_day(need, days, _asked.get(key))
-        if start is not None:
+        asked = _asked.get(key)
+        to_confirm = _to_confirm(need, days, yesterday) - (asked.to_confirm if asked else set())
+        starts = [day - LONGEST_CLOSURE for day in to_confirm]
+        missing = _first_missing_day(need, days, asked)
+        if missing is not None:
+            starts.append(missing)
+        if starts:
             trade_days = frozenset(need.trade_days)
-            gaps.append(Gap(key, start, need.end, trade_days, not days.backfilled))
+            is_first = not days.backfilled
+            gaps.append(Gap(key, min(starts), need.end, trade_days, is_first, to_confirm))
     for asset in assets:
         key = ("split", asset.id)
         asked = _asked.get(key)
@@ -188,17 +205,38 @@ def _needs(assets: Iterable[Asset], yesterday: date) -> dict[Key, _Need]:
     return needs
 
 
-def _stored_days(session: Session) -> dict[Key, _Stored]:
+def _stored_days(session: Session, tz_name: str) -> dict[Key, _Stored]:
     stored: dict[Key, _Stored] = {}
-    prices = select(PriceHistory.asset_id, PriceHistory.price_date, PriceHistory.source)
-    rates = select(FxRate.currency, FxRate.rate_date, FxRate.source)
+    prices = select(
+        PriceHistory.asset_id, PriceHistory.price_date, PriceHistory.source, PriceHistory.fetched_at
+    )
+    rates = select(FxRate.currency, FxRate.rate_date, FxRate.source, FxRate.fetched_at)
     for kind, statement in (("price", prices), ("fx", rates)):
-        for owner, day, source in session.execute(statement):
+        for owner, day, source, fetched_at in session.execute(statement):
             days = stored.setdefault((kind, owner), _Stored())
             days.known.add(day)
             if source.endswith(BACKFILL_SUFFIX):
                 days.backfilled.add(day)
+            elif source != "manual" and to_local(fetched_at, tz_name).date() == day:
+                days.same_day.add(day)
     return stored
+
+
+def _to_confirm(need: _Need, stored: _Stored, yesterday: date) -> frozenset[date]:
+    """The last row of each past year, when it may date from before the close. Not the one that
+    is still the current price of an Asset held: a backfilled row never is."""
+    last_of_year: dict[int, date] = {}
+    for day in stored.known:
+        last_of_year[day.year] = max(day, last_of_year.get(day.year, day))
+    is_held = need.end == yesterday
+    return frozenset(
+        day
+        for day in last_of_year.values()
+        if day in stored.same_day
+        and date(day.year, 12, 31) <= yesterday
+        and need.start <= day <= need.end
+        and not (is_held and day == stored.newest_current)
+    )
 
 
 def _first_missing_day(need: _Need, stored: _Stored, asked: _Asked | None) -> date | None:
@@ -284,7 +322,8 @@ def _remember(gap: Gap) -> None:
     start, end = gap.start, gap.end
     if before is not None:
         start, end = min(start, before.start), max(end, before.end)
-    _asked[gap.key] = _Asked(start, end, gap.trade_days)
+    confirmed = gap.to_confirm | (before.to_confirm if before else frozenset())
+    _asked[gap.key] = _Asked(start, end, gap.trade_days, confirmed)
 
 
 def _store_splits(
@@ -336,6 +375,24 @@ def _store(
     common = {"source": source + BACKFILL_SUFFIX, "fetched_at": now}
     if not kept:
         return None
+    # A day without trading takes the last value before it.
+    series = sorted(values.items())
+    closes = {day: calc.last_at(series, day) for day in gap.to_confirm}
+    for day, value in closes.items():
+        if value is None:
+            continue
+        if kind == "price":
+            session.execute(
+                update(PriceHistory)
+                .where(PriceHistory.asset_id == owner, PriceHistory.price_date == day)
+                .values(price=value, **common)
+            )
+        else:
+            session.execute(
+                update(FxRate)
+                .where(FxRate.currency == owner, FxRate.rate_date == day)
+                .values(rate=value, **common)
+            )
     if kind == "price":
         rows = [{"asset_id": owner, "price_date": d, "price": values[d], **common} for d in kept]
         session.execute(insert(PriceHistory).on_conflict_do_nothing(), rows)

@@ -157,8 +157,10 @@
     <li>{{ t("Actions d'employeur : seules celles déjà acquises sont comptées. Pécule ne connaît pas celles qui ne le sont pas encore.") }}</li>
     {% if report.has_espp %}<li>{{ t("Achats ESPP : comptés au prix du marché, car la décote est imposée comme un salaire. Vérifiez-le sur vos documents d'employeur.") }}</li>{% endif %}
     {% if report.has_old_prices %}<li>{{ t("Certains titres n'ont pas de cours récent : la date du cours utilisé est indiquée dans le tableau.") }}</li>{% endif %}
-    {% if report.foreign_credit_eur %}<li>{{ t("Le crédit d'impôt étranger ne dépasse ni le taux de la convention, ni l'impôt lui-même. Ce qui dépasse l'impôt se reporte sur une année suivante, ce que Pécule ne suit pas.") }}</li>{% endif %}
-    {% if report.uncredited_eur %}<li>{{ t("{amount} retenus à l'étranger ne sont pas déduits : au-delà du taux de la convention, pays sans taux connu, ou retenue sur autre chose qu'un dividende.", amount=report.uncredited_eur | money) }}</li>{% endif %}
+    {% if report.foreign_credit_eur %}<li>{{ t("Le crédit d'impôt étranger ne dépasse ni le taux de la convention, ni l'impôt lui-même. Ce qui dépasse l'impôt se reporte sur une année suivante, ce que Pécule ne suit pas.") }}</li>
+    <li>{{ t("Une page officielle limite aussi ce crédit à la part étrangère de vos revenus, sans dire comment la calculer ici. Pécule n'applique pas cette limite : le crédit réel peut être plus bas.") }}</li>{% endif %}
+    {% if report.income | selectattr("is_dutch") | list %}<li>{{ t("Un dividende est compté comme néerlandais quand son code ISIN commence par NL. Si la société est imposée dans un autre pays, sa retenue n'est pas un impôt néerlandais : vérifiez-le.") }}</li>{% endif %}
+    {% if report.uncredited_eur %}<li>{{ t("{amount} de retenues ne sont pas déduits : au-delà du taux de la convention ou de l'impôt néerlandais, pays sans taux connu, ou retenue sur autre chose qu'un dividende.", amount=report.uncredited_eur | money) }}</li>{% endif %}
     {% if report.wealth.has_partner %}<li>{{ t("L'impôt est celui de vous deux ensemble. Chaque partenaire déclare la part de son choix.") }}</li>{% endif %}
   </ul>
 </section>
