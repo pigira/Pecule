@@ -163,7 +163,8 @@ Figures that help fill in a tax return. They are estimates, never subtracted fro
 
 **Tax report**:
 What a tax return needs for one Tax country and one calendar year: the amounts to declare, their detail, the estimated tax, and whatever is missing to be complete. Called "Rapport fiscal" in the interface.
-_Avoid_: Tax return, declaration
+It covers what Pécule holds for that year, never a scenario.
+_Avoid_: Tax return, declaration, simulation
 
 **Tax country**:
 The country whose rules a Tax report applies: France or the Netherlands. It is chosen for each report, together with its year.
@@ -177,8 +178,24 @@ _Avoid_: Spouse, household
 The gain or loss on a Sale as the Tax country counts it: in France, at the weighted average acquisition price. It is not the Realized P/L, which follows FIFO.
 _Avoid_: Realized gain, capital gain
 
+**Carried-forward loss**:
+A net loss on the Sales of an earlier year, not used yet, that lowers the Taxable gain of a later one in France, for ten years. Called "Moins-value reportable" in the interface.
+_Avoid_: Prior loss, tax credit
+
+**Flat tax**:
+The French tax at one rate on dividends, interest and Taxable gains, whatever the rest of the household earns. It applies unless the household chooses the Progressive scale. Called "Taux forfaitaire" in the interface.
+_Avoid_: PFU (in prose), withholding
+
+**Progressive scale**:
+The French income tax by brackets, which a household may choose for a year instead of the Flat tax, for all its dividends, interest and Taxable gains at once. Called "Barème progressif" in the interface.
+_Avoid_: Marginal rate, option 2OP (in prose)
+
+**Household taxable income**:
+What a French household is taxed on for a year at the Progressive scale, apart from the investments held in Pécule. It is typed, never computed. Called "Revenu imposable du foyer" in the interface.
+_Avoid_: Income (money received from an Envelope), salary
+
 **Notional return**:
-The return the Netherlands assumes on the wealth held on 1 January, whatever it actually earned. Called "Rendement fictif" in the interface.
+The return the Netherlands assumes on the wealth held on 1 January, whatever it actually earned. For 2020 to 2022 it has two methods, the old one by brackets and the new one by kind of wealth. Called "Rendement fictif" in the interface.
 _Avoid_: Deemed return, theoretical gain
 
 **Actual return**:
