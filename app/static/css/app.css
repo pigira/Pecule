@@ -1211,7 +1211,7 @@ input[type="file"] { max-width: 100%; }
   .lots .origin-total > .col-quantity { grid-row: 2; text-align: left; font-weight: 500; }
   .lots .origin-total > td.col-quantity[data-label]::before { position: static; display: inline; width: auto; height: auto; margin: 0 8px 0 0; clip-path: none; font-size: inherit; font-weight: 500; }
   .lots .origin-total > .col-pl { grid-column: 1 / -1; }
-  .lots .lots-more { display: block; }
+  .lots .lots-more { display: block; padding: 10px 0; }
 }
 
 /* ---- Dividendes ---- */
