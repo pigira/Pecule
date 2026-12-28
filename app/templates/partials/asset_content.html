@@ -1,29 +1,24 @@
 {# The page of one Asset ("fiche"). Its key figures and its chart are those of the dashboard
    with the Asset selected from "Tous". Like the dashboard, it is the #portfolio-content that
    the HTMX endpoints answer with when something changes. #}
-{% from "macros.html" import icon, pl, pl_cell, gain_label, period_gain, local_perf_title, fx_effect_title %}
-{% from "portfolio_macros.html" import annual_cost_figure, exit_cost_figure, discount_tip, discount_note, income_table, position_summary, row_actions, row_toggle, sales_table with context %}
+{% from "macros.html" import flash_error_message, icon, pl, pl_cell, gain_label, period_gain, local_perf_title, fx_effect_title %}
+{% from "portfolio_macros.html" import annual_cost_figure, exit_cost_figure, discount_tip, discount_note, fold_button, fold_rows, income_table, position_summary, row_actions, row_toggle, sales_table, sell_choices, sell_url with context %}
 {% set asset = page.asset %}
 {% set position = page.position %}
 {% set page_url = asset_url(asset) %}
-
-{% macro sell_url(envelope) -%}
-{{ coming_from("/sales/new?asset_id=%d&envelope_id=%d" | format(asset.id, envelope.id), asset.id) }}
-{%- endmacro %}
+{% set this_page = AssetPage(asset.id) %}
 
 {# A link, or a menu that asks which Envelope when several hold the Asset, like the "⋯" menu
    of the dashboard. #}
 {% macro sell_action(open_quantities) -%}
 {% if open_quantities | length == 1 %}
-<a class="btn btn-quiet" href="{{ sell_url(open_quantities[0][0]) }}">{{ t("Vendre") }}</a>
+<a class="btn btn-quiet" href="{{ sell_url(asset, open_quantities[0][0], this_page) }}">{{ t("Vendre") }}</a>
 {% else %}
 <button type="button" class="btn btn-quiet more-button" id="sell-button" popovertarget="sell-menu">{{ t("Vendre") }}{{ icon("chevron") }}</button>
 <div class="menu" id="sell-menu" popover role="group" aria-labelledby="sell-from">
   <p id="sell-from">{{ t("Vendre depuis quel compte ?") }}</p>
   <ul>
-    {% for envelope, quantity in open_quantities %}
-    <li><a href="{{ sell_url(envelope) }}"><span>{{ envelope.name }}</span> <span class="menu-note">{{ quantity | qty }}</span></a></li>
-    {% endfor %}
+    {{ sell_choices(asset, open_quantities, this_page) }}
   </ul>
 </div>
 {% endif %}
@@ -52,7 +47,7 @@
         {%- else %}{{ nothing_left }}{% endif -%}
       </td>
       <td class="col-actions">
-        {%- if position %}<a class="btn btn-quiet" href="{{ sell_url(entry.envelope) }}">{{ t("Vendre") }}<span class="sr-only"> {{ t("depuis {envelope}", envelope=entry.envelope.name) }}</span></a>{% endif -%}
+        {%- if position %}<a class="btn btn-quiet" href="{{ sell_url(asset, entry.envelope, this_page) }}">{{ t("Vendre") }}<span class="sr-only"> {{ t("depuis {envelope}", envelope=entry.envelope.name) }}</span></a>{% endif -%}
       </td>
     </tr>
   </tbody>
@@ -71,7 +66,7 @@
       <td class="row-more" data-label="{{ t("Prix unitaire") }}">{{ transaction.unit_price | price(asset.currency) }}</td>
       <td data-label="{{ t("Valeur (EUR)") }}" class="col-net">{% if result %}<span class="net">{{ result.value_eur | money }}</span>{% else %}<span class="net">{{ nothing_left }}</span>{% endif %}</td>
       <td data-label="{{ t("Plus-value latente") }}" class="col-pl">{% if result %}{{ pl(result.pl_eur, result.pl_pct) }}{% else %}<span class="pl">{{ nothing_left }}</span>{% endif %}</td>
-      <td class="col-actions row-more"><div class="actions">{{ row_actions(transaction, asset, opened_from=asset.id, is_last=page.has_single_transaction) }}</div></td>
+      <td class="col-actions row-more"><div class="actions">{{ row_actions(transaction, asset, opened_from=this_page, is_last=page.has_single_transaction) }}</div></td>
     </tr>
     <tr class="lot-details" id="{{ key }}-details" :hidden="!$store.ui.isOpen('{{ key }}')" hidden>
       <td colspan="6">
@@ -98,9 +93,7 @@
 {% set nothing_left %}<span aria-hidden="true">—</span><span class="sr-only">{{ t("sans objet") }}</span>{% endset %}
 
 <div id="portfolio-content" class="portfolio" {% if oob %}hx-swap-oob="true" {% endif %}data-url="{{ page_url }}">
-{% if flash_error %}
-<p class="flash flash-error" role="alert">{{ icon("alert") }}{{ flash_error }}</p>
-{% endif %}
+{{ flash_error_message(flash_error) }}
 
 <header class="asset-header">
   <a class="back-link" href="/"><span aria-hidden="true">‹ </span>{{ t("Portefeuille") }}</a>
@@ -108,7 +101,7 @@
   <p class="tip-area"><span class="badge badge-warn has-tip" tabindex="0" data-tip="{{ position.warnings | join(' · ') }}">{{ icon("alert") }}{{ t("périmé") }}<span class="sr-only">{{ t(" : {details}", details=position.warnings | join(t(" ; "))) }}</span></span></p>
   {% endif %}
   <div class="asset-actions">
-    <a class="btn btn-quiet" href="{{ coming_from("/lots/new?asset_id=%d" | format(asset.id), asset.id) }}">{{ icon("plus") }}{{ t("Ajouter un achat") }}</a>
+    <a class="btn btn-quiet" href="{{ coming_from("/lots/new?asset_id=%d" | format(asset.id), this_page) }}">{{ icon("plus") }}{{ t("Ajouter un achat") }}</a>
     {% if position %}{{ sell_action(position.open_quantities) }}{% endif %}
   </div>
 </header>
@@ -175,11 +168,9 @@
     {% if group.more_lots %}
     {% set key = "lots-more-" ~ group.origin %}
     <tbody>
-      <tr class="lots-more"><td colspan="6"><button type="button" class="btn btn-quiet more-button" id="{{ key }}-button" aria-controls="{{ key }}"
-          @click="$store.ui.toggle('{{ key }}')"
-          :aria-expanded="$store.ui.isOpen('{{ key }}')" aria-expanded="false">{{ tn(group.more_lots | length, "Voir {count} autre", "Voir les {count} autres") }}{% if names_origins %}<span class="sr-only"> – {{ origin }}</span>{% endif %}{{ icon("chevron") }}</button></td></tr>
+      <tr class="lots-more"><td colspan="6"><button type="button" class="btn btn-quiet more-button" {{ fold_button(key) }}>{{ tn(group.more_lots | length, "Voir {count} autre", "Voir les {count} autres") }}{% if names_origins %}<span class="sr-only"> – {{ origin }}</span>{% endif %}{{ icon("chevron") }}</button></td></tr>
     </tbody>
-    <tbody class="history-rows" id="{{ key }}" :hidden="!$store.ui.isOpen('{{ key }}')" hidden>
+    <tbody class="history-rows" {{ fold_rows(key) }}>
       {% for lot in group.more_lots %}
       {{ lot_row(lot) }}
       {% endfor %}
@@ -200,11 +191,9 @@
     {% endfor %}
     {% if page.sold_lots %}
     <tbody class="year">
-      <tr class="year-row"><th colspan="6" scope="colgroup"><button type="button" class="year-toggle" id="lots-sold-button" aria-controls="lots-sold"
-          @click="$store.ui.toggle('lots-sold')"
-          :aria-expanded="$store.ui.isOpen('lots-sold')" aria-expanded="false">{{ icon("chevron") }}{{ tn(page.sold_lots | length, "{count} achat vendu en totalité", "{count} achats vendus en totalité") }}</button></th></tr>
+      <tr class="year-row"><th colspan="6" scope="colgroup"><button type="button" class="year-toggle" {{ fold_button("lots-sold") }}>{{ icon("chevron") }}{{ tn(page.sold_lots | length, "{count} achat vendu en totalité", "{count} achats vendus en totalité") }}</button></th></tr>
     </tbody>
-    <tbody class="history-rows" id="lots-sold" :hidden="!$store.ui.isOpen('lots-sold')" hidden>
+    <tbody class="history-rows" {{ fold_rows("lots-sold") }}>
       {% for lot in page.sold_lots %}
       {{ lot_row(lot, names_origin=names_origins) }}
       {% endfor %}
@@ -218,7 +207,7 @@
   <header class="card-header">
     <h2 id="sales-title" class="card-title">{{ t("Ventes") }}</h2>
   </header>
-  {{ sales_table(view.sales, sales_years, names_asset=false, opened_from=asset.id) }}
+  {{ sales_table(view.sales, sales_years, names_asset=false, opened_from=this_page) }}
 </section>
 {% endif %}
 

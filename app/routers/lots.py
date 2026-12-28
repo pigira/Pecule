@@ -25,18 +25,19 @@ from app.timeutil import local_today
 from app.web import (
     confirm,
     fee_schedule,
-    from_asset,
     fx_field_context,
     get_fx_provider,
     get_price_provider,
     get_settings,
     is_private,
+    opened_from,
     page_context,
     read_form,
     redirect_after_save,
     render,
     render_current_content,
     trade_form_state,
+    trade_message,
     trade_values,
 )
 
@@ -104,7 +105,7 @@ def create_lot(
     # Fetch the price (and FX rate) of a newly added asset right away. Assets
     # refreshed recently are skipped, and a provider failure is not an error here.
     pricing.refresh_all(session, price_provider, fx_provider, settings)
-    message = _done(N_("Achat enregistré : {name}, {date}"), lot)
+    message = trade_message(N_("Achat enregistré : {name}, {date}"), lot)
     return confirm(redirect_after_save(request, lot.asset), message)
 
 
@@ -143,7 +144,7 @@ def delete_lot(
 ) -> Response:
     """HTMX: delete the lot and answer with the page it was asked from."""
     lot = _get_lot_or_404(session, lot_id)
-    message = _done(N_("Achat supprimé : {name}, {date}"), lot)
+    message = trade_message(N_("Achat supprimé : {name}, {date}"), lot)
     try:
         lots.delete_lot(session, lot)
     except FormError as exc:
@@ -161,12 +162,8 @@ def _validate(data: dict[str, str], settings: Settings) -> LotForm:
     return LotForm.model_validate(data, context={"today": today})
 
 
-def _done(text: str, lot: Transaction) -> str:
-    return t(text, name=lot.asset.name, date=format_date(lot.trade_date))
-
-
 def _confirm_edit(request: Request, lot: Transaction) -> Response:
-    message = _done(N_("Achat modifié : {name}, {date}"), lot)
+    message = trade_message(N_("Achat modifié : {name}, {date}"), lot)
     return confirm(redirect_after_save(request, lot.asset), message)
 
 
@@ -204,7 +201,7 @@ def _render_split_form(
         "portfolio",
         lot=lot,
         errors=errors or {},
-        from_asset=from_asset(request),
+        opened_from=opened_from(request),
         form_state={"quantity": typed, "cost": lot.quantity * lot.unit_price},
     )
     return render(request, "lot_split_form.html", context, status_code=422 if errors else 200)
@@ -312,7 +309,7 @@ def _render_form(
         "portfolio" if lot else "add",  # which sidebar entry is highlighted
         values=values,
         errors=errors or {},
-        from_asset=from_asset(request),
+        opened_from=opened_from(request),
         lot=lot,
         known_assets=known_assets,
         envelopes=envelope_list,

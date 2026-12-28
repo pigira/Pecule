@@ -23,7 +23,7 @@
 {%- endmacro %}
 
 {% block content %}
-<form class="lot-form" method="post" action="{{ coming_from('/lots/%d' | format(lot.id) if lot else '/lots', from_asset) }}" novalidate
+<form class="lot-form" method="post" action="{{ coming_from('/lots/%d' | format(lot.id) if lot else '/lots', opened_from) }}" novalidate
       x-data='lotForm({{ form_state | tojson }})'>
   {{ language_field() }}
 
@@ -255,7 +255,7 @@
 
   <div class="form-actions">
     <button type="submit" class="btn btn-primary" :hidden="isSearching"{% if is_searching %} hidden{% endif %}>{{ icon("check") }}{{ t("Enregistrer les modifications") if lot else t("Enregistrer l'achat") }}</button>
-    <a class="btn" href="{{ way_back(from_asset) }}">{{ t("Annuler") }}</a>
+    <a class="btn" href="{{ way_back(opened_from) }}">{{ t("Annuler") }}</a>
   </div>
 </form>
 {% endblock %}

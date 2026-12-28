@@ -5,7 +5,7 @@
 {% block heading %}{{ t("Corriger la quantité") }}{% endblock %}
 
 {% block content %}
-<form class="lot-form" method="post" action="{{ coming_from('/lots/%d' | format(lot.id), from_asset) }}" novalidate
+<form class="lot-form" method="post" action="{{ coming_from('/lots/%d' | format(lot.id), opened_from) }}" novalidate
       x-data='splitForm({{ form_state | tojson }})'>
   {{ language_field() }}
   {% if errors %}
@@ -34,7 +34,7 @@
   </section>
   <div class="form-actions">
     <button type="submit" class="btn btn-primary">{{ icon("check") }}{{ t("Enregistrer la correction") }}</button>
-    <a class="btn" href="{{ way_back(from_asset) }}">{{ t("Annuler") }}</a>
+    <a class="btn" href="{{ way_back(opened_from) }}">{{ t("Annuler") }}</a>
   </div>
 </form>
 {% endblock %}
