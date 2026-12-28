@@ -258,9 +258,9 @@ def test_the_page_is_reached_from_the_menu_the_expanded_row_and_the_sales(
     details = row.split('class="details-row"')[1]
     for place in (menu, details):
         assert re.search(rf'<a[^>]*href="/assets/{MSFT}"[^>]*>\s*Ouvrir la fiche', place)
-    # The only way to an Asset sold in full.
-    assert f'href="/assets/{SOLD}"' not in rows
-    assert section(html, "sales-title").count(f'href="/assets/{SOLD}"') == 2
+    # "Ventes" is the only way to an Asset sold in full.
+    assert f'href="/assets/{SOLD}"' not in html
+    assert page(client, "/ventes").count(f'href="/assets/{SOLD}"') == 2
 
 
 def test_a_refresh_and_a_new_price_stay_on_the_page(three_assets: None, client: TestClient) -> None:

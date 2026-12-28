@@ -210,7 +210,7 @@ def test_an_envelope_filters_the_whole_page(three_envelopes: None, client: TestC
     assert f"1 position · 35,08{NBSP}% du portefeuille" in key_figures(html)
     assert "Plus-value réalisée" not in key_figures(html)
     assert "iShares" not in html
-    assert 'id="sales-title"' not in html
+    assert 'id="history-summary"' not in html
     assert breadcrumb(html) == ["Tous", "PEA"]
 
 
@@ -220,8 +220,7 @@ def test_an_envelope_with_only_closed_positions_shows_its_sales(
     html = page(client, f"/?envelope={CLOSED}")
     assert "Aucune position ouverte" in html
     assert f"+147,00{NBSP}€" in key_figures(html)
-    sales = html.split('id="sales-title"')[1]
-    assert sales.count("/edit") == 1 and "iShares" in sales
+    assert f'href="/ventes?envelope={CLOSED}"' in html.split('id="history-summary"')[1]
     assert 'id="allocation-title"' not in html
 
 
@@ -238,8 +237,8 @@ def test_a_row_selects_its_asset_and_expands(three_envelopes: None, client: Test
     assert "Quantité : 13" in key_figures(html)
     assert f"5{NNBSP}909,09{NBSP}€" in key_figures(html)
     # Only its own Sale is left.
-    sales = html.split('id="sales-title"')[1].split("</section>")[0]
-    assert "Microsoft" in sales and "iShares" not in sales
+    sales = html.split('id="history-summary"')[1].split("</section>")[0]
+    assert "1 vente," in sales and f'href="/ventes?asset={MSFT}"' in sales
 
     # A second click goes back up; the other row switches to its Asset.
     assert target(html, f"toggle-{MSFT}") == "/"

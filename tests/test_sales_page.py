@@ -8,17 +8,21 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from app.config import Settings
-from app.formatting import HIDDEN, NBSP
+from app.formatting import HIDDEN
 from app.models import Envelope
 from app.web import PRIVATE_COOKIE
-from tests.conftest import BASE_URL, EUR_ETF_LOT, MSFT_LOT_A, MSFT_SALE, OVERSOLD, add_lot, sell
+from tests.conftest import (
+    BASE_URL,
+    EUR_ETF_LOT,
+    MSFT_LOT_A,
+    MSFT_SALE,
+    OVERSOLD,
+    add_lot,
+    sell,
+    text_of,
+)
 
 ETF, MSFT = 1, 2  # ids of the Assets, in the order they are bought
-
-
-def text_of(markup: str) -> str:
-    """What is read, on one line."""
-    return " ".join(re.sub(r"<[^>]*>", " ", unescape(markup)).replace(NBSP, " ").split())
 
 
 def get(client: TestClient, url: str = "/ventes") -> str:

@@ -191,6 +191,7 @@ class PortfolioView:
     costs: calc.CostEstimate
     sales: list[SaleView]  # most recent first, Closed positions included
     income: list[Income]  # most recent first; with an Asset, only what belongs to it
+    income_this_year_eur: float  # net, the part of `income` paid since 1 January
     realized: calc.RealizedResult
     # These two stay at the level of the Envelope (or of the portfolio) when an Asset is
     # selected: they are where the others are, to switch to one of them.
@@ -419,6 +420,7 @@ def build_portfolio(
         position.progress = histories.progress(envelope_id=level_id, asset_id=position.asset.id)
     selected = {"envelope_id": level_id, "asset_id": asset.id if asset else None}
 
+    this_year = local_today(settings.display_timezone, now).year
     totals = calc.compute_portfolio([position.result for position in selected_positions])
     realized = calc.compute_realized([sale.result for sale in selected_sales])
     return PortfolioView(
@@ -434,6 +436,7 @@ def build_portfolio(
         costs=calc.add_up_costs([position.costs for position in selected_positions]),
         sales=selected_sales,
         income=income,
+        income_this_year_eur=sum(row.net_eur for row in income if row.pay_date.year == this_year),
         realized=realized,
         table=_build_table(level_positions, origin),
         allocations=_build_allocations(level_positions),

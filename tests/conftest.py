@@ -24,6 +24,7 @@ from sqlalchemy.orm import Session  # noqa: E402
 
 from app import seed_dividends  # noqa: E402
 from app.config import Settings  # noqa: E402
+from app.formatting import NBSP  # noqa: E402
 from app.main import create_app  # noqa: E402
 from app.models import Envelope, Transaction  # noqa: E402
 from app.schemas import EnvelopeForm, LotForm, SaleForm  # noqa: E402
@@ -197,6 +198,11 @@ def session(app: FastAPI) -> Iterator[Session]:
 def shown(markup: str) -> str:
     """Its text, for the Period the page starts with (YTD)."""
     return re.sub(r"<.*?>", "", re.sub(r"<span[^>]* hidden>.*?</span>", "", markup))
+
+
+def text_of(markup: str) -> str:
+    """What is read, on one line."""
+    return " ".join(re.sub(r"<[^>]*>", " ", unescape(markup)).replace(NBSP, " ").split())
 
 
 def lot_form(values: dict[str, str]) -> LotForm:
