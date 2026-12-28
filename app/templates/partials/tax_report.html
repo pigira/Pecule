@@ -110,7 +110,7 @@
 </section>
 
 {% if report.sales %}
-{% set figures = tn(report.sales | length, "{count} vente, plus-value totale {amount}", "{count} ventes, plus-value totale {amount}", amount=gain(report.gains.net_eur)) %}
+{% set figures = tn(report.sales | length, "{count} vente, total {amount}", "{count} ventes, total {amount}", amount=gain(report.gains.net_eur)) %}
 {% call reference_card("sales", t("Ventes de l'année"), figures, t("Au prix moyen pondéré de tous les achats du titre dans le compte, frais compris."), printed, class="positions-card") %}
   {% if report.espp_explains %}
   <p class="notice tax-note">{{ t("Les achats ESPP comptent ici au prix du marché, car la décote est imposée comme un salaire. Ailleurs, Pécule compte ce que vous avez payé : cet écart est définitif.") }}</p>
