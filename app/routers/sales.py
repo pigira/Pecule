@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from app.config import Settings
 from app.db import get_session
 from app.formatting import format_date, format_input_number, format_quantity
-from app.i18n import t
+from app.i18n import N_, t
 from app.models import Asset, Envelope, Transaction
 from app.providers.base import quoted_currency_code
 from app.schemas import SaleForm, form_errors
@@ -18,6 +18,7 @@ from app.services import history, sales
 from app.services.errors import FormError
 from app.timeutil import local_today
 from app.web import (
+    confirm,
     fee_schedule,
     fx_field_context,
     get_settings,
@@ -75,10 +76,11 @@ def create_sale(
 ):
     asset, envelope = _get_position_or_404(session, asset_id, envelope_id)
     try:
-        sales.create_sale(session, asset, envelope, _validate(data, settings))
+        sale = sales.create_sale(session, asset, envelope, _validate(data, settings))
     except (ValidationError, FormError) as exc:
         return _render_form(request, session, asset, envelope, values=data, errors=_messages(exc))
-    return redirect_after_save(request, asset)
+    message = _done(N_("Vente enregistrée : {name}, {date}"), sale)
+    return confirm(redirect_after_save(request, asset), message)
 
 
 @router.post("/sales/{sale_id}", response_class=HTMLResponse)
@@ -102,7 +104,8 @@ def update_sale(
             errors=_messages(exc),
             sale=sale,
         )
-    return redirect_after_save(request, sale.asset)
+    message = _done(N_("Vente modifiée : {name}, {date}"), sale)
+    return confirm(redirect_after_save(request, sale.asset), message)
 
 
 @router.delete("/sales/{sale_id}", response_class=HTMLResponse)
@@ -111,12 +114,13 @@ def delete_sale(
 ) -> Response:
     """HTMX: delete the Sale and answer with the page it was asked from."""
     sale = _get_sale_or_404(session, sale_id)
-    flash_error = None
+    message = _done(N_("Vente supprimée : {name}, {date}"), sale)
     try:
         sales.delete_sale(session, sale)
     except FormError as exc:
-        flash_error = exc.private_message if is_private(request) else exc.message
-    return render_current_content(request, session, flash_error)
+        refusal = exc.private_message if is_private(request) else exc.message
+        return render_current_content(request, session, refusal)
+    return confirm(render_current_content(request, session), message)
 
 
 # ---- helpers -----------------------------------------------------------------
@@ -125,6 +129,10 @@ def delete_sale(
 def _validate(data: dict[str, str], settings: Settings) -> SaleForm:
     today = local_today(settings.display_timezone)
     return SaleForm.model_validate(data, context={"today": today})
+
+
+def _done(text: str, sale: Transaction) -> str:
+    return t(text, name=sale.asset.name, date=format_date(sale.trade_date))
 
 
 def _messages(error: ValidationError | FormError) -> dict[str, str]:

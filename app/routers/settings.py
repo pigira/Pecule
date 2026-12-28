@@ -18,6 +18,7 @@ from app.services.errors import FormError
 from app.timeutil import local_today
 from app.web import (
     LANGUAGE_FIELD,
+    confirm,
     get_fx_provider,
     get_price_provider,
     get_settings,
@@ -76,13 +77,13 @@ def create_envelope(
     settings: Settings = Depends(get_settings),
 ):
     try:
-        envelopes.create_envelope(session, _validate(data, settings))
+        envelope = envelopes.create_envelope(session, _validate(data, settings))
     except ValidationError as exc:
         return _render_form(request, session, values=data, errors=form_errors(exc))
     except FormError as exc:
         session.rollback()
         return _render_form(request, session, values=data, errors={exc.field: exc.message})
-    return RedirectResponse("/settings", status_code=303)
+    return _back_to_settings(t("Compte ajouté : {name}", name=envelope.name))
 
 
 @router.post("/settings/envelopes/{envelope_id}", response_class=HTMLResponse)
@@ -103,7 +104,7 @@ def update_envelope(
         session.rollback()
         errors = {exc.field: exc.message}
         return _render_form(request, session, values=data, errors=errors, envelope=envelope)
-    return RedirectResponse("/settings", status_code=303)
+    return _back_to_settings(t("Compte modifié : {name}", name=envelope.name))
 
 
 @router.post("/settings/envelopes/{envelope_id}/defaults", response_class=HTMLResponse)
@@ -127,12 +128,14 @@ def reapply_defaults(
 def delete_envelope(
     request: Request, envelope_id: int, session: Session = Depends(get_session)
 ) -> HTMLResponse:
+    envelope = _get_envelope_or_404(session, envelope_id)
+    message = t("Compte supprimé : {name}", name=envelope.name)
     try:
-        envelopes.delete_envelope(session, _get_envelope_or_404(session, envelope_id))
+        envelopes.delete_envelope(session, envelope)
     except FormError as exc:
         session.rollback()
         return _render_settings(request, session, envelope_error=exc.message)
-    return RedirectResponse("/settings", status_code=303)
+    return _back_to_settings(message)
 
 
 # ---- helpers -----------------------------------------------------------------
@@ -142,6 +145,11 @@ def _validate(data: dict[str, str], settings: Settings) -> EnvelopeForm:
     """Validate the posted form; "today" is taken in the display time zone."""
     today = local_today(settings.display_timezone)
     return EnvelopeForm.model_validate(data, context={"today": today})
+
+
+def _back_to_settings(message: str) -> RedirectResponse:
+    """After a change to the Envelopes, which `message` confirms."""
+    return confirm(RedirectResponse("/settings", status_code=303), message)
 
 
 def _get_envelope_or_404(session: Session, envelope_id: int) -> Envelope:

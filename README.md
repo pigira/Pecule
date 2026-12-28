@@ -7,6 +7,10 @@ what it cost, what it is worth today and what selling has already earned, in EUR
   and the **Envelope** they were bought in ("compte" in the interface: PEA, CTO,
   assurance-vie…). Envelopes are managed in Paramètres, with their fees and the
   tax due on their gains if they were emptied today (defaults per type, editable).
+  "Ajouter un achat" first searches the assets you already know, by name, ticker or ISIN: a known one
+  takes one line, and only the purchase is left to type, in the Envelope of its last purchase.
+- **Confirmations**: every purchase, sale or Envelope added, edited or deleted, every income deleted
+  and every price typed is confirmed for 6 seconds, without any amount.
 - **Sales** are entered from the position they reduce ("Vendre"). They consume the
   oldest purchases of the same asset in the same Envelope first (FIFO), and can
   never exceed what was held on their date. The "Ventes" page (`/ventes`, opened from the

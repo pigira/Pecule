@@ -26,6 +26,7 @@ from app.services import backfill, expected, pricing
 from app.services.fx import get_rate_for_date
 from app.services.portfolio import last_refresh_at
 from app.web import (
+    confirm,
     current_address,
     current_content,
     get_fx_provider,
@@ -239,7 +240,8 @@ def set_manual_price(
         flash_error = flash_error or t(
             "Prix invalide pour {name} : saisissez un nombre supérieur à 0.", name=asset.name
         )
-    else:
-        pricing.set_manual_price(session, asset, value, settings)
+        return render_current_content(request, session, flash_error)
 
-    return render_current_content(request, session, flash_error)
+    pricing.set_manual_price(session, asset, value, settings)
+    message = t("Prix mis à jour : {name}", name=asset.name)
+    return confirm(render_current_content(request, session), message)

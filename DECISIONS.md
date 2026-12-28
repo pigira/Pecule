@@ -385,3 +385,18 @@ GitHub issue #68.
 | 245 | Per Origin, the 10 most recent open Lots, then "Voir les N autres". The Lots sold in full are together at the bottom, whatever their Origin, which is then among their figures. | The headings of the Origins are about what is left. |
 | 246 | A subtotal always covers every Lot of its Origin. Its cost is under its value, and its FX split stays visible. An Origin sold in full has no heading and no subtotal: it would be 0. | Nothing of a subtotal may depend on what is folded. The cost no longer has a column. |
 | 247 | A link to a row of a list opens the year it is in. | The purchase of a Reinvested dividend links to its Income, which may be in a folded year. |
+
+## A faster purchase form, and confirmations
+
+GitHub issue #69.
+
+| # | Decision | Why |
+|---|---|---|
+| 248 | "Ajouter un achat" asks "Quel actif ?" and shows nothing else until an Asset is chosen. The list holds 8 Assets at most, those held first, each with its ticker, exchange, currency and ISIN; the others are marked "non détenu". Enter chooses the only Asset found; with several, it goes to the list. | Two listings of one ISIN must never be mixed up by a key pressed too fast. "Non détenu" is also true of an Asset whose purchases were all deleted. |
+| 249 | "Nouvel actif" empties the fields and keeps an ISIN typed in the search. "Choisir un actif connu" goes back to the search. "Changer" keeps what was typed about the purchase. | Nothing should be typed twice. |
+| 250 | "Modifier les infos" opens the same fields as before, ISIN, exchange and currency included for a new purchase: typing another exchange there still creates another Asset. The line shows what the fields hold. | The issue only locks them on an existing purchase. |
+| 251 | The last purchase of an Asset, whose Envelope is suggested, is the latest by date, not the last one typed in. An Envelope chosen by hand stays when the Asset changes. | An old purchase may be typed in afterwards. The last Envelope used, for a new Asset, is still that of the last purchase typed in. |
+| 252 | A new purchase of a known foreign Asset gets the FX rate of the day as soon as the form opens. | It was left empty until the date changed: the form must only ask for the purchase. |
+| 253 | A refused purchase puts the focus on its first field in error. Editing a purchase moves no focus. | The field may be far below the message on a phone. An edit may be about any field. |
+| 254 | The confirmation travels in a cookie of 60 seconds, set by the answer to the change; the script shows it, then deletes it. It is never in a page, and leaving the page removes it. | In the page or its address, a reload or the Back button would show it again. The same way serves the forms and the deletions, even one that leads to another page. |
+| 255 | The confirmation of an Income gives its title, that of an Envelope its name, that of a price the Asset. A refusal removes a confirmation still on screen. | An Income may belong to no Asset. The old confirmation would seem to be about what was refused. |

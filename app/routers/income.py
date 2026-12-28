@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.config import Settings
 from app.db import get_session
+from app.formatting import format_date
 from app.i18n import t
 from app.models import Income
 from app.providers.base import FxProvider, PriceProvider
@@ -16,6 +17,7 @@ from app.services.errors import FormError
 from app.services.income_file import COLUMNS
 from app.services.income_import import ImportPlan, plan_import, run_import
 from app.web import (
+    confirm,
     get_fx_provider,
     get_price_provider,
     get_settings,
@@ -101,12 +103,16 @@ def delete_income(
     row = session.get(Income, income_id)
     if row is None:
         raise HTTPException(status_code=404, detail=t("Revenu introuvable"))
-    flash_error = None
+    # The title, as in the question asked before.
+    message = t(
+        "Revenu supprimé : {title}, {date}", title=row.title, date=format_date(row.pay_date)
+    )
     try:
         income.delete_income(session, row)
     except FormError as exc:
-        flash_error = exc.private_message if is_private(request) else exc.message
-    return render_current_content(request, session, flash_error)
+        refusal = exc.private_message if is_private(request) else exc.message
+        return render_current_content(request, session, refusal)
+    return confirm(render_current_content(request, session), message)
 
 
 # ---- helpers -----------------------------------------------------------------
