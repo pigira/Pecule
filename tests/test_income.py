@@ -500,11 +500,11 @@ def test_the_section_follows_the_selection(
 ) -> None:
     pea = envelope(session, "Demo PEA").id
     apple = session.scalar(select(Asset).where(Asset.ticker == "AAPL")).id
-    assert section(client.get("/").text).count('class="position"') == 17
+    assert section(client.get("/").text).count('class="position-row"') == 17
     assert f"225,62{NBSP}€ nets reçus" in section(client.get("/").text)
-    assert section(client.get(f"/?envelope={pea}").text).count('class="position"') == 3
-    assert section(client.get(f"/?asset={apple}").text).count('class="position"') == 6
-    assert section(client.get(f"/assets/{apple}").text).count('class="position"') == 6
+    assert section(client.get(f"/?envelope={pea}").text).count('class="position-row"') == 3
+    assert section(client.get(f"/?asset={apple}").text).count('class="position-row"') == 6
+    assert section(client.get(f"/assets/{apple}").text).count('class="position-row"') == 6
 
 
 def test_there_is_no_section_without_income(client: TestClient) -> None:
@@ -658,7 +658,7 @@ def test_an_account_with_income_only_is_in_the_bar(client: TestClient, session: 
     selected = client.get(f"/?envelope={default.id}")
     assert selected.status_code == 200
     assert 'id="history"' not in selected.text
-    assert section(selected.text).count('class="position"') == 1
+    assert section(selected.text).count('class="position-row"') == 1
 
 
 def test_a_portfolio_with_income_only(client: TestClient, session: Session) -> None:

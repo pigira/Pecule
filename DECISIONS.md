@@ -67,7 +67,7 @@ simplest option that seemed reasonable; the "why" is given so it can be revisite
 | 38 | The table next to the donut is the legend and the accessible equivalent of the chart. Two Assets with the same name get their ticker appended, there and in the positions table. | Colour alone must not carry identity, and a closed row no longer shows the ISIN and the ticker. |
 | 39 | Gains and losses always carry a sign and an arrow (one arrow for a € and % pair, #34). A value that rounds to 0,00 is neutral. | Never colour-only; no red "−0,00 €". |
 | 40 | Loading skeletons are used where content is fetched on demand (listing search, FX rate). During a refresh the dashboard keeps its figures, dimmed. | Replacing existing figures by placeholders would make the page jump. |
-| 41 | Below 760 px each Position and each Sale becomes a card. Up to 1400 px for Lots and 1240 px for Sales and "Positions par compte", they become grids of labelled values; the positions table has few enough columns to stay a table. Nothing scrolls sideways, except the Envelope bar, #113 and #143. | A Lot has nine columns: too many next to the sidebar. |
+| 41 | Below 760 px each Position and each Sale becomes a card. Up to 1400 px for Lots and 1240 px for Sales and "Positions par compte", they become grids of labelled values; the positions table has few enough columns to stay a table. Nothing scrolls sideways, except the Envelope bar, #113 and #143. The lists of Sales and Income have their own layout: see 234 (GitHub issue #66). | A Lot has nine columns: too many next to the sidebar. |
 | 232 | Paramètres shows "Comptes", "Vos données", "Affichage", then "Informations techniques", folded, which also holds the path of the database. | GitHub issue #70. What is used comes first; the technical settings are read-only. |
 
 ## Technical
@@ -251,7 +251,7 @@ simplest option that seemed reasonable; the "why" is given so it can be revisite
 | 157 | "Estimé" is under the amount per share, the status is about the date alone ("Date confirmée", "Date estimée"). | A confirmed date does not make the amount certain (GLOSSARY.md), and the amount per share stays visible in Private mode. |
 | 158 | A row without an amount in EUR (#150) shows "—", and the totals say how many they leave out. A month without any amount shows "—". The Position still counts in the cost of the yield. | The rule is "at least one row in the plan". The yield is then understated, and the note says why. |
 | 159 | The chart has one bar per year, years without Income included. The six Envelopes that received the most have a colour each, in that order; "Autres (n)" holds the rest. A filter never changes a colour. | Same palette and limit as "Répartition" (#37). A missing year would look like continuous Income. |
-| 160 | The history has no delete button. | Deleting an Income may delete a Lot: it stays beside the gains it changes, on the dashboard and on the page of the Asset. |
+| 160 | ~~The history has no delete button.~~ Superseded: each row can be deleted there (#238, GitHub issue #66). | Deleting an Income may delete a Lot: it stays beside the gains it changes, on the dashboard and on the page of the Asset. |
 | 161 | A refresh is due per Asset, 24 hours after its last request. The time of a request that failed, or that found nothing, is in memory only. | An Asset for which Yahoo has nothing would otherwise be asked for at each opening. A restart asks once more, as for the histories. |
 | 162 | After a failure, an Asset or a rate is asked for again when the page is opened `PRICE_TTL_MINUTES` later, or at once with "Réessayer" or "Actualiser". | Same rule as the prices. A rate that is not of today is due too: the plan is said to be at the rate of the day. |
 | 163 | The refresh replaces the key figures, "En attente" and the plan, never the history. | Yahoo never creates Income. A filter chosen meanwhile is not lost. |
@@ -349,3 +349,16 @@ GitHub issue #41. The rules were read in December 2026, for the wealth of 1 Janu
 | 225 | In Private mode, the share of the wealth that is taxed is hidden; the allowance and the debt threshold are not. | An exception to 122: beside the allowance, that share gives the wealth. The two amounts are written in the law. |
 | 226 | The last price and the last rate of a past year are replaced by the close when they were read on that very day. Not while they are the current price of an Asset still held. | An exception to 83: a price read during the session of 31 December would value the whole portfolio on 1 January. The other days only draw a curve. |
 | 227 | The interest on savings may be negative: it holds the FX result of the accounts in another currency. | The questions on the form "Opgaaf werkelijk rendement" count that result, a loss with a minus sign. |
+
+## History lists (Sales and Income)
+
+GitHub issue #66.
+
+| # | Decision | Why |
+|---|---|---|
+| 233 | Beyond 10 rows, "Ventes" and "Dividendes" group their list by year; the last year that has rows starts open. What is open is in the `ui` store, like "Plus de chiffres": a filter or a deletion keeps it, a page load forgets it. The lists of the dashboard and of the page of an Asset have the new rows, but no groups yet. | GitHub issue #66. The dashboard loses its lists with #67, and the page of an Asset gets the groups with #68. |
+| 234 | Above 860 px, a list is a table whose headers stay under the top bar. Up to 1240 px, the Envelope goes under the name of the Asset. Up to 860 px, a row takes two lines, as on a phone. | Headers need columns. Beside the sidebar, a list at 800 px is hardly wider than on a phone. |
+| 235 | On two lines, the name of the Asset is between the date and the amount, cut with "…". The amount of a Sale is what it brought, after fees, in EUR; that of an Income is its net, in its currency, as in the table. | The issue names the date and the amount only: on a list of several Assets, one could not tell the rows apart. Quantity and unit price are one tap away. |
+| 236 | "Ventes" (`/ventes`) marks "Portefeuille" in the navigation. Its forms go back there with the same filters: they carry ids (`from_sales=1&envelope=2`), not an address. | Same rule as the page of an Asset: nobody can make a form lead to another site. |
+| 237 | A filter without any row left stays, and a sentence says that nothing matches. Only an Envelope or an Asset that does not exist, or what is not a year, is ignored. | After deleting the last row of a filter, the whole list would appear under an address that says otherwise. |
+| 238 | After a deletion on "Dividendes", the whole page is redrawn. A refused one scrolls to its message, on every page. | An Income changes the key figures, the plan and the chart. The message is at the top, far from a row at the end of a list. |

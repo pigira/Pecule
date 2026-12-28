@@ -56,7 +56,7 @@
       <td data-label="{{ t("Coût (EUR)") }}">{% if lot.result %}{{ lot.result.cost_eur | money }}{% else %}{{ nothing_left }}{% endif %}</td>
       <td data-label="{{ t("Valeur (EUR)") }}">{% if lot.result %}{{ lot.result.value_eur | money }}{% else %}{{ nothing_left }}{% endif %}</td>
       <td data-label="{{ t("Plus-value latente") }}" class="col-pl">{% if lot.result %}{{ pl_cell(lot.result, is_foreign) }}{{ discount_note(lot.result, asset.currency) }}{% else %}{{ nothing_left }}{% endif %}</td>
-      <td class="col-actions"><div class="actions">{{ row_actions(transaction, asset, from_asset=asset.id, is_last=page.has_single_transaction) }}</div></td>
+      <td class="col-actions"><div class="actions">{{ row_actions(transaction, asset, opened_from=asset.id, is_last=page.has_single_transaction) }}</div></td>
     </tr>
 {%- endmacro %}
 {% set nothing_left %}<span aria-hidden="true">—</span><span class="sr-only">{{ t("sans objet") }}</span>{% endset %}
@@ -159,7 +159,7 @@
   <header class="card-header">
     <h2 id="sales-title" class="card-title">{{ t("Ventes") }}</h2>
   </header>
-  {{ sales_table(view.sales, names_asset=false, from_asset=asset.id) }}
+  {{ sales_table(view.sales, names_asset=false, opened_from=asset.id) }}
 </section>
 {% endif %}
 

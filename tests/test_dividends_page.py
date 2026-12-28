@@ -17,13 +17,14 @@ from app import timeutil
 from app.config import Settings
 from app.dividends import plan_months
 from app.formatting import HIDDEN, NBSP
-from app.models import Asset, DividendEvent, FxRate
+from app.models import Asset, DividendEvent, FxRate, Income
 from app.providers.base import FxQuote, ProviderError
 from app.providers.demo import DemoFxProvider
 from app.schemas import EnvelopeForm
-from app.services import dividends_page, envelopes, expected
+from app.services import dividends_page, envelopes, expected, sales
 from app.timeutil import utc_now
 from app.web import PRIVATE_COOKIE
+from tests.conftest import BASE_URL, sale_form
 from tests.test_dividends import Provider
 from tests.test_income import DEMO_FILE, HEADER, import_file, income_row
 
@@ -89,7 +90,7 @@ def section(page: str, name: str) -> str:
 def cells(markup: str) -> list[dict[str, str]]:
     """The rows of a table, by column."""
     markup = markup.replace('<td class="col-asset">', '<td data-label="Titre">')
-    rows = re.findall(r'<tr class="position-row">.*?</tr>', markup, re.DOTALL)
+    rows = re.findall(r'<tr class="position-row"[^>]*>.*?</tr>', markup, re.DOTALL)
     named = r'<td[^>]*data-label="([^"]*)"[^>]*>(.*?)</td>'
     return [{k: text_of(v) for k, v in re.findall(named, row, re.DOTALL)} for row in rows]
 
@@ -419,8 +420,16 @@ def test_filters_without_any_income(client: TestClient, imported: None) -> None:
 
 
 def test_unknown_filters_are_ignored(client: TestClient, imported: None) -> None:
-    page = get(client, "/dividendes?envelope=999&asset=x&year=1999")
-    assert len(cells(section(page, "received"))) == 17
+    for unknown in ("envelope=999&asset=x&year=y", f"asset=999&year={'9' * 40}"):
+        page = get(client, f"/dividendes?{unknown}")
+        assert len(cells(section(page, "received"))) == 17
+
+
+def test_a_year_without_income_is_not_ignored(client: TestClient, imported: None) -> None:
+    """The address may name one whose last Income was just deleted."""
+    history = section(get(client, "/dividendes?year=1999"), "received")
+    assert "Aucun revenu pour ces filtres" in text_of(history)
+    assert '<option value="1999" selected>' in history
 
 
 def test_a_year_without_income_stays_on_the_axis(client: TestClient) -> None:
@@ -444,6 +453,78 @@ def test_beyond_six_envelopes_the_smallest_are_together(
     last = option(page, "envelope", "Compte 8")
     [series] = chart(get(client, f"/dividendes?envelope={last}"))["series"]
     assert (series["label"], series["color_slot"]) == ("Compte 8", 0)
+
+
+def years(page: str) -> list[tuple[str, bool]]:
+    """What the row of each year says, and whether it is open."""
+    heads = re.findall(r'<tr class="year-row">.*?</tr>', section(page, "received"), re.DOTALL)
+    return [(text_of(head), 'aria-expanded="true"' in head) for head in heads]
+
+
+def test_a_long_history_is_grouped_by_year(client: TestClient, imported: None) -> None:
+    page = get(client)
+    assert years(page) == [
+        ("2026 5 revenus Total 29,62 €", True),
+        ("2025 12 revenus Total 196,00 €", False),
+    ]
+    cto = option(page, "envelope", "Demo CTO")
+    assert years(get(client, f"/dividendes?envelope={cto}")) == [
+        ("2026 5 revenus Total 29,62 €", True),
+        ("2025 8 revenus Total 69,00 €", False),
+    ]
+    assert years(get(client, f"/dividendes?envelope={cto}&year=2026")) == []
+    client.cookies.set(PRIVATE_COOKIE, "1")
+    assert [text for text, _ in years(get(client))] == [
+        f"2026 5 revenus Total {HIDDEN}",
+        f"2025 12 revenus Total {HIDDEN}",
+    ]
+
+
+def delete_income(client: TestClient, income_id: int, address: str) -> str:
+    answer = client.delete(f"/income/{income_id}", headers={"HX-Current-URL": BASE_URL + address})
+    assert answer.status_code == 200
+    assert answer.text.lstrip().startswith('<div class="portfolio" id="dividends-content"')
+    return answer.text
+
+
+def test_deleting_an_income_redraws_the_whole_page(
+    client: TestClient, session: Session, imported: None
+) -> None:
+    cto = option(get(client), "envelope", "Demo CTO")
+    address = f"/dividendes?envelope={cto}&year=2026"
+    page = get(client, address)
+    ids = re.findall(r'hx-delete="/income/(\d+)"', section(page, "received"))
+    assert len(ids) == 5
+    for income_id in ids[:4]:
+        page = delete_income(client, income_id, address)
+    left = session.get(Income, ids[4]).net_eur
+    shown = f"{left:.2f}".replace(".", ",") + " €"
+    assert key_figures(page)["Reçu en 2026"][0] == shown
+    assert f"1 revenu, {shown} nets" in text_of(section(page, "received"))
+    assert chart(page)["series"][0]["amounts"] == [pytest.approx(left)]
+
+    # The filters stay although nothing is left for them.
+    page = delete_income(client, ids[4], address)
+    assert "Aucun revenu pour ces filtres" in text_of(section(page, "received"))
+    assert '<option value="2026" selected>' in page
+    assert key_figures(page)["Reçu au total"][0] == "196,00 €"
+    assert '<option value="2026"' not in get(client)
+
+
+def test_a_deletion_that_a_sale_prevents_is_refused_with_its_message(
+    client: TestClient, session: Session, imported: None
+) -> None:
+    created = session.scalars(select(Income).where(Income.lot_created)).first()
+    lot = created.lot
+    rows = [row for row in lot.asset.transactions if row.envelope_id == lot.envelope_id]
+    # Everything is sold: nothing can be taken away.
+    values = {"trade_date": "29/06/2026", "quantity": str(sum(row.quantity for row in rows))}
+    form = sale_form({**values, "unit_price": "60", "fx_rate": "1.1"})
+    sales.create_sale(session, lot.asset, lot.envelope, form)
+    page = unescape(delete_income(client, created.id, "/dividendes"))
+    assert 'role="alert"' in page and "la vente du 29/06/2026" in page
+    assert len(cells(section(page, "received"))) == 17
+    assert 'role="alert"' not in get(client)
 
 
 def test_without_income_the_history_leads_to_the_import(client: TestClient) -> None:

@@ -19,10 +19,10 @@ from app.services.errors import FormError
 from app.timeutil import local_today
 from app.web import (
     fee_schedule,
-    from_asset,
     fx_field_context,
     get_settings,
     is_private,
+    opened_from,
     page_context,
     read_form,
     redirect_after_save,
@@ -181,7 +181,7 @@ def _render_form(
         session,
         "portfolio",
         errors=errors or {},
-        from_asset=from_asset(request),
+        opened_from=opened_from(request),
         sale=sale,
         asset=asset,
         envelope=envelope,
