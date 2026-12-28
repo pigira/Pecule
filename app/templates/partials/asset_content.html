@@ -7,6 +7,28 @@
 {% set position = page.position %}
 {% set page_url = asset_url(asset) %}
 
+{% macro sell_url(envelope) -%}
+{{ coming_from("/sales/new?asset_id=%d&envelope_id=%d" | format(asset.id, envelope.id), asset.id) }}
+{%- endmacro %}
+
+{# A link, or a menu that asks which Envelope when several hold the Asset, like the "⋯" menu
+   of the dashboard. #}
+{% macro sell_action(open_quantities) -%}
+{% if open_quantities | length == 1 %}
+<a class="btn btn-quiet" href="{{ sell_url(open_quantities[0][0]) }}">{{ t("Vendre") }}</a>
+{% else %}
+<button type="button" class="btn btn-quiet more-button" id="sell-button" popovertarget="sell-menu">{{ t("Vendre") }}{{ icon("chevron") }}</button>
+<div class="menu" id="sell-menu" popover role="group" aria-labelledby="sell-from">
+  <p id="sell-from">{{ t("Vendre depuis quel compte ?") }}</p>
+  <ul>
+    {% for envelope, quantity in open_quantities %}
+    <li><a href="{{ sell_url(envelope) }}"><span>{{ envelope.name }}</span> <span class="menu-note">{{ quantity | qty }}</span></a></li>
+    {% endfor %}
+  </ul>
+</div>
+{% endif %}
+{%- endmacro %}
+
 {# One line per Envelope that holds the Asset, or held it. #}
 {% macro envelope_row(entry) -%}
 {% set position = entry.position %}
@@ -30,7 +52,7 @@
         {%- else %}{{ nothing_left }}{% endif -%}
       </td>
       <td class="col-actions">
-        {%- if position %}<a class="btn btn-quiet" href="{{ coming_from("/sales/new?asset_id=%d&envelope_id=%d" | format(asset.id, entry.envelope.id), asset.id) }}">{{ t("Vendre") }}<span class="sr-only"> {{ t("depuis {envelope}", envelope=entry.envelope.name) }}</span></a>{% endif -%}
+        {%- if position %}<a class="btn btn-quiet" href="{{ sell_url(entry.envelope) }}">{{ t("Vendre") }}<span class="sr-only"> {{ t("depuis {envelope}", envelope=entry.envelope.name) }}</span></a>{% endif -%}
       </td>
     </tr>
   </tbody>
@@ -67,15 +89,14 @@
 {% endif %}
 
 <header class="asset-header">
-  <nav class="breadcrumb" aria-label="{{ t("Fil d'Ariane") }}">
-    <ol>
-      <li><a href="/">{{ t("Portefeuille") }}</a></li>
-      <li><span class="crumb" aria-current="page">{{ page.label }}</span></li>
-    </ol>
-  </nav>
+  <a class="back-link" href="/"><span aria-hidden="true">‹ </span>{{ t("Portefeuille") }}</a>
   {% if position and position.is_stale %}
   <p class="tip-area"><span class="badge badge-warn has-tip" tabindex="0" data-tip="{{ position.warnings | join(' · ') }}">{{ icon("alert") }}{{ t("périmé") }}<span class="sr-only">{{ t(" : {details}", details=position.warnings | join(t(" ; "))) }}</span></span></p>
   {% endif %}
+  <div class="asset-actions">
+    <a class="btn btn-quiet" href="{{ coming_from("/lots/new?asset_id=%d" | format(asset.id), asset.id) }}">{{ icon("plus") }}{{ t("Ajouter un achat") }}</a>
+    {% if position %}{{ sell_action(position.open_quantities) }}{% endif %}
+  </div>
 </header>
 
 {% include "partials/key_figures.html" %}
@@ -111,7 +132,6 @@
 <section class="card positions-card" aria-labelledby="lots-title">
   <header class="card-header">
     <h2 id="lots-title" class="card-title">{{ t("Achats") }}</h2>
-    <a class="btn btn-quiet" href="{{ coming_from("/lots/new?asset_id=%d" | format(asset.id), asset.id) }}">{{ icon("plus") }}{{ t("Ajouter un achat") }}</a>
   </header>
   <table class="positions lots">
     <caption class="sr-only">{{ t("Achats de {name}", name=page.label) }}</caption>

@@ -281,7 +281,6 @@ ENGLISH: dict[str, str] = {
     "Actif introuvable": "Asset not found",
     "Cet actif n'existe pas, ou n'a plus ni achat ni vente.": "This asset does not exist, or has no purchase or sale left.",
     "Retour au portefeuille": "Back to the portfolio",
-    "Fil d'Ariane": "Breadcrumb",
     "Positions par compte": "Positions by account",
     "position soldée": "closed position",
     "depuis {envelope}": "from {envelope}",

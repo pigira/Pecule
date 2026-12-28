@@ -166,6 +166,47 @@ def test_an_asset_sold_in_one_envelope_only_still_shows_it(
     assert asset_page.view.totals == build_portfolio(session, settings, asset_id=MSFT).totals
 
 
+# ---- its heading and its actions -----------------------------------------------------
+
+
+def actions(html: str) -> str:
+    return html.split('class="asset-actions"')[1].split("</header>")[0]
+
+
+def test_the_heading_is_the_name_of_the_asset(three_assets: None, client: TestClient) -> None:
+    html = page(client, f"/assets/{MSFT}")
+    heading = re.search(r"<h1.*?>(.*?)</h1>", html, re.S)[1]
+    assert 'title="Microsoft Corporation"' in heading  # it may be cut
+    assert "Microsoft Corporation" in re.sub(r"<.*?>", "", heading)
+    header = html.split('class="asset-header"')[1].split("</header>")[0]
+    assert re.search(r'<a class="back-link" href="/">.*?Portefeuille</a>', header)
+    assert 'class="breadcrumb"' not in html
+
+
+def test_buying_and_selling_start_from_the_top_of_the_page(
+    three_assets: None, client: TestClient
+) -> None:
+    html = page(client, f"/assets/{MSFT}")
+    buy = f'href="/lots/new?asset_id={MSFT}&from_asset={MSFT}"'
+    assert buy in actions(html)
+    assert buy not in section(html, "lots-title")
+    # Held in two Envelopes: a menu asks which one.
+    assert "Vendre depuis quel compte ?" in actions(html)
+    for envelope, left in ((DEFAULT, "8"), (PEA, "5")):
+        sell_url = f'href="/sales/new?asset_id={MSFT}&envelope_id={envelope}&from_asset={MSFT}"'
+        entry = actions(html).split(sell_url)[1].split("</a>")[0]
+        assert f'<span class="menu-note">{left}</span>' in entry
+        assert sell_url in section(html, "envelopes-title")
+
+    # In one Envelope: straight to its form.
+    alone = actions(page(client, f"/assets/{FUND}"))
+    assert f'href="/sales/new?asset_id={FUND}&envelope_id={DEFAULT}&from_asset={FUND}"' in alone
+    assert "popover" not in alone
+
+    sold = actions(page(client, f"/assets/{SOLD}"))
+    assert "Ajouter un achat" in sold and "Vendre" not in sold
+
+
 # ---- what else the page says ---------------------------------------------------------
 
 

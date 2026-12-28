@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block title %}{{ page.label }}{% endblock %}
-{% block heading %}{{ t("Fiche") }}{% endblock %}
+{% block heading %}<span title="{{ page.label }}">{{ page.label }}</span>{% endblock %}
 
 {% block content %}
 {% include "partials/auto_refresh.html" %}
