@@ -32,6 +32,8 @@ MAX_NAMED_SLICES = 6
 OTHER_SLICE_COLOR = 0  # colour slot of the neutral "Autres" slice
 # "Détailler" shows one curve less: they cross and stack, which a donut does not.
 MAX_NAMED_PARTS = 5
+# The page of an Asset shows this many Lots per Origin; the others are behind a button.
+MAX_SHOWN_LOTS = 10
 
 
 @dataclass(frozen=True)
@@ -48,6 +50,18 @@ class OriginGroupView:
     origin: str
     lots: list[LotView]
     result: calc.AssetResult
+
+    @property
+    def open_lots(self) -> list[LotView]:
+        return [lot for lot in self.lots if lot.result]
+
+    @property
+    def shown_lots(self) -> list[LotView]:
+        return self.open_lots[:MAX_SHOWN_LOTS]
+
+    @property
+    def more_lots(self) -> list[LotView]:
+        return self.open_lots[MAX_SHOWN_LOTS:]
 
 
 @dataclass
@@ -268,10 +282,19 @@ class AssetPageView:
 
     @property
     def origin_groups(self) -> list[OriginGroupView]:
-        """All its Lots, those sold in full included, the oldest first in each Origin."""
+        """All its Lots, those sold in full included, the most recent first in each Origin."""
+        return _by_origin(self._lots)
+
+    @property
+    def sold_lots(self) -> list[LotView]:
+        """Those sold in full, whatever their Origin, the most recent first."""
+        return [lot for lot in self._lots if not lot.result]
+
+    @property
+    def _lots(self) -> list[LotView]:
         open_lots = {lot.transaction.id: lot for lot in self.position.lots} if self.position else {}
-        lots = [row for row in self.asset.transactions if row.is_lot]
-        return _by_origin([open_lots.get(row.id) or LotView(row, None) for row in lots])
+        lots = [row for row in reversed(self.asset.transactions) if row.is_lot]
+        return [open_lots.get(row.id) or LotView(row, None) for row in lots]
 
     @property
     def has_single_transaction(self) -> bool:

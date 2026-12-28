@@ -19,7 +19,7 @@ PAGES = ["/", "/?envelope=1", "/?asset=1", "/?origin=standard", "/assets/1", "/a
 PER_SHARE = (
     r'data-label="(?:Prix unitaire|PRU)">.*?</td>'
     r"|<dt[^>]*>PRU</dt>.*?</dd>"
-    r"|Dernier cours</dt>.*?</dd>"
+    r"|(?:Dernier cours|Cours du marché)</dt>.*?</dd>"
 )
 
 
@@ -60,7 +60,7 @@ def test_quantities_are_hidden_and_prices_per_share_stay(
 ) -> None:
     client.cookies.set(PRIVATE_COOKIE, "1")
     page = unescape(client.get("/assets/1").text)
-    for label in ("Quantité", "Quantité achetée", "Restante"):
+    for label in ("Quantité", "Restante"):
         cells = re.findall(rf'data-label="{label}">(.*?)</td>', page)
         assert cells and all(cell.startswith(HIDDEN) for cell in cells), label
     assert f"400,00{NBSP}$" in page

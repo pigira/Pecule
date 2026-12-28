@@ -251,7 +251,13 @@ def asset_content(request: Request, session: Session, asset_id: str) -> dict[str
     page = build_asset_page(session, request.app.state.settings, known_id)
     if page is None:
         return None
-    return {"content_template": "partials/asset_content.html", "page": page, "view": page.view}
+    return {
+        "content_template": "partials/asset_content.html",
+        "page": page,
+        "view": page.view,
+        "sales_years": sales_page.sales_by_year(page.view.sales),
+        "income_years": dividends_page.income_by_year(page.view.income),
+    }
 
 
 def sales_content(request: Request, session: Session, query: Mapping[str, str]) -> dict[str, Any]:
