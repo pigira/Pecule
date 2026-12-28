@@ -665,6 +665,8 @@ This report describes the first version, before Envelopes, origins and sales.
   Past prices follow what you typed, by comparing your purchase prices with the closes of the day.
   A recorded split needs no such comparison. Yahoo must know it for the expected dividends to be
   right: its past amounts per share are taken as being in today's unit.
+  When Yahoo publishes a split of 2 or more without dividing the closes before it, Pécule divides
+  them itself.
   Purchases corrected for a very small allotment (5 % or less) are not recognized: enter such
   shares at 0 €.
 - Beyond 3 months, one close per week is stored: "1A" and "5A" can start from a close a few days

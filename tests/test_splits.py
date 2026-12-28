@@ -1,5 +1,6 @@
 """Past closes around a share split or an allotment of bonus shares."""
 
+from dataclasses import replace
 from datetime import date, datetime, timedelta
 
 import pytest
@@ -205,3 +206,98 @@ def test_a_failure_keeps_the_known_splits_and_is_said_once(
     assert len(result.curve.failed) == 1
     (stored,) = session.scalars(select(ShareSplitEvent))
     assert (stored.ex_date, stored.ratio) == (BONUS.ex_date, 1.1)
+
+
+# ---- closes that the provider did not divide -----------------------------------------------
+
+# Dated a week after the closes changed unit.
+LATE = ShareSplit(date(2026, 10, 19), 60)
+CHANGED_ON = date(2026, 10, 12)
+READ = date(2026, 11, 10)
+UNDIVIDED = [
+    Close(date(2026, 3, 2), 240.0, READ),
+    Close(date(2026, 10, 9), 288.0, READ),
+    Close(CHANGED_ON, 4.8, READ),
+    Close(date(2026, 10, 16), 4.7, READ),
+    Close(date(2026, 10, 19), 4.9, READ),
+]
+IN_NEW_UNIT = [4, 4.8, 4.8, 4.7, 4.9]
+
+
+def test_undivided_closes_are_divided_for_corrected_purchases() -> None:
+    trades = [Trade(date(2026, 3, 2), 4.0), Trade(date(2026, 10, 14), 4.75)]
+    assert match_quantities(UNDIVIDED, [LATE], trades) == pytest.approx(IN_NEW_UNIT)
+
+
+def test_undivided_closes_stay_for_purchases_kept_as_they_were() -> None:
+    trades = [Trade(date(2026, 3, 2), 240.0)]
+    assert match_quantities(UNDIVIDED, [LATE], trades) == pytest.approx([240, 288, 4.8, 4.7, 4.9])
+
+
+@pytest.mark.parametrize("recorded_on", [CHANGED_ON, LATE.ex_date])
+def test_undivided_closes_follow_a_recorded_split(recorded_on: date) -> None:
+    """In the unit of the quantities of each day: the old one until the day recorded."""
+    trades = [Trade(date(2026, 3, 2), 240.0)]
+    prices = match_quantities(UNDIVIDED, [LATE], trades, [ShareSplit(recorded_on, 60)])
+    assert prices == pytest.approx(
+        [
+            price * (60 if close.day < recorded_on else 1)
+            for close, price in zip(UNDIVIDED, IN_NEW_UNIT, strict=True)
+        ]
+    )
+
+
+def test_undivided_closes_read_before_and_after_the_split() -> None:
+    """Read day by day by the refresh, or all at once by the backfill."""
+    closes = [
+        replace(close, read_on=close.day) if index in (1, 3) else close
+        for index, close in enumerate(UNDIVIDED)
+    ]
+    trades = [Trade(date(2026, 3, 2), 4.0)]
+    assert match_quantities(closes, [LATE], trades) == pytest.approx(IN_NEW_UNIT)
+
+
+def test_a_group_of_shares_with_undivided_closes() -> None:
+    split = ShareSplit(LATE.ex_date, 0.1)
+    closes = [Close(date(2026, 10, 9), 3.0, READ), Close(CHANGED_ON, 31.0, READ)]
+    trades = [Trade(date(2026, 10, 9), 30.0)]
+    assert match_quantities(closes, [split], trades) == pytest.approx([30, 31])
+
+
+def test_a_fall_far_from_the_split_is_no_change_of_unit() -> None:
+    split = ShareSplit(LATE.ex_date, 2)
+    closes = [
+        Close(date(2026, 3, 2), 100.0, READ),
+        Close(date(2026, 3, 9), 50.0, READ),
+        Close(date(2026, 10, 9), 51.0, READ),
+        Close(date(2026, 10, 19), 52.0, READ),
+    ]
+    trades = [Trade(date(2026, 3, 2), 100.0)]
+    assert match_quantities(closes, [split], trades) == pytest.approx([100, 50, 51, 52])
+
+
+def test_the_curve_has_no_loss_when_the_closes_were_not_divided(
+    view, session: Session, settings: Settings
+) -> None:
+    class Undivided(Prices):
+        def get_history(self, ticker: str, start: date, end: date) -> PriceSeries:
+            series = MockProvider(TODAY).get_history(ticker, start, end)
+            points = [
+                PricePoint(p.day, p.close / (60 if p.day >= CHANGED_ON else 1))
+                for p in series.points
+            ]
+            return PriceSeries(points, series.currency, series.price_scale)
+
+        def get_quote(self, ticker: str):
+            quote = super().get_quote(ticker)
+            return replace(quote, price=quote.price / 60)
+
+    buy(session, settings, 600, quoted(BOUGHT) / 60)
+    prices = Undivided(LATE)
+    points = {point.day: point.value_eur for point in view(prices).curve.points}
+    assert min(points) < CHANGED_ON < max(points)
+    # The close of a Friday stands for the weekend.
+    weekdays = {day: value for day, value in points.items() if day.weekday() < 5}
+    assert len(weekdays) > 15
+    for day, value in weekdays.items():
+        assert value == pytest.approx(10 * quoted(day), rel=1e-3) or day == TODAY, day
