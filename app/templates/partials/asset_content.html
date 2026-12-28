@@ -43,7 +43,7 @@
       </td>
       <td data-label="{{ t("Coûts estimés") }}" class="col-costs tip-area">
         {%- if position %}{{ t("{amount} / an", amount=annual_cost_figure(position.costs)) }}
-        <span class="cell-note">{{ t("sortie {amount}", amount=exit_cost_figure(position.costs, position.envelopes_without_exit_tax, own_envelope=true)) }}</span>
+        <span class="cell-note">{{ t("sortie {amount}", amount=exit_cost_figure(position, own_envelope=true)) }}</span>
         {%- else %}{{ nothing_left }}{% endif -%}
       </td>
       <td class="col-actions">

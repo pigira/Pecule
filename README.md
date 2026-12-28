@@ -75,7 +75,10 @@ what it cost, what it is worth today and what selling has already earned, in EUR
   part of the P/L.
 - **Estimated costs**: what each Position costs per year (Envelope fees and the
   asset's ongoing charges) and what selling it today would cost (order fee and
-  tax on the gain), shown beside the P/L, never subtracted from it.
+  tax on the gain), shown beside the P/L, never subtracted from it. In a PEA, a PEA-PME or an
+  assurance-vie, that tax is on the total gain of the Envelope (realized gains and income
+  included), shared between its Positions by value; past withdrawals are ignored, which
+  overstates it.
 - **Private mode** (the eye in the top bar) hides every amount and quantity, and leaves the
   percentages and the prices per share. The forms and the CSV export hide nothing.
 - **Foreign currencies**: the P/L of a USD or GBP Position, purchase or sale is split

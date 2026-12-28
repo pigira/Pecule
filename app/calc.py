@@ -53,6 +53,9 @@ GLOSSARY.md). Percentages are given as typed (0.5 means 0.5 %), amounts in EUR.
     exit tax    = rate x max(0, sum over the Envelope of
                   (value - cost - discount already taxed - order fee)),
                   split over the Positions with a gain, in proportion to that gain
+    exit tax    = rate x max(0, Total gain of the Envelope
+    (Exit-taxed   - sum of (discount already taxed + order fee)),
+     Envelope)    split over the open Positions, in proportion to their value
     exit cost   = order fee + its share of the exit tax
 
 An Envelope whose exit tax is not filled in has an unknown tax (None), never 0. A
@@ -596,9 +599,16 @@ class CostEstimate:
 
 
 def estimate_costs(
-    positions: Sequence[Position], costs: EnvelopeCosts, opened_on: date, today: date
+    positions: Sequence[Position],
+    costs: EnvelopeCosts,
+    opened_on: date,
+    today: date,
+    *,
+    total_gain_eur: float | None = None,
 ) -> list[CostEstimate]:
-    """Estimated costs of each Position of one Envelope, in the order given."""
+    """Estimated costs of each open Position of one Envelope, in the order given.
+    `total_gain_eur`: for an Exit-taxed Envelope, its Total gain, which is what is taxed.
+    None: the tax is on the gain of the open Positions."""
     envelope_value = sum(position.value_eur for position in positions)
     envelope_fees = [
         (costs.management_fee_pct + costs.custody_fee_pct) / 100 * position.value_eur
@@ -610,7 +620,11 @@ def estimate_costs(
         max(costs.order_fee_pct / 100 * position.value_eur, costs.order_fee_min_eur)
         for position in positions
     ]
-    exit_taxes = _exit_tax_shares(positions, order_fees, costs.exit_tax, opened_on, today)
+    if costs.exit_tax is None:
+        exit_taxes: list[float | None] = [None] * len(positions)
+    else:
+        rate_pct = costs.exit_tax.rate_pct(opened_on, today)
+        exit_taxes = _exit_tax_shares(positions, order_fees, rate_pct, total_gain_eur)
     return [
         CostEstimate(
             annual_envelope_fees_eur=envelope_fee,
@@ -628,18 +642,22 @@ def estimate_costs(
 def _exit_tax_shares(
     positions: Sequence[Position],
     order_fees: Sequence[float],
-    exit_tax: ExitTax | None,
-    opened_on: date,
-    today: date,
+    rate_pct: float,
+    total_gain_eur: float | None,
 ) -> list[float | None]:
-    """The tax on the Envelope's net gain, split over the Positions with a gain."""
-    if exit_tax is None:
-        return [None] * len(positions)
+    """The tax of the Envelope, split over its Positions (see "Estimated costs" above)."""
+    if total_gain_eur is not None:
+        not_taxed = sum(position.taxed_discount_eur for position in positions) + sum(order_fees)
+        total_tax = rate_pct / 100 * max(0.0, total_gain_eur - not_taxed)
+        # Part of the gain belongs to Closed positions: only the values can share it out.
+        envelope_value = sum(position.value_eur for position in positions)
+        return [total_tax * safe_ratio(p.value_eur, envelope_value) for p in positions]
+
     gains = [
         position.value_eur - position.cost_eur - position.taxed_discount_eur - fee
         for position, fee in zip(positions, order_fees, strict=True)
     ]
-    total_tax = exit_tax.rate_pct(opened_on, today) / 100 * max(0.0, sum(gains))
+    total_tax = rate_pct / 100 * max(0.0, sum(gains))
     positive_gains = sum(gain for gain in gains if gain > 0)
     return [total_tax * safe_ratio(max(0.0, gain), positive_gains) for gain in gains]
 

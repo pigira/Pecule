@@ -266,6 +266,40 @@ def test_no_exit_tax_when_the_envelope_is_at_a_net_loss() -> None:
     assert [estimate.exit_tax_eur for estimate in estimates] == [0, 0]
 
 
+def test_the_exit_tax_on_the_total_gain_is_shared_in_proportion_to_the_values() -> None:
+    positions = [
+        calc.Position(value_eur=900.0, cost_eur=700.0),  # +200
+        calc.Position(value_eur=300.0, cost_eur=350.0),  # -50
+    ]
+    pea = calc.EnvelopeCosts(order_fee_pct=1.0, exit_tax=calc.ExitTax(rate_before_pct=30.0))
+
+    def shares(total_gain_eur: float) -> list[float | None]:
+        estimates = calc.estimate_costs(
+            positions, pea, OPENED, TODAY, total_gain_eur=total_gain_eur
+        )
+        return [estimate.exit_tax_eur for estimate in estimates]
+
+    # Taxable: 412 - 9 - 3 (order fees) = 400, taxed 120: three quarters of the value, one quarter.
+    assert shares(412.0) == [approx(90.00), approx(30.00)]
+    assert shares(12.0) == [0, 0]
+    assert shares(-500.0) == [0, 0]  # a loss gives no negative tax
+
+
+def test_the_discount_already_taxed_is_left_out_of_the_total_gain_too() -> None:
+    position = calc.Position(value_eur=1000.0, cost_eur=800.0, taxed_discount_eur=50.0)
+    pea = calc.EnvelopeCosts(exit_tax=calc.ExitTax(rate_before_pct=30.0))
+    (only,) = calc.estimate_costs([position], pea, OPENED, TODAY, total_gain_eur=250.0)
+    assert only.exit_tax_eur == approx(60.00)  # 30 % of 250 - 50
+
+
+def test_the_exit_tax_on_the_total_gain_is_unknown_without_tax_rates() -> None:
+    position = calc.Position(value_eur=1000.0, cost_eur=800.0)
+    (only,) = calc.estimate_costs(
+        [position], calc.EnvelopeCosts(), OPENED, TODAY, total_gain_eur=250.0
+    )
+    assert only.exit_tax_eur is None
+
+
 def test_exit_tax_and_exit_cost_are_unknown_without_tax_rates() -> None:
     (only,) = calc.estimate_costs(
         [calc.Position(value_eur=6000.0, cost_eur=5000.0)],
