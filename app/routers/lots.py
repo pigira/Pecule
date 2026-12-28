@@ -299,8 +299,9 @@ def _render_form(
         "isSearching": is_searching,
         "opensFields": opens_fields,
         "focus": focus,
-        # Suggested with the asset, until one is chosen by hand.
-        "envelopeTyped": not is_blank,
+        # Suggested with the asset, until one is chosen by hand. After an error the form says so
+        # itself (hidden field envelope_typed), like the fees.
+        "envelopeTyped": lot is not None or values.get("envelope_typed") == "1",
         "lastEnvelopeId": _id_text(envelopes.last_used_envelope(session)),
         "envelopeId": values.get("envelope_id", ""),
         "envelopeFees": {str(envelope.id): fee_schedule(envelope) for envelope in envelope_list},

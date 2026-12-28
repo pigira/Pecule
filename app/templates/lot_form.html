@@ -239,6 +239,7 @@
           <option value="{{ envelope.id }}" {% if values.get("envelope_id") == envelope.id | string %}selected{% endif %}>{{ envelope.name }}</option>
           {% endfor %}
         </select>
+        <input type="hidden" name="envelope_typed" :value="envelopeTyped ? '1' : ''">
         {{ field_error(errors, "envelope_id") }}
       </div>
     </div>
