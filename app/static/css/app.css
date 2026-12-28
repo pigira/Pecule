@@ -865,6 +865,12 @@ th[aria-sort="descending"] .sort::after { content: "↓"; opacity: 1; }
 a.asset-name { color: inherit; text-decoration-color: var(--border-strong); text-underline-offset: 3px; }
 a.asset-name:hover { color: var(--link); }
 
+/* "Ventes et revenus": on a phone, the link goes under the figures. */
+@media (max-width: 760px) {
+  #history-summary .envelope-item { flex-wrap: wrap; }
+  #history-summary .envelope-item > div { flex: 1 1 240px; }
+}
+
 /* Page of an Asset */
 .asset-header { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; }
 .asset-actions { display: flex; gap: 8px; margin-left: auto; }
@@ -902,8 +908,8 @@ a.asset-name:hover { color: var(--link); }
 
 /* ---------- 6. Responsive ---------- */
 
-/* Below a certain width, a Sale and a Position by Envelope have too many columns. Each becomes
-   a grid of labelled values. */
+/* Below a certain width, "Positions par compte" and the tables of the imports, of "Fiscalité" and
+   of the plan ("sales") have too many columns. Each row becomes a grid of labelled values. */
 @media (max-width: 1240px) {
   .sales, .by-envelope, :is(.sales, .by-envelope) :is(tbody, td, th) { display: block; }
   :is(.sales, .by-envelope) thead {
@@ -1070,12 +1076,6 @@ a.asset-name:hover { color: var(--link); }
 .envelope-item:first-child { border-top: 0; }
 .envelope-item .badge { margin-left: 6px; }
 .envelope-item .dd-note { display: block; margin-top: 2px; }
-/* "Ventes et revenus", on the dashboard: on a phone, the link goes under the figures. */
-@media (max-width: 760px) {
-  #history-summary .envelope-item { flex-wrap: wrap; }
-  #history-summary .envelope-item > div { flex: 1 1 240px; }
-}
-
 
 /* ---- Revenus, and the previews of the imports ---- */
 .income .col-asset .cell-note { white-space: normal; }
