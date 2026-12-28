@@ -462,3 +462,9 @@ GitHub issues #74, #76 and #77.
 | 280 | In an Exit-taxed Envelope, the discount already taxed that is taken off the Total gain is also that of the ESPP shares sold, Closed positions included: for each Sale, of each ESPP Lot it consumed, when positive. | The Total gain holds the Realized P/L, and with it that discount: selling half of the shares taxed it a second time. One Sale can take Lots of several Origins, so its whole Discount gain would be too much. |
 | 281 | A split is refused when its Asset was held neither the day before nor on its day. The shares bought on its day are not multiplied, and the preview lists them apart. | GitHub issue #76 only refuses an Asset not held on that date. Such a split changes no quantity, but the past prices are converted with it. |
 | 282 | A Fee in units has no line in the French Tax report, neither under a Sale on the page nor in the CSV. The quantity held and the average price of the next line count it. | GitHub issue #77. The fee is on the page of its Asset. |
+
+## Closes that Yahoo did not divide
+
+| # | Decision | Why |
+|---|---|---|
+| 283 | When the closes read after a published split still move by its ratio within 30 days of its date, they are taken as not divided: Pécule divides them when it reads them, and the split counts from the day they moved (completes 164). Only for a ratio of 2 or more, or of a half or less, and when the move is at least 75 % of the way. Nothing stored changes. | Yahoo published a split by 60 a week late and left the closes before it in the old unit: with corrected purchases, the past values were 60 times too high. A smaller ratio looks like the moves of a price. If Yahoo divides its closes later, those already stored stay right; an earlier purchase added after that could read divided closes, which would be divided twice. |

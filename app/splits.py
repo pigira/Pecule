@@ -15,14 +15,19 @@ A split that was recorded (docs/adr/0005) is certain, and needs no such comparis
 are in the old unit before its date and in the new one from it on. The provider may date the same
 split a few days earlier or later: the date recorded wins, and the closes between the two are
 converted. A recorded split that the provider does not know leaves the closes as received.
+
+Yahoo sometimes publishes a split without dividing the closes before it, and dates it a few days
+after its closes changed unit. The closes themselves tell: read after the split, they should not
+move by its ratio around its date. When they do, they are divided here, and the split counts from
+the day they changed.
 """
 
 import math
 from bisect import bisect_right
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
-from itertools import combinations
+from itertools import combinations, pairwise
 
 from app.providers.base import ShareSplit
 
@@ -38,6 +43,10 @@ OLDEST_CLOSE = timedelta(days=7)
 # its rounding (1.33 for four shares for three).
 SAME_SPLIT_WITHIN = timedelta(days=30)
 SAME_RATIO = 0.005
+# Closes that should be divided and are not: near the date of the split, one is this far of the way
+# from the one before it to that one divided. A smaller split looks like the moves of a price.
+SMALLEST_RATIO_SEEN_IN_CLOSES = 2.0
+CLEARLY_NOT_DIVIDED = 0.75
 
 
 @dataclass(frozen=True)
@@ -74,7 +83,8 @@ def match_quantities(
 ) -> list[float]:
     """The price of each of `closes` (oldest first), in the unit of the quantities of its day.
     `published`: the splits the provider knows; `recorded`: those the quantities follow."""
-    published, recorded = list(published), list(recorded)
+    closes, published = _divided(closes, published)
+    recorded = list(recorded)
     same = _same_splits(published, recorded)
     unrecorded = [split for split in published if split not in same]
     days = [close.day for close in closes]
@@ -94,6 +104,43 @@ def match_quantities(
         price / _ratio(split for split in corrected if day < split.ex_date)
         for day, price in zip(days, quoted, strict=True)
     ]
+
+
+def _divided(
+    closes: Sequence[Close], published: Iterable[ShareSplit]
+) -> tuple[Sequence[Close], list[ShareSplit]]:
+    """The same, as if the provider had divided every close before each split. A split whose closes
+    were not is dated on the day they changed unit."""
+    splits = []
+    for split in published:
+        changed_on = _undivided_until(closes, split)
+        if changed_on is not None:
+            split = replace(split, ex_date=changed_on)
+            closes = [
+                replace(close, price=close.price / split.ratio)
+                if not close.is_typed and close.day < changed_on <= close.read_on
+                else close
+                for close in closes
+            ]
+        splits.append(split)
+    return closes, splits
+
+
+def _undivided_until(closes: Sequence[Close], split: ShareSplit) -> date | None:
+    """The first day in the new unit, when the closes before it were left in the old one. None when
+    they were divided, or when nothing tells."""
+    if max(split.ratio, 1 / split.ratio) < SMALLEST_RATIO_SEEN_IN_CLOSES:
+        return None
+    # Those read before the split are in the old unit anyway.
+    read_after = [c for c in closes if not c.is_typed and c.read_on >= split.ex_date]
+    moves = [
+        (math.log(before.price / after.price) / math.log(split.ratio), after.day)
+        for before, after in pairwise(read_after)
+        if before.day <= split.ex_date + SAME_SPLIT_WITHIN
+        and after.day >= split.ex_date - SAME_SPLIT_WITHIN
+    ]
+    move, day = min(moves, key=lambda found: abs(found[0] - 1), default=(0.0, None))
+    return day if abs(move - 1) <= 1 - CLEARLY_NOT_DIVIDED else None
 
 
 def price_today(
