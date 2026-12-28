@@ -19,7 +19,16 @@ from app.services import dutch_report
 from app.timeutil import freeze_today
 from app.web import PRIVATE_COOKIE
 from tests.conftest import MSFT, add_lot, sell
-from tests.test_tax_report import ETF, account, lot, receive, text_of
+from tests.test_tax_report import (
+    ETF,
+    account,
+    folded_titles,
+    lot,
+    receive,
+    section_of,
+    shown,
+    text_of,
+)
 
 REPORT = "/fiscalite?country=nl&year=2026"
 CSV = "/fiscalite/rapport.csv?country=nl&year=2026"
@@ -357,6 +366,17 @@ def test_the_page_explains_what_it_does(client: TestClient, fictional: dict) -> 
     assert "provisoire" in page
     assert "résidence principale" in page  # box 1
     assert "belastingdienst.nl" in client.get(REPORT).text
+
+
+def test_income_and_sources_are_folded_on_screen_only(client: TestClient, fictional: dict) -> None:
+    page = client.get(REPORT).text
+    assert folded_titles(page) == ["Dividendes et intérêts reçus", "Sources officielles"]
+    income = section_of(page, "Dividendes et intérêts reçus")
+    assert "4 revenus, 212,00 € bruts" in shown(income)  # 100 + 100 + 10 + 2
+    assert "Rompu" in income and "Rompu" not in shown(income)
+    printed = client.get(PRINT).text
+    assert folded_titles(printed) == []
+    assert "Rompu" in text_of(printed)
 
 
 def test_without_a_last_choice_the_only_known_year_is_shown(client: TestClient) -> None:

@@ -1,44 +1,10 @@
 {% extends "base.html" %}
-{% from "macros.html" import icon %}
+{% from "macros.html" import folded, icon %}
 {% block title %}{{ t("Paramètres") }}{% endblock %}
 {% block heading %}{{ t("Paramètres") }}{% endblock %}
 
 {% block content %}
 <div class="settings">
-  <section class="card" id="display" aria-labelledby="display-title">
-    <header class="card-header">
-      <h2 id="display-title" class="card-title">{{ t("Affichage") }}</h2>
-    </header>
-    <form class="setting-row" method="post" action="/settings/language">
-      {# In both languages, whichever is chosen: it is how one finds the way back. #}
-      <span id="language-label"><span lang="fr">Langue</span> / <span lang="en">Language</span></span>
-      <div class="segmented" role="group" aria-labelledby="language-label">
-        {% for code, label in [("fr", "Français"), ("en", "English")] %}
-        <button type="submit" name="language" value="{{ code }}" lang="{{ code }}" aria-pressed="{{ (language() == code) | tojson }}">{{ label }}</button>
-        {% endfor %}
-      </div>
-    </form>
-  </section>
-
-  <section class="card" aria-labelledby="sources-title">
-    <header class="card-header">
-      <h2 id="sources-title" class="card-title">{{ t("Sources de données") }}</h2>
-      <p class="card-note">{{ t("Lecture seule. Ces réglages se modifient dans le fichier {file}, puis en redémarrant l'application.", file="<code>.env</code>" | safe) }}</p>
-    </header>
-    <dl class="settings-list">
-      <div><dt>{{ t("Cours") }}</dt><dd>{{ {"yahoo": "Yahoo Finance (yfinance)", "mock": t("Démonstration, hors ligne (mock)"), "demo": t("Démonstration des dividendes, hors ligne (demo)")}.get(price_provider_name, price_provider_name) }}</dd></div>
-      <div><dt>{{ t("Taux de change") }}</dt><dd>{{ {"ecb": t("BCE via Frankfurter, repli sur Yahoo Finance"), "yahoo": "Yahoo Finance", "mock": t("Démonstration, hors ligne (mock)"), "demo": t("Démonstration des dividendes, hors ligne (demo)")}.get(fx_provider_name, fx_provider_name) }}</dd></div>
-      {% if fx_provider_name == "ecb" %}
-      <div><dt>{{ t("API Frankfurter") }}</dt><dd><code>{{ settings.frankfurter_base_url }}</code></dd></div>
-      {% endif %}
-      <div><dt>{{ t("Durée du cache") }}</dt><dd>{{ settings.price_ttl_minutes }} min <span class="dd-note">{{ t("(un cours plus récent n'est pas redemandé)") }}</span></dd></div>
-      <div><dt>{{ t("Badge « périmé »") }}</dt><dd>{{ t("au-delà de {hours} h sans mise à jour", hours=settings.stale_after_hours) }}</dd></div>
-      <div><dt>{{ t("Actualisation automatique") }}</dt><dd>{% if settings.background_refresh_hours > 0 %}{{ t("toutes les {hours} h, tant que l'application tourne", hours=settings.background_refresh_hours | round(2) | plain) }}{% else %}{{ t("désactivée") }}{% endif %}</dd></div>
-      <div><dt>{{ t("Délai maximal par requête") }}</dt><dd>{{ settings.http_timeout_seconds | round(1) | plain }} s</dd></div>
-      <div><dt>{{ t("Fuseau horaire") }}</dt><dd>{{ settings.display_timezone }}</dd></div>
-    </dl>
-  </section>
-
   <section class="card" aria-labelledby="envelopes-title">
     <header class="card-header">
       <h2 id="envelopes-title" class="card-title">{{ t("Comptes") }}</h2>
@@ -84,7 +50,6 @@
       <h2 id="data-title" class="card-title">{{ t("Vos données") }}</h2>
     </header>
     <dl class="settings-list">
-      <div><dt>{{ t("Base de données") }}</dt><dd><code>{{ settings.database_url }}</code></dd></div>
       <div><dt>{{ t("Contenu") }}</dt><dd>{{ tn(lot_count, "{count} achat", "{count} achats", zero="{count} achats") }}, {{ tn(sale_count, "{count} vente", "{count} ventes", zero="{count} ventes") }}, {{ tn(asset_count, "{count} actif", "{count} actifs", zero="{count} actifs") }}, {{ tn(income_count, "{count} revenu", "{count} revenus") }}</dd></div>
     </dl>
     <h3 class="settings-subtitle">{{ t("Importer depuis un fichier CSV") }}</h3>
@@ -113,6 +78,44 @@
       <a class="btn" href="/export/income.csv" download>{{ icon("download") }}{{ t("Exporter les revenus") }}</a>
       <span class="hint">{{ t("Tous les achats et toutes les ventes, et vos comptes avec leurs frais et leur fiscalité, au format CSV (dates ISO, point décimal). Chaque fichier peut être importé à nouveau : les comptes, puis les achats et les ventes, puis les revenus.") }}</span>
     </p>
+  </section>
+
+  <section class="card" id="display" aria-labelledby="display-title">
+    <header class="card-header">
+      <h2 id="display-title" class="card-title">{{ t("Affichage") }}</h2>
+    </header>
+    <form class="setting-row" method="post" action="/settings/language">
+      {# In both languages, whichever is chosen: it is how one finds the way back. #}
+      <span id="language-label"><span lang="fr">Langue</span> / <span lang="en">Language</span></span>
+      <div class="segmented" role="group" aria-labelledby="language-label">
+        {% for code, label in [("fr", "Français"), ("en", "English")] %}
+        <button type="submit" name="language" value="{{ code }}" lang="{{ code }}" aria-pressed="{{ (language() == code) | tojson }}">{{ label }}</button>
+        {% endfor %}
+      </div>
+    </form>
+  </section>
+
+  <section class="card" aria-labelledby="technical-title">
+    <header class="card-header">
+      <h2 id="technical-title" class="card-title">{{ t("Informations techniques") }}</h2>
+    </header>
+    {% call folded(t("Informations techniques")) %}
+    <h3 class="settings-subtitle">{{ t("Sources de données") }}</h3>
+    <p class="card-note fold-note">{{ t("Lecture seule. Ces réglages se modifient dans le fichier {file}, puis en redémarrant l'application.", file="<code>.env</code>" | safe) }}</p>
+    <dl class="settings-list">
+      <div><dt>{{ t("Cours") }}</dt><dd>{{ {"yahoo": "Yahoo Finance (yfinance)", "mock": t("Démonstration, hors ligne (mock)"), "demo": t("Démonstration des dividendes, hors ligne (demo)")}.get(price_provider_name, price_provider_name) }}</dd></div>
+      <div><dt>{{ t("Taux de change") }}</dt><dd>{{ {"ecb": t("BCE via Frankfurter, repli sur Yahoo Finance"), "yahoo": "Yahoo Finance", "mock": t("Démonstration, hors ligne (mock)"), "demo": t("Démonstration des dividendes, hors ligne (demo)")}.get(fx_provider_name, fx_provider_name) }}</dd></div>
+      {% if fx_provider_name == "ecb" %}
+      <div><dt>{{ t("API Frankfurter") }}</dt><dd><code>{{ settings.frankfurter_base_url }}</code></dd></div>
+      {% endif %}
+      <div><dt>{{ t("Durée du cache") }}</dt><dd>{{ settings.price_ttl_minutes }} min <span class="dd-note">{{ t("(un cours plus récent n'est pas redemandé)") }}</span></dd></div>
+      <div><dt>{{ t("Badge « périmé »") }}</dt><dd>{{ t("au-delà de {hours} h sans mise à jour", hours=settings.stale_after_hours) }}</dd></div>
+      <div><dt>{{ t("Actualisation automatique") }}</dt><dd>{% if settings.background_refresh_hours > 0 %}{{ t("toutes les {hours} h, tant que l'application tourne", hours=settings.background_refresh_hours | round(2) | plain) }}{% else %}{{ t("désactivée") }}{% endif %}</dd></div>
+      <div><dt>{{ t("Délai maximal par requête") }}</dt><dd>{{ settings.http_timeout_seconds | round(1) | plain }} s</dd></div>
+      <div><dt>{{ t("Fuseau horaire") }}</dt><dd>{{ settings.display_timezone }}</dd></div>
+      <div><dt>{{ t("Base de données") }}</dt><dd><code>{{ settings.database_url }}</code></dd></div>
+    </dl>
+    {% endcall %}
   </section>
 </div>
 {% endblock %}

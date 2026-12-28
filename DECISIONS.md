@@ -68,6 +68,7 @@ simplest option that seemed reasonable; the "why" is given so it can be revisite
 | 39 | Gains and losses always carry a sign and an arrow (one arrow for a € and % pair, #34). A value that rounds to 0,00 is neutral. | Never colour-only; no red "−0,00 €". |
 | 40 | Loading skeletons are used where content is fetched on demand (listing search, FX rate). During a refresh the dashboard keeps its figures, dimmed. | Replacing existing figures by placeholders would make the page jump. |
 | 41 | Below 760 px each Position and each Sale becomes a card. Up to 1400 px for Lots and 1240 px for Sales and "Positions par compte", they become grids of labelled values; the positions table has few enough columns to stay a table. Nothing scrolls sideways, except the Envelope bar, #113 and #143. | A Lot has nine columns: too many next to the sidebar. |
+| 232 | Paramètres shows "Comptes", "Vos données", "Affichage", then "Informations techniques", folded, which also holds the path of the database. | GitHub issue #70. What is used comes first; the technical settings are read-only. |
 
 ## Technical
 
@@ -320,6 +321,10 @@ GitHub issue #40. The rules were read in December 2026, for the income of 2025.
 | 208 | An Income or a transaction without its FX rate counts as in EUR, and makes the report incomplete. | Same fallback as the rest of the app, but here it has to be seen. |
 | 209 | A dividend whose security was never bought in its Envelope takes the type of the same ISIN in another one. When Pécule does not know it at all, it is counted as a share and marked "type inconnu, à vérifier". | An ISIN does not tell a share from a fund. The tax is the same, only the box changes. |
 | 210 | The credit boxes hold the sum of their rows. When cancellations make the estimate deduct less, the report gives both amounts. | The rows must add up to the box, and nothing says which one to lower. |
+| 228 | On the page, the Sales, the Income received and the official sources are folded behind "Afficher le détail", whatever their length; the number of rows and the total stay beside the title. "À vérifier" stays open. | GitHub issue #70. They are reference material; what is to be checked can change what is declared. The printable page is as before (#204). |
+| 229 | The total of the Sales is their net gain before the losses of earlier years ("Total des ventes"), that of the Income is gross. | They are the sums of the rows behind the button. The taxable amounts are in the key figures. |
+| 230 | The Compensations fold too, but the sentence saying that they are in no box stays visible. | They are Income received (GLOSSARY.md), and nobody should miss that they are left out. |
+| 231 | These folds are native `<details>` that keep their own state, not the `ui` store. A link to a folded part opens it first, from the address too. | Nothing replaces these parts while the page is open, unlike the plan (#164). They work from the keyboard and without Alpine. |
 
 ### Netherlands (box 3)
 
