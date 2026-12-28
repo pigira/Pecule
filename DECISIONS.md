@@ -67,7 +67,7 @@ simplest option that seemed reasonable; the "why" is given so it can be revisite
 | 38 | The table next to the donut is the legend and the accessible equivalent of the chart. Two Assets with the same name get their ticker appended, there and in the positions table. | Colour alone must not carry identity, and a closed row no longer shows the ISIN and the ticker. |
 | 39 | Gains and losses always carry a sign and an arrow (one arrow for a € and % pair, #34). A value that rounds to 0,00 is neutral. | Never colour-only; no red "−0,00 €". |
 | 40 | Loading skeletons are used where content is fetched on demand (listing search, FX rate). During a refresh the dashboard keeps its figures, dimmed. | Replacing existing figures by placeholders would make the page jump. |
-| 41 | Below 760 px each Position and each Sale becomes a card. Up to 1400 px for Lots and 1240 px for Sales and "Positions par compte", they become grids of labelled values; the positions table has few enough columns to stay a table. Nothing scrolls sideways, except the Envelope bar, #113 and #143. The lists of Sales and Income have their own layout: see 234 (GitHub issue #66). | A Lot has nine columns: too many next to the sidebar. |
+| 41 | Below 760 px each Position and each Sale becomes a card. ~~Up to 1400 px, Lots become grids of labelled values.~~ Superseded for Lots by 244 (GitHub issue #68): a table down to 861 px, two lines below. Up to 1240 px, "Positions par compte" becomes such a grid; the positions table has few enough columns to stay a table. Nothing scrolls sideways, except the Envelope bar, #113 and #143. The lists of Sales and Income have their own layout: see 234 (GitHub issue #66). | ~~A Lot has nine columns: too many next to the sidebar.~~ It has six since #68. |
 | 232 | Paramètres shows "Comptes", "Vos données", "Affichage", then "Informations techniques", folded, which also holds the path of the database. | GitHub issue #70. What is used comes first; the technical settings are read-only. |
 
 ## Technical
@@ -356,7 +356,7 @@ GitHub issue #66.
 
 | # | Decision | Why |
 |---|---|---|
-| 233 | Beyond 10 rows, "Ventes" and "Dividendes" group their list by year; the last year that has rows starts open. What is open is in the `ui` store, like "Plus de chiffres": a filter or a deletion keeps it, a page load forgets it. The list of the page of an Asset has the new rows, but no groups yet. | GitHub issue #66. The dashboard has no list any more (239), and the page of an Asset gets the groups with #68. |
+| 233 | Beyond 10 rows, "Ventes" and "Dividendes" group their list by year; the last year that has rows starts open. What is open is in the `ui` store, like "Plus de chiffres": a filter or a deletion keeps it, a page load forgets it. "Ventes" and "Revenus" of the page of an Asset follow the same rule. | GitHub issues #66 and #68. The dashboard has no list any more (239). |
 | 234 | Above 860 px, a list is a table whose headers stay under the top bar. Up to 1240 px, the Envelope goes under the name of the Asset. Up to 860 px, a row takes two lines, as on a phone. | Headers need columns. Beside the sidebar, a list at 800 px is hardly wider than on a phone. |
 | 235 | On two lines, the name of the Asset is between the date and the amount, cut with "…". The amount of a Sale is what it brought, after fees, in EUR; that of an Income is its net, in its currency, as in the table. | The issue names the date and the amount only: on a list of several Assets, one could not tell the rows apart. Quantity and unit price are one tap away. |
 | 236 | "Ventes" (`/ventes`) marks "Portefeuille" in the navigation. Its forms go back there with the same filters: they carry ids (`from_sales=1&envelope=2`), not an address. | Same rule as the page of an Asset: nobody can make a form lead to another site. |
@@ -373,3 +373,15 @@ GitHub issue #67.
 | 240 | "Importer" is not on the dashboard any more, nor are the deletion of an Income and the edition and deletion of a Sale. They are on "Dividendes" and "Ventes", one click away. | An action goes with the row it is about. Replaces a part of 128. |
 | 241 | "Cette année" is the calendar year, whatever the Period of the chart, and shows 0,00 € when nothing was received. | Same meaning as the key figure of "Dividendes". |
 | 242 | The column headers of "Positions" stay under the top bar down to 761 px, not 861 px as in the history lists (#234). | This table keeps its columns down to that width; below, each Position is a card, without headers. |
+
+## A compact page of an Asset
+
+GitHub issue #68.
+
+| # | Decision | Why |
+|---|---|---|
+| 243 | The heading of the page is the name of the Asset, on one line, cut with "…". "Ajouter un achat" and "Vendre" are at the top, on the line of "‹ Portefeuille"; with several Envelopes, "Vendre" is a menu with the quantity held in each, like #77. On a phone, "Ajouter un achat" loses its icon. | "Fiche" did not say which Asset it was. Without its icon, everything fits on one line at 390 px. |
+| 244 | A Lot is a row of six columns that opens, at every width, on the rest of its figures: cost, FX rate, Market price, local performance, FX effect, Discount gain. A figure that does not apply to the Lot is left out. Down to 861 px it is a table, whose headers stay under the top bar; below, two lines like #234: the date and the value, then the Envelope and the P/L. | GitHub issue #68. The remaining quantity is one tap away on a phone, as that of a Sale (#235). |
+| 245 | Per Origin, the 10 most recent open Lots, then "Voir les N autres". The Lots sold in full are together at the bottom, whatever their Origin, which is then among their figures. | The headings of the Origins are about what is left. |
+| 246 | A subtotal always covers every Lot of its Origin. Its cost is under its value, and its FX split stays visible. An Origin sold in full has no heading and no subtotal: it would be 0. | Nothing of a subtotal may depend on what is folded. The cost no longer has a column. |
+| 247 | A link to a row of a list opens the year it is in. | The purchase of a Reinvested dividend links to its Income, which may be in a folded year. |

@@ -35,9 +35,11 @@ what it cost, what it is worth today and what selling has already earned, in EUR
   It prints (or saves as a PDF from the browser) and downloads as a CSV. For now: France, income of
   2025, and the Netherlands, box 3 of 2026. Always an estimate to check: see [Tax report](#tax-report).
 - **Page of an asset** ("Ouvrir la fiche", in the expanded row and the "⋯" menu, or its name in
-  "Ventes"): the same key figures and chart as the dashboard, its position in each Envelope, all
-  its purchases with subtotals by origin, all its sales, its costs, FX effect and codes.
-  Purchases and sales are edited and deleted there. It also exists for an asset sold in full.
+  "Ventes"): "Ajouter un achat" and "Vendre" at the top, the same key figures and chart as the
+  dashboard, its position in each Envelope, all its purchases with subtotals by origin, all its
+  sales and income, its costs, FX effect and codes. A purchase opens on its cost, FX effect and
+  discount. The 10 most recent ones of each origin are shown, the others and those sold in full
+  are folded. Purchases and sales are edited and deleted there. It also exists for an asset sold in full.
 - **Dashboard**: the total value, the gain over the chosen period ("Gain YTD") and the total
   gain first, the other figures behind "Plus de chiffres". Then a short positions table: each row has its actions in a "⋯"
   menu. Its column headers stay visible while scrolling, except on a phone. Then the allocation donuts
