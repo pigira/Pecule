@@ -30,8 +30,8 @@ from app.timeutil import local_today, utc_now
 
 # What becomes of a row.
 NEW = "new"
-DUPLICATE = "duplicate"  # the same as another row of the file: imported only if ticked
-KNOWN = "known"  # the same as a stored transaction: imported only if ticked
+DUPLICATE = "duplicate"  # another row of the file, id included, repeated: only if ticked
+KNOWN = "known"  # one of the copies already stored: imported only if ticked
 BLOCKED = "blocked"  # its Envelope does not exist
 REFUSED = "refused"  # invalid, or a Sale above the Open quantity
 
@@ -114,8 +114,7 @@ def plan_import(
         _key_of_stored(row)
         for row in session.scalars(select(Transaction).options(joinedload(Transaction.asset)))
     )
-    seen: Counter[Key] = Counter()
-    ids: dict[Key, set[str]] = defaultdict(set)
+    copies: dict[Key, list[PlannedRow]] = defaultdict(list)
 
     planned = []
     for row in file_rows:
@@ -135,22 +134,39 @@ def plan_import(
             plan.status = REFUSED
             continue
 
-        # The first copies are those already stored. Then only the first of all is new, unless
-        # each has its own id: an export of two orders that happen to be the same.
-        key = _key(envelope.id, entry)
-        rank = seen[key]
-        seen[key] += 1
-        plan.stored_copies = stored[key]
-        if rank < stored[key]:
-            plan.status = KNOWN
-        elif rank > 0 and (not entry.transaction_id or entry.transaction_id in ids[key]):
-            plan.status = DUPLICATE
-        ids[key].add(entry.transaction_id)
-        plan.is_copy = plan.status != NEW
         plan.is_accepted = f"{ACCEPT_CHOICE}{row.line}" in choices
         plan.warnings = _warnings(plan, currencies)
+        copies[_key(envelope.id, entry)].append(plan)
+    for key, rows in copies.items():
+        _count_copies(rows, stored[key])
     _refuse_oversold(planned)
     return ImportPlan(planned)
+
+
+def _count_copies(rows: list[PlannedRow], stored: int) -> None:
+    """Rows that are copies of each other, in the order of the file: as many as are stored are
+    known, the others are new. A row that repeats the id of another one is not a movement of its
+    own: it is counted last, so that it never takes the place of a real one."""
+    ids: set[str] = set()
+    movements, repeated = [], []
+    for row in rows:
+        transaction_id = row.entry.transaction_id
+        (repeated if transaction_id and transaction_id in ids else movements).append(row)
+        ids.add(transaction_id)
+    for rank, row in enumerate(movements + repeated):
+        row.stored_copies = stored
+        if rank < stored:
+            row.status = KNOWN
+        elif rank >= len(movements):
+            row.status = DUPLICATE
+        elif rank > 0 and "" in ids:  # different ids say that they are different orders
+            row.warnings.append(
+                t(
+                    "Identique à une autre ligne du fichier : "
+                    "vérifiez qu'elle n'a pas été copiée par erreur"
+                )
+            )
+        row.is_copy = row.status != NEW
 
 
 def _key(envelope_id: int, entry: TransactionEntry) -> Key:

@@ -218,7 +218,8 @@ def test_each_performance_ends_like_the_figure_of_its_row(
 def test_envelopes_and_assets_are_not_measured_on_the_same_base(
     view, session: Session, pea: Envelope, buy_fund
 ) -> None:
-    """Two funds of the PEA, the first one sold at a profit to buy the second, and 100 € paid in later."""
+    """Two funds of the PEA, the first one sold at a profit to buy the second. 100 € are paid in
+    later."""
     for envelope_id, first in ((pea.id, 1), (1, 11)):
         lot = buy_fund(first, price=100, now=120, envelope_id=envelope_id)  # 1 000 €
         sell(session, lot, {"trade_date": "02/06/2025", "quantity": "10", "unit_price": "120"})
