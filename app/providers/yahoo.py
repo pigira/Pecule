@@ -17,6 +17,11 @@ turns it into currency GBP with price_scale 0.01.
 
 Dividends: the amounts are adjusted for splits and in the currency of the quote, unless Yahoo
 says otherwise. An announcement is a date without an amount, and the ETFs tried have none.
+
+No close: yfinance raises the same error for days without trading (a holiday, a weekend) and for
+a security whose past Yahoo does not have (some funds in Frankfurt or Munich: a price of the day,
+and nothing older than 5 days). Neither is a failure. Yahoo then still describes the security,
+which it does not for a ticker it does not know.
 """
 
 import logging
@@ -26,6 +31,7 @@ from typing import Any
 
 import httpx
 import yfinance as yf
+from yfinance.exceptions import YFInvalidPeriodError, YFPricesMissingError
 
 from app.providers.base import (
     FxProvider,
@@ -200,6 +206,11 @@ class YahooProvider(PriceProvider):
             )
             # Filled by the call above, read key by key: see get_quote.
             quote_currency = str(yf_ticker.history_metadata.get("currency") or "")
+        except YFPricesMissingError as exc:
+            quote_currency = str(yf_ticker.history_metadata.get("currency") or "")
+            if not quote_currency:
+                raise ProviderError(f"Yahoo history failed for {ticker}: {exc}") from exc
+            history = {}  # no close on those days: see the top of this file
         except Exception as exc:  # same reason as in _search_raw
             raise ProviderError(f"Yahoo history failed for {ticker}: {exc}") from exc
 
@@ -214,6 +225,8 @@ class YahooProvider(PriceProvider):
     def get_splits(self, ticker: str) -> list[ShareSplit]:
         try:
             answer = yf.Ticker(ticker).splits
+        except YFInvalidPeriodError:  # Yahoo has no past for it: see the top of this file
+            return []
         except Exception as exc:  # same reason as in _search_raw
             raise ProviderError(f"Yahoo splits failed for {ticker}: {exc}") from exc
         return [ShareSplit(day.date(), float(ratio)) for day, ratio in answer.items() if ratio > 0]
@@ -226,6 +239,8 @@ class YahooProvider(PriceProvider):
             answer = yf_ticker.dividends
             # Filled by the call above, read key by key: see get_quote.
             quote_currency = str(yf_ticker.history_metadata.get("currency") or "")
+        except YFInvalidPeriodError:  # as for the splits
+            return []
         except Exception as exc:  # same reason as in _search_raw
             raise ProviderError(f"Yahoo dividends failed for {ticker}: {exc}") from exc
 

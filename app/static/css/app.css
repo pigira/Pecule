@@ -674,7 +674,9 @@ input:focus-visible, select:focus-visible { outline-offset: 0; border-color: var
 .line-key { display: inline-block; width: 16px; height: 3px; margin-right: 8px; border-radius: 2px; vertical-align: middle; }
 .history-status { margin-bottom: 8px; color: var(--text-2); font-size: 0.8125rem; }
 .history-status .icon { width: 14px; height: 14px; vertical-align: -2px; }
-.history-legend + .history-status { margin: 10px 0 0; }
+.history-legend ~ .history-status { margin: 10px 0 0; }
+.history-notice { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.history-notice .icon-btn { flex: none; margin-top: -6px; }
 /* The place of the chart to come: the page does not jump. */
 .history-status.is-alone { display: grid; place-items: center; height: 300px; margin: 0; }
 .history-figures { margin-top: 12px; font-size: 0.8125rem; }

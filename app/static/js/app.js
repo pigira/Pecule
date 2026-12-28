@@ -7,6 +7,7 @@
    - `valueChart` draws the value, the performance or the Net contributions over time,
      `allocation` the donut, `incomeChart` the Income of each year, all with Chart.js.
      The Period and the view of the chart are saved in localStorage.
+   - `notice` is a message under the chart that can be hidden, which is saved there too.
    - `lotForm` drives the purchase form, `saleForm` the Sale form (both on top of
      `tradeForm`), `envelopeForm` the new-envelope form.
    - The Private mode is saved in a cookie, which the server reads.
@@ -431,6 +432,15 @@
   const CHART_VIEWS = ["value", "performance", "contributions"];
   const savedChartView = readPreference("chart-view");
 
+  function readDismissed() {
+    try {
+      const saved = JSON.parse(readPreference("dismissed"));
+      return Array.isArray(saved) ? saved : [];
+    } catch (error) {
+      return [];
+    }
+  }
+
   document.addEventListener("alpine:init", function () {
     Alpine.store("ui", {
       theme: root.dataset.theme || "dark",
@@ -469,6 +479,16 @@
         document.dispatchEvent(new CustomEvent("pecule:theme-changed"));
       },
 
+      // What the hidden notices were about: see `notice`.
+      dismissed: readDismissed(),
+
+      dismiss(keys, day) {
+        // Those of a past day hide nothing any more.
+        const isPast = (key) => /^\d{4}-\d{2}-\d{2} /.test(key) && day && !key.startsWith(day + " ");
+        this.dismissed = [...new Set([...this.dismissed.filter((key) => !isPast(key)), ...keys])];
+        savePreference("dismissed", JSON.stringify(this.dismissed));
+      },
+
       isPrivate: isPrivate(),
 
       togglePrivate() {
@@ -487,6 +507,21 @@
       },
     });
     openedKeys = Alpine.store("ui").opened; // from now on, the page follows its changes
+
+    // A message about some names (data-names), hidden on every page by its "×" until it has a
+    // new name to tell. With a data-day, only for that day: a failure must not stay unseen.
+    Alpine.data("notice", function () {
+      const day = this.$el.dataset.day;
+      const keys = JSON.parse(this.$el.dataset.names).map((name) => (day ? day + " " + name : name));
+      return {
+        get isDismissed() {
+          return keys.every((key) => this.$store.ui.dismissed.includes(key));
+        },
+        dismiss() {
+          this.$store.ui.dismiss(keys, day);
+        },
+      };
+    });
 
     Alpine.data("valueChart", function () {
       // Not reactive, for the same reason as in `allocation` below.

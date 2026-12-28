@@ -6,11 +6,13 @@ from types import SimpleNamespace
 import httpx
 import pandas as pd
 import pytest
+from yfinance.exceptions import YFInvalidPeriodError, YFPricesMissingError
 from yfinance.scrapers.history import HistoryMetadata
 
 from app.providers import yahoo
 from app.providers.base import (
     PricePoint,
+    PriceSeries,
     ProviderError,
     PublishedDividend,
     ShareSplit,
@@ -143,6 +145,8 @@ YAHOO_METADATA = {
     "SWDA.L": {"currency": "GBp", "regularMarketPrice": 8075.0},
     "EURUSD=X": {"currency": "USD", "regularMarketPrice": 1.0875},
     "NOMETA.L": {"currency": "GBp"},
+    "NOPAST.F": {"currency": "EUR", "regularMarketPrice": 190.2},
+    "NODATA.F": {},
 }
 
 
@@ -155,6 +159,8 @@ class FakeTicker:
     def history(self, **kwargs) -> pd.DataFrame:
         if self.symbol not in YAHOO_METADATA:
             raise RuntimeError(f"{self.symbol}: possibly delisted")
+        if self.symbol in ("NOPAST.F", "NODATA.F"):
+            raise YFPricesMissingError(self.symbol, "(1d 2024-03-13 -> 2024-03-16)")
         # The limit is passed down to yfinance; years of closes get more time than a quote.
         assert kwargs["timeout"] == (20.0 if "start" in kwargs else 5.0)
         index = pd.to_datetime(["2024-03-13", "2024-03-14", "2024-03-15"])
@@ -164,6 +170,8 @@ class FakeTicker:
     def splits(self) -> pd.Series:
         if self.symbol not in YAHOO_METADATA:
             raise RuntimeError(f"{self.symbol}: possibly delisted")
+        if self.symbol == "NOPAST.F":
+            raise YFInvalidPeriodError(self.symbol, "max", "1d, 5d")
         return pd.Series([1.1, 4.0], index=pd.to_datetime(["2024-06-10", "2026-06-08"]))
 
     @property
@@ -318,6 +326,19 @@ def test_yahoo_history_returns_daily_closes(fake_yfinance: None) -> None:
 def test_yahoo_history_says_when_it_is_in_pence(fake_yfinance: None) -> None:
     series = YahooProvider().get_history("SWDA.L", date(2024, 3, 13), date(2024, 3, 15))
     assert (series.currency, series.price_scale) == ("GBP", 0.01)
+
+
+def test_yahoo_without_a_close_on_those_days_is_not_a_failure(fake_yfinance: None) -> None:
+    """A holiday, or a fund whose past Yahoo does not have."""
+    series = YahooProvider().get_history("NOPAST.F", date(2024, 3, 13), date(2024, 3, 15))
+    assert series == PriceSeries([], "EUR", 1.0)
+    assert YahooProvider().get_splits("NOPAST.F") == []
+
+
+@pytest.mark.parametrize("ticker", ["NODATA.F", "DELISTED"])
+def test_yahoo_history_failure_raises_provider_error(fake_yfinance: None, ticker: str) -> None:
+    with pytest.raises(ProviderError):
+        YahooProvider().get_history(ticker, date(2024, 3, 13), date(2024, 3, 15))
 
 
 def test_yahoo_splits(fake_yfinance: None) -> None:

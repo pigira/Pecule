@@ -6,6 +6,8 @@
    requests of their own, which inherit neither.
    `page_url`: the address of the page. `chart_key`: the same for a same chart. `gain_ids`: the elements holding a Period gain. #}
 {% from "macros.html" import icon %}
+{# "×" at the end of a notice, for the `notice` component of app.js. #}
+{% macro dismiss_button() %}<button type="button" class="icon-btn" @click="dismiss()" aria-label="{{ t("Masquer ce message") }}" title="{{ t("Masquer ce message") }}">{{ icon("close") }}</button>{% endmacro %}
 {% set selection = view.selection %}
 {% set curve = view.curve %}
 <section class="card history" id="history" aria-labelledby="history-title" x-data="valueChart"
@@ -81,9 +83,19 @@
     <li class="card-note">{% if curve.has_income %}{{ t("L'écart entre les deux, plus les revenus non réinvestis, est le gain total.") }}{% else %}{{ t("L'écart entre les deux est le gain total.") }}{% endif %}</li>
   </ul>
   {% if curve.failed and not curve.is_loading %}
-  <p class="history-status" role="status">{{ t("Certains cours passés n'ont pas pu être chargés ({names}) : la courbe est incomplète.", names=curve.failed | join(t(" ; "))) }}
-    <button type="button" class="link-btn" hx-post="/history?retry=1" hx-swap="none" hx-disabled-elt="this">{{ t("Réessayer") }} {{ icon("refresh", "spin-on-request") }}</button>
-  </p>
+  <div class="history-status history-notice" role="status" x-data="notice" x-show="!isDismissed" x-cloak
+       data-names='{{ curve.failed | tojson }}' data-day="{{ curve.points[-1].day.isoformat() }}">
+    <p>{{ t("Certains cours passés n'ont pas pu être chargés ({names}) : la courbe est incomplète.", names=curve.failed | join(t(" ; "))) }}
+    <button type="button" class="link-btn" hx-post="/history?retry=1" hx-swap="none" hx-disabled-elt="this">{{ t("Réessayer") }} {{ icon("refresh", "spin-on-request") }}</button></p>
+    {{ dismiss_button() }}
+  </div>
+  {% endif %}
+  {% if curve.without_past and not curve.is_loading %}
+  <div class="history-status history-notice" role="status" x-data="notice" x-show="!isDismissed" x-cloak
+       data-names='{{ curve.without_past | tojson }}'>
+    <p>{{ t("Yahoo Finance ne fournit pas de cours passés pour : {names}.", names=curve.without_past | join(t(" ; "))) }}</p>
+    {{ dismiss_button() }}
+  </div>
   {% endif %}
   <p class="history-status" x-show="isEstimated" x-cloak>{{ t("Historique estimé : faute de cours passés pour certains actifs, leurs prix connus (achats, ventes, prix saisis) sont reliés par des lignes droites.") }}</p>
   <details class="history-figures">
