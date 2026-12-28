@@ -12,9 +12,9 @@ from sqlalchemy.orm import Session
 from app.config import Settings
 from app.db import get_session
 from app.formatting import format_input_number
-from app.schemas import TaxDetailsForm, form_errors
-from app.services import tax_report, tax_report_file
-from app.tax_rules import TAX_COUNTRIES, rules_of, years_with_rules
+from app.schemas import form_errors
+from app.services import dutch_report, dutch_report_file, tax_report, tax_report_file
+from app.tax_rules import FRANCE, TAX_COUNTRIES, rules_of, years_with_rules
 from app.web import (
     COOKIE_SECONDS,
     csv_response,
@@ -25,6 +25,8 @@ from app.web import (
     render,
 )
 
+Report = tax_report.FrenchReport | dutch_report.DutchReport
+
 router = APIRouter(prefix="/fiscalite")
 
 # The last choice, kept like the Interface language.
@@ -34,6 +36,12 @@ YEAR_COOKIE = "pecule_tax_year"
 
 def tax_url(country: str, year: int, page: str = "") -> str:
     return f"/fiscalite{page}?country={country}&year={year}"
+
+
+def _build(session: Session, settings: Settings, country: str, year: int) -> Report | None:
+    """None when there are no rules for it."""
+    module = tax_report if country == FRANCE else dutch_report
+    return module.build(session, settings, country, year)
 
 
 def _chosen(values: Mapping[str, str], country: str, year: str) -> tuple[str | None, int | None]:
@@ -53,9 +61,13 @@ def tax_page(
     last_country, last_year = _chosen(request.cookies, COUNTRY_COOKIE, YEAR_COOKIE)
     country = country or last_country
     years = tax_report.year_choices(session, settings, country or "")
-    year = next((y for y in (year, last_year) if y in years), years[1])  # the last full one
+    known_years = years_with_rules(country or "")
+    default = years[1]  # the last full one
+    if known_years and default not in known_years:
+        default = known_years[-1]
+    year = next((y for y in (year, last_year) if y in years), default)
 
-    report = tax_report.build(session, settings, country, year) if country else None
+    report = _build(session, settings, country, year) if country else None
     context = page_context(
         request,
         session,
@@ -65,7 +77,7 @@ def tax_page(
         year=year,
         years=years,
         tax_countries=TAX_COUNTRIES,
-        known_years=years_with_rules(country or ""),
+        known_years=known_years,
         tax_url=tax_url,
         printed=False,
     )
@@ -86,7 +98,12 @@ def printable_page(
     report = _report_of(request, session, settings)
     if report is None:
         return _back_to_page(request)
-    context: dict[str, Any] = {"report": report, "tax_url": tax_url, "printed": True}
+    context: dict[str, Any] = {
+        "report": report,
+        "tax_countries": TAX_COUNTRIES,
+        "tax_url": tax_url,
+        "printed": True,
+    }
     return render(request, "tax_print.html", context, hide_amounts=False)
 
 
@@ -100,6 +117,8 @@ def report_csv(
     if report is None:
         return _back_to_page(request)
     name = f"rapport-fiscal-{report.country}-{report.year}.csv"
+    if isinstance(report, dutch_report.DutchReport):
+        return csv_response(name, dutch_report_file.report_csv(report))
     return csv_response(name, tax_report_file.report_csv(report))
 
 
@@ -126,21 +145,19 @@ def save_details(
     if country is None or year is None or rules_of(country, year) is None:
         return _back_to_page(request)
     try:
-        form = TaxDetailsForm.model_validate(data)
+        form = tax_report.DETAILS_FORMS[country].model_validate(data)
     except ValidationError as exc:
         return _render_details(request, session, country, year, data, form_errors(exc))
     tax_report.save_details(session, country, year, form)
     return RedirectResponse(tax_url(country, year), status_code=303)
 
 
-def _report_of(
-    request: Request, session: Session, settings: Settings
-) -> tax_report.FrenchReport | None:
+def _report_of(request: Request, session: Session, settings: Settings) -> Report | None:
     """The one the address asks for; None when there are no rules for it."""
     country, year = _chosen(request.query_params, "country", "year")
     if country is None or year is None:
         return None
-    return tax_report.build(session, settings, country, year)
+    return _build(session, settings, country, year)
 
 
 def _back_to_page(request: Request) -> RedirectResponse:
@@ -164,6 +181,7 @@ def _render_details(
         "tax",
         values=values,
         errors=errors or {},
+        country=country,
         year=year,
         action=tax_url(country, year, "/details"),
         back_url=tax_url(country, year),

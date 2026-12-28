@@ -168,8 +168,8 @@ class Histories:
         self._today = local_today(settings.display_timezone, now)
         self._current = current
         self._assets = list(backfill.traded_assets(session).values())
-        self._prices = _stored_prices(session, self._assets)
-        self._rates = _stored_rates(session, self._assets)
+        self._prices = stored_prices(session, self._assets)
+        self._rates = stored_rates(session, self._assets)
         self._gaps = backfill.find_gaps(session, settings, now)
         # From all the purchases and Sales of the Asset, whatever is selected: a price
         # estimated from them must be the same in an Envelope and in the whole portfolio.
@@ -331,7 +331,7 @@ def _estimated_until(quoted: Sequence[date], first: date, last: date) -> list[da
 # ---- stored prices and rates ----------------------------------------------------
 
 
-def _stored_prices(
+def stored_prices(
     session: Session, assets: Iterable[Asset]
 ) -> dict[int, list[tuple[date, float, bool]]]:
     """(day, price in the asset currency, whether it was typed) by Asset, oldest first. Around
@@ -388,7 +388,7 @@ def market_prices(asset: Asset) -> list[Trade]:
     ]
 
 
-def _stored_rates(session: Session, assets: Iterable[Asset]) -> dict[str, list[tuple[date, float]]]:
+def stored_rates(session: Session, assets: Iterable[Asset]) -> dict[str, list[tuple[date, float]]]:
     statement = (
         select(FxRate.currency, FxRate.rate_date, FxRate.rate)
         .where(FxRate.currency.in_({asset.currency for asset in assets}))

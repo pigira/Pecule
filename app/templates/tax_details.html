@@ -25,8 +25,27 @@
       <p class="card-note">{{ t("Ces montants ne servent qu'au rapport de {year}. Écrivez 0 si vous n'en avez pas : un champ vide veut dire « à compléter ».", year=year) }}</p>
     </header>
     <div class="form-grid">
+      {% if country == "nl" %}
+      <div class="field">
+        <label for="partner">{{ t("Partenaire fiscal toute l'année") }} <span class="label-note">{{ t("facultatif") }}</span></label>
+        <select id="partner" name="partner" {{ describedby(errors, "partner", hint=true) }}>
+          {% for value, label in [("", N_("Non précisé")), ("0", N_("Non")), ("1", N_("Oui"))] %}
+          <option value="{{ value }}"{% if values.get("partner", "") == value %} selected{% endif %}>{{ t(label) }}</option>
+          {% endfor %}
+        </select>
+        {{ field_error(errors, "partner") }}
+        <p class="hint" id="partner-hint">{{ t("À deux, la part exonérée double. Écrivez alors ci-dessous les montants de vous deux.") }}</p>
+      </div>
+      {{ amount_field("savings", t("Épargne au 1er janvier {year}", year=year), t("Comptes bancaires et livrets, en France aussi, et les espèces chez vos courtiers.")) }}
+      {{ amount_field("savings_interest", t("Intérêts reçus sur cette épargne"), t("Ceux de l'année {year}, sauf ceux déjà importés dans Pécule. Ajoutez le gain de change des comptes en devise.", year=year)) }}
+      {{ amount_field("other_assets", t("Autres biens au 1er janvier {year}", year=year), t("Placements absents de Pécule, cryptomonnaies, résidence secondaire. Pas votre résidence principale.")) }}
+      {{ amount_field("other_return", t("Rendement réel de ces autres biens"), t("Revenus et variation de valeur sur l'année. Un montant négatif est une perte. Pour une résidence secondaire que vous utilisez, ajoutez la « bijtelling eigen gebruik ».")) }}
+      {{ amount_field("debts", t("Dettes au 1er janvier {year}", year=year), t("Sans le prêt de votre résidence principale. Pécule applique le seuil lui-même.")) }}
+      {{ amount_field("debt_interest", t("Intérêts payés sur ces dettes"), t("Ceux de l'année {year}. Ils baissent le rendement réel.", year=year)) }}
+      {% else %}
       {{ amount_field("prior_losses", t("Moins-values des années précédentes"), t("Celles des dix dernières années, pas encore utilisées. Elles figurent sur vos déclarations passées.")) }}
       {{ amount_field("already_paid", t("Impôt déjà payé"), t("L'impôt et les prélèvements sociaux retenus en France par vos courtiers, ou versés dans l'année. Ils figurent sur l'imprimé fiscal unique (IFU).")) }}
+      {% endif %}
     </div>
   </section>
   <div class="form-actions">

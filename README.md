@@ -28,7 +28,7 @@ what it cost, what it is worth today and what selling has already earned, in EUR
 - **Tax report** ("Fiscalité", in the navigation): choose a tax country and a year to see the estimated
   tax, what it is made of, and each amount to declare with its form, its box and the rows behind it.
   It prints (or saves as a PDF from the browser) and downloads as a CSV. For now: France, income of
-  2025. Always an estimate to check: see [Tax report](#tax-report).
+  2025, and the Netherlands, box 3 of 2026. Always an estimate to check: see [Tax report](#tax-report).
 - **Page of an asset** ("Ouvrir la fiche", in the expanded row and the "⋯" menu, or its name in
   "Ventes"): the same key figures and chart as the dashboard, its position in each Envelope, all
   its purchases with subtotals by origin, all its sales, its costs, FX effect and codes.
@@ -447,9 +447,9 @@ capital: it does not change `invested`. When nothing was held nor bought there i
 
 ## Tax report
 
-`app/taxation.py` holds its maths, `app/tax_rules.py` the rules of each country and year with their
-official sources, which the page links to. A year without rules has no report: those of another year
-are never used. For France:
+`app/taxation.py` (France) and `app/box3.py` (Netherlands) hold its maths, `app/tax_rules.py` the
+rules of each country and year with their official sources, which the page links to. A year without
+rules has no report: those of another year are never used. For France:
 
 ```
 average      = cost_eur of everything bought so far / quantity, purchase fees included;
@@ -477,6 +477,26 @@ gain, `credit_box` for the credit, `net_box` for the net amount. The rows of a l
 negative; the box holds it without its sign. `to_check` is `asset_type` for a dividend from a security
 that Pécule does not know: it is counted as one from a share, and may be one from a fund.
 
+For the Netherlands, what is taxed is the wealth held on 1 January, in every account. The page shows
+the tax on both returns, each with its steps:
+
+```
+notional = (savings * rate + investments and other assets * rate - debts above the threshold * rate)
+           * (net wealth - allowance) / net wealth
+actual   = value at the end - value at the start - purchases + sales, fees left out
+           + gross dividends and interest + what you typed; never below zero, no allowance
+tax      = 36 % of either
+```
+
+- 1 January is a day without trading: the last close and FX rate of the year before stand for it. When
+  one is missing, the security is named and left out, never counted as zero.
+- Savings, other assets, debts, what they earned or cost, and the tax partner are optional details.
+  Without them, the report is shown as "Incomplet", with what it leaves out.
+- Until 31 December, the actual return is marked "à ce jour".
+- The CSV has a `kind` per row: `position`, the types of Income, `detail` (what you typed), `step` (both
+  computations, in the order of the page) and `missing_price`, `missing_rate`, `missing_detail`.
+  `to_check` flags a provisional rate, an FX rate counted as 1, and the `lower` of both taxes.
+
 ## Project layout
 
 ```
@@ -489,6 +509,7 @@ app/
   dividends.py       expected and pending dividends (pure)
   splits.py          past closes around a share split (pure)
   taxation.py        weighted average price, losses, foreign tax credit (pure)
+  box3.py            Dutch notional and actual returns (pure)
   tax_rules.py       tax rules per country and year, with their sources
   countries.py       countries an account can be held in
   isin.py            ISIN check digit
@@ -507,8 +528,9 @@ app/
                      income.py, income_file.py (CSV format), income_import.py (preview, import),
                      transaction_file.py, transaction_import.py, envelope_import.py (same roles),
                      expected.py (published dividends: refresh, what is expected),
-                     dividends_page.py (what "Dividendes" shows), tax_report.py (the Tax report),
-                     tax_report_file.py (its CSV)
+                     dividends_page.py (what "Dividendes" shows), tax_report.py (the French
+                     Tax report), dutch_report.py (the Dutch one), tax_report_file.py and
+                     dutch_report_file.py (their CSV)
   routers/           pages.py, lots.py, sales.py, income.py, imports.py, tax.py, settings.py (Paramètres, Comptes),
                      fragments.py (HTMX)
   templates/, static/  static/js/format.js: texts and formats of the script
@@ -582,3 +604,5 @@ This report describes the first version, before Envelopes, origins and sales.
 - Amounts are floats, rounded for display only: check the tax report before you copy a figure from it.
 - The tax report leaves out the progressive scale, the contribution on high incomes, withdrawals from
   a PEA, an assurance-vie or a PER, and accounts that Pécule does not know.
+- The Dutch tax report assumes a whole year in the Netherlands. It leaves out the main home (box 1),
+  green investments, unvested shares and credits carried over from earlier years.

@@ -12,13 +12,13 @@
 <body class="tax-print">
   <main class="content portfolio tax">
     <header class="tax-print-header">
-      <h1 class="page-title">{{ t("Rapport fiscal {year}", year=report.year) }} · {{ t("France") }}</h1>
+      <h1 class="page-title">{{ t("Rapport fiscal {year}", year=report.year) }} · {{ t(tax_countries[report.country]) }}</h1>
       <div class="form-actions no-print">
         <button type="button" class="btn btn-primary" onclick="window.print()">{{ icon("document") }}{{ t("Imprimer ou enregistrer en PDF") }}</button>
         <a class="btn" href="{{ tax_url(report.country, report.year) }}">{{ t("Retour au rapport") }}</a>
       </div>
     </header>
-    {% include "partials/tax_report.html" %}
+    {% include "partials/dutch_report.html" if report.country == "nl" else "partials/tax_report.html" %}
   </main>
 </body>
 </html>

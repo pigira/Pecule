@@ -4,6 +4,7 @@ they are shown."""
 from app.i18n import N_, name_key, t
 
 FRANCE = "FR"
+NETHERLANDS = "NL"
 OTHER = "ZZ"  # reserved by ISO for private use: held abroad, in none of the countries listed
 
 COUNTRIES = {

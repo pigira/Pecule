@@ -138,5 +138,5 @@ def test_losses_reduce_the_gains_of_the_year_never_below_zero(gains, prior, taxa
     ],
 )
 def test_the_credit_for_the_foreign_tax_has_three_limits(gross, withheld, treaty, credit):
-    found = credit_for_foreign_tax(gross, withheld, treaty_rate=treaty, french_rate=0.30)
+    found = credit_for_foreign_tax(gross, withheld, treaty_rate=treaty, own_rate=0.30)
     assert found == pytest.approx(credit)

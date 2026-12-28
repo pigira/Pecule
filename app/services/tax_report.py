@@ -1,4 +1,4 @@
-"""Builds the Tax report of a country and a year: the amounts to declare, their detail, the
+"""Builds the French Tax report of a year: the amounts to declare, their detail, the
 estimated tax, and what is missing. Derived on every read, never stored (docs/adr/0003). Reads
 the database only, but for `save_details`."""
 
@@ -14,7 +14,7 @@ from app.calc import EUR
 from app.config import Settings
 from app.i18n import name_key
 from app.models import REINVESTED, Asset, Envelope, Income, TaxDetail, Transaction
-from app.schemas import TaxDetailsForm
+from app.schemas import DutchTaxDetailsForm, TaxDetailsForm
 from app.services import history
 from app.services.envelopes import effective_opening_date
 from app.tax_rules import Box, FrenchRules
@@ -216,13 +216,14 @@ def year_choices(session: Session, settings: Settings, country: str) -> list[int
 def build(session: Session, settings: Settings, country: str, year: int) -> FrenchReport | None:
     """None: there are no rules for that year."""
     rules = tax_rules.rules_of(country, year)
-    if rules is None:
+    if not isinstance(rules, FrenchRules):
         return None
     envelopes = sorted(session.scalars(select(Envelope)), key=lambda e: name_key(e.name))
     details = read_details(session, country, year)
+    assert isinstance(details, TaxDetailsForm)
     prior_losses, already_paid = details.prior_losses, details.already_paid
 
-    received_income = _income_of(session, year)
+    received_income = income_of(session, year, TAXED_EACH_YEAR)
     asset_types = _asset_types(session, received_income)
     income = [_income_row(row, rules, asset_types) for row in received_income]
     sales, sales_without_rate = _sales_of(session, year)
@@ -257,7 +258,7 @@ def build(session: Session, settings: Settings, country: str, year: int) -> Fren
         prior_losses_eur=prior_losses,
         already_paid_eur=already_paid,
         cancelled_eur=income_base - received if income_base - received >= HALF_A_CENT else 0.0,
-        rows_without_rate=sales_without_rate + sum(_lacks_rate(row.income) for row in income),
+        rows_without_rate=sales_without_rate + sum(lacks_rate(row.income) for row in income),
     )
 
 
@@ -277,22 +278,21 @@ def _open_in(session: Session, envelopes: Iterable[Envelope], year: int) -> list
 # ---- Income ------------------------------------------------------------------------------
 
 
-def _income_of(session: Session, year: int) -> list[Income]:
-    """Of the Envelopes taxed each year, by payment date, the oldest first."""
+def income_of(session: Session, year: int, envelope_type: str | None = None) -> list[Income]:
+    """Of every Envelope, or of those of one type, by payment date, the oldest first."""
     statement = (
         select(Income)
         .join(Income.envelope)
         .options(joinedload(Income.asset), joinedload(Income.envelope))
-        .where(
-            Envelope.envelope_type == TAXED_EACH_YEAR,
-            Income.pay_date.between(date(year, 1, 1), date(year, 12, 31)),
-        )
+        .where(Income.pay_date.between(date(year, 1, 1), date(year, 12, 31)))
         .order_by(Income.pay_date, Income.id)
     )
+    if envelope_type:
+        statement = statement.where(Envelope.envelope_type == envelope_type)
     return list(session.scalars(statement))
 
 
-def _lacks_rate(row: Income | Transaction) -> bool:
+def lacks_rate(row: Income | Transaction) -> bool:
     currency = row.currency if isinstance(row, Income) else row.asset.currency
     return currency != EUR and row.fx_rate is None
 
@@ -323,7 +323,7 @@ def _income_row(
     is_dividend = income.type in DIVIDENDS
     treaty_rate = treaty and (treaty.dividends if is_dividend else treaty.interest)
     credit_eur = taxation.credit_for_foreign_tax(
-        gross_eur, withheld_eur, treaty_rate=treaty_rate, french_rate=rules.rate_on_income
+        gross_eur, withheld_eur, treaty_rate=treaty_rate, own_rate=rules.rate_on_income
     )
     types = {income.asset.asset_type} if income.asset else asset_types.get(income.isin or "", set())
     is_type_unknown = False
@@ -389,7 +389,7 @@ def _sales_of(session: Session, year: int) -> tuple[list[SaleRow], int]:
             used = [t for t in transactions if t.id in {step.key for step in result.steps}]
             has_espp = any(t.is_lot and t.origin == "espp" for t in used)
             rows.append(SaleRow(sale, result, realized[sale.id], has_espp))
-            without_rate |= {t.id for t in used if _lacks_rate(t)}
+            without_rate |= {t.id for t in used if lacks_rate(t)}
     return sorted(rows, key=lambda row: (row.sale.trade_date, row.sale.id)), len(without_rate)
 
 
@@ -465,14 +465,21 @@ def _boxes(
 # ---- personal details ----------------------------------------------------------------------
 
 
-def read_details(session: Session, country: str, year: int) -> TaxDetailsForm:
+DetailsForm = TaxDetailsForm | DutchTaxDetailsForm
+DETAILS_FORMS: dict[str, type[TaxDetailsForm] | type[DutchTaxDetailsForm]] = {
+    tax_rules.FRANCE: TaxDetailsForm,
+    tax_rules.NETHERLANDS: DutchTaxDetailsForm,
+}
+
+
+def read_details(session: Session, country: str, year: int) -> DetailsForm:
     rows = session.scalars(
         select(TaxDetail).where(TaxDetail.country == country, TaxDetail.year == year)
     )
-    return TaxDetailsForm(**{row.name: row.amount_eur for row in rows})
+    return DETAILS_FORMS[country](**{row.name: row.amount_eur for row in rows})
 
 
-def save_details(session: Session, country: str, year: int, form: TaxDetailsForm) -> None:
+def save_details(session: Session, country: str, year: int, form: DetailsForm) -> None:
     session.execute(delete(TaxDetail).where(TaxDetail.country == country, TaxDetail.year == year))
     session.add_all(
         TaxDetail(country=country, year=year, name=name, amount_eur=amount)

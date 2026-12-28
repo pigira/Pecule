@@ -1,4 +1,4 @@
-"""The CSV of a Tax report: every row behind its amounts. The same in both languages."""
+"""The CSV of a French Tax report: every row behind its amounts. The same in both languages."""
 
 import csv
 import io
@@ -55,16 +55,16 @@ def report_csv(report: FrenchReport) -> str:
             {
                 "kind": INCOME_KINDS[income.type],
                 "date": income.pay_date.isoformat(),
-                **_envelope_cells(income.envelope),
+                **envelope_cells(income.envelope),
                 "isin": income.isin or "",
                 "name": income.title,
                 "box": row.box.code if row.box else "",
                 "currency": income.currency,
                 "fx_rate": plain_number(income.fx_rate),
-                "gross_eur": _number(row.gross_eur),
-                "withheld_eur": _number(row.withheld_eur),
-                "net_eur": _number(row.net_eur),
-                "credit_eur": _number(row.credit_eur),
+                "gross_eur": number(row.gross_eur),
+                "withheld_eur": number(row.withheld_eur),
+                "net_eur": number(row.net_eur),
+                "credit_eur": number(row.credit_eur),
                 "credit_box": row.credit_box.code if row.credit_box else "",
                 "net_box": row.net_box.code if row.net_box else "",
                 "to_check": "asset_type" if row.is_type_unknown else "",
@@ -73,7 +73,7 @@ def report_csv(report: FrenchReport) -> str:
     for row in report.sales:
         sale, result = row.sale, row.result
         shared = {
-            **_envelope_cells(sale.envelope),
+            **envelope_cells(sale.envelope),
             "isin": sale.asset.isin,
             "name": sale.asset.name,
             "sale_id": sale.id,
@@ -86,13 +86,13 @@ def report_csv(report: FrenchReport) -> str:
                 "box": report.sales_box.code,
                 "currency": sale.asset.currency,
                 "fx_rate": plain_number(sale.fx_rate),
-                "quantity": _number(result.quantity),
-                "amount_eur": _number(result.proceeds_eur),
-                "held_after": _number(result.steps[-1].held),
-                "average_price_eur": _number(result.average_eur),
-                "acquisition_cost_eur": _number(result.cost_eur),
-                "taxable_gain_eur": _number(result.gain_eur),
-                "realized_pl_fifo_eur": _number(row.realized_pl_eur),
+                "quantity": number(result.quantity),
+                "amount_eur": number(result.proceeds_eur),
+                "held_after": number(result.steps[-1].held),
+                "average_price_eur": number(result.average_eur),
+                "acquisition_cost_eur": number(result.cost_eur),
+                "taxable_gain_eur": number(result.gain_eur),
+                "realized_pl_fifo_eur": number(row.realized_pl_eur),
             }
         )
         for step in result.steps[:-1]:
@@ -101,10 +101,10 @@ def report_csv(report: FrenchReport) -> str:
                     **shared,
                     "kind": "average_sale" if step.is_sale else "average_purchase",
                     "date": step.day.isoformat(),
-                    "quantity": _number(step.quantity),
-                    "amount_eur": _number(step.amount_eur),
-                    "held_after": _number(step.held),
-                    "average_price_eur": _number(step.average_eur),
+                    "quantity": number(step.quantity),
+                    "amount_eur": number(step.amount_eur),
+                    "held_after": number(step.held),
+                    "average_price_eur": number(step.average_eur),
                 }
             )
     if report.gains.prior_used_eur:
@@ -112,23 +112,21 @@ def report_csv(report: FrenchReport) -> str:
             {
                 "kind": "prior_losses_used",
                 "box": report.sales_box.code,
-                "taxable_gain_eur": _number(-report.gains.prior_used_eur),
+                "taxable_gain_eur": number(-report.gains.prior_used_eur),
             }
         )
     if report.already_paid_eur is not None:
-        writer.writerow(
-            {"kind": "tax_already_paid", "amount_eur": _number(report.already_paid_eur)}
-        )
+        writer.writerow({"kind": "tax_already_paid", "amount_eur": number(report.already_paid_eur)})
     for envelope in report.foreign_envelopes:
         box = report.rules.boxes[foreign_box(envelope)]
-        writer.writerow({"kind": "foreign_envelope", "box": box.code, **_envelope_cells(envelope)})
+        writer.writerow({"kind": "foreign_envelope", "box": box.code, **envelope_cells(envelope)})
     return buffer.getvalue()
 
 
-def _envelope_cells(envelope: Envelope) -> dict[str, str]:
+def envelope_cells(envelope: Envelope) -> dict[str, str]:
     return {"envelope": envelope.name, "envelope_country": envelope.country or ""}
 
 
-def _number(value: float) -> str:
+def number(value: float) -> str:
     """Without the residues of the floats: 187.00000000000003."""
     return plain_number(round(value, 6))

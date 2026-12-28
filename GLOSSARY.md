@@ -169,6 +169,10 @@ _Avoid_: Tax return, declaration
 The country whose rules a Tax report applies: France or the Netherlands. It is chosen for each report, together with its year.
 _Avoid_: Tax regime, nationality
 
+**Tax partner**:
+The person with whom a Dutch Tax report is shared ("fiscaal partner"), which doubles the allowance and the debt threshold. Called "Partenaire fiscal" in the interface.
+_Avoid_: Spouse, household
+
 **Taxable gain**:
 The gain or loss on a Sale as the Tax country counts it: in France, at the weighted average acquisition price. It is not the Realized P/L, which follows FIFO.
 _Avoid_: Realized gain, capital gain

@@ -75,3 +75,59 @@
 </table>
 {% if printed %}</div>{% endif %}
 {%- endmacro %}
+
+{# ---- the Dutch report ---- #}
+
+{# A dutch_report.Valuation: the value, and what it is made of. #}
+{% macro valuation(value, currency) -%}
+{% if value is none %}<span class="cell-note">{{ t("cours ou taux inconnu") }}</span>
+{%- else %}{{ value.value_eur | money }}
+{%- if value.price is not none %}<span class="cell-note">{{ value.quantity | qty }} × <span class="unit-price">{{ value.price | price(currency) }}</span>{% if value.fx_rate %} ÷ {{ value.fx_rate | rate }}{% endif %}</span>
+{%- if value.is_old %}<span class="cell-note">{{ t("cours du {date}", date=value.price_day | date_fr) }}</span>{% endif %}{% endif %}{% endif %}
+{%- endmacro %}
+
+{% macro wealth_table(report, printed) -%}
+{% set end_label = t("Au {date}", date=report.end_day | date_fr) %}
+{% set start_label = t("Au {date}", date=report.start_day | date_fr) %}
+{% if printed %}<div class="tax-scroll">{% endif %}
+<table class="{{ "tax-plain" if printed else "positions sales" }} tax-table">
+  <thead><tr>
+    <th scope="col" class="col-asset">{{ t("Titre") }}</th><th scope="col">{{ start_label }}</th>
+    <th scope="col">{{ t("Achats") }}</th><th scope="col">{{ t("Ventes") }}</th>
+    <th scope="col">{{ end_label }}</th><th scope="col">{{ t("Variation") }}</th>
+  </tr></thead>
+  {% for row in report.positions %}
+  <tbody{% if not printed %} class="position"{% endif %}><tr class="{{ "tax-row" if printed else "position-row" }}">
+    {{ title_cell(row.asset.name, asset_url(row.asset), row.envelope, printed) }}
+    <td data-label="{{ start_label }}">{{ valuation(row.start, row.asset.currency) }}</td>
+    <td data-label="{{ t("Achats") }}">{{ row.bought_eur | money }}</td>
+    <td data-label="{{ t("Ventes") }}">{{ row.sold_eur | money }}</td>
+    <td data-label="{{ end_label }}">{{ valuation(row.end, row.asset.currency) }}</td>
+    <td data-label="{{ t("Variation") }}">{% if row.movement %}<strong>{{ gain(row.movement.change_eur) }}</strong>{% else %}{{ t("non comptée") }}{% endif %}</td>
+  </tr></tbody>
+  {% endfor %}
+</table>
+{% if printed %}</div>{% endif %}
+{%- endmacro %}
+
+{% macro received_table(rows, printed) -%}
+{% if printed %}<div class="tax-scroll">{% endif %}
+<table class="{{ "tax-plain" if printed else "positions sales" }} tax-table">
+  <thead><tr>
+    <th scope="col" class="col-asset">{{ t("Titre") }}</th><th scope="col" class="col-date">{{ t("Date") }}</th>
+    <th scope="col">{{ t("Brut") }}</th><th scope="col">{{ t("Retenue") }}</th><th scope="col">{{ t("Crédit d'impôt") }}</th>
+  </tr></thead>
+  {% for row in rows %}
+  {% set income = row.income %}
+  <tbody{% if not printed %} class="position"{% endif %}><tr class="{{ "tax-row" if printed else "position-row" }}">
+    {{ title_cell(income.title, asset_url(income.asset) if income.asset else none, income.envelope, printed) }}
+    <td class="col-date" data-label="{{ t("Date") }}">{{ income.pay_date | date_fr }}</td>
+    <td data-label="{{ t("Brut") }}">{{ row.gross_eur | money }}
+      {% if income.currency != "EUR" %}<span class="cell-note">{{ income.gross | money(income.currency) }} ÷ {{ (income.fx_rate or 1) | rate }}</span>{% endif %}</td>
+    <td data-label="{{ t("Retenue") }}">{{ row.withheld_eur | money }}</td>
+    <td data-label="{{ t("Crédit d'impôt") }}">{{ row.deducted_eur | money }}{% if row.is_dutch and row.withheld_eur %}<span class="cell-note">{{ t("impôt néerlandais") }}</span>{% endif %}</td>
+  </tr></tbody>
+  {% endfor %}
+</table>
+{% if printed %}</div>{% endif %}
+{%- endmacro %}

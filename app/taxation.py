@@ -129,12 +129,13 @@ def offset_losses(gains_eur: Iterable[float], prior_losses_eur: float) -> NetGai
 
 
 def credit_for_foreign_tax(
-    gross_eur: float, withheld_eur: float, *, treaty_rate: float | None, french_rate: float
+    gross_eur: float, withheld_eur: float, *, treaty_rate: float | None, own_rate: float = 1.0
 ) -> float:
-    """The part of the tax withheld abroad that lowers the French tax: no more than the treaty
-    allows, nor than the French tax on the same income. None: no treaty rate is known. Negative
-    for a cancellation, which takes back a credit counted before."""
+    """The part of the tax withheld abroad that lowers the tax of the Tax country: no more than
+    the treaty allows, nor than its own tax on the same income (`own_rate`), where it has one.
+    None: no treaty rate is known. Negative for a cancellation, which takes back a credit counted
+    before."""
     if treaty_rate is None or gross_eur * withheld_eur <= 0:
         return 0.0
     sign = 1 if gross_eur > 0 else -1
-    return sign * min(abs(withheld_eur), abs(gross_eur) * min(treaty_rate, french_rate))
+    return sign * min(abs(withheld_eur), abs(gross_eur) * min(treaty_rate, own_rate))
