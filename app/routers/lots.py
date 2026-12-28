@@ -12,7 +12,7 @@ from app.config import Settings
 from app.db import get_session
 from app.formatting import format_date, format_input_number
 from app.i18n import N_, t
-from app.models import Asset, Transaction
+from app.models import Asset, Envelope, Transaction
 from app.providers.base import (
     FxProvider,
     PriceProvider,
@@ -42,6 +42,12 @@ from app.web import (
 
 router = APIRouter()
 
+# The fields that the line of a known asset stands for.
+ASSET_FIELDS = {
+    "isin", "name", "asset_type", "currency", "ticker", "exchange", "ongoing_charges_pct",
+    "manual_price",
+}  # fmt: skip
+
 
 # ---- pages -------------------------------------------------------------------
 
@@ -53,15 +59,16 @@ def new_lot_page(
     session: Session = Depends(get_session),
     settings: Settings = Depends(get_settings),
 ) -> HTMLResponse:
-    """Empty form. With ?asset_id=..., the asset part is prefilled (add a lot to it)."""
+    """Starts with the choice of a known asset, already made with ?asset_id=..."""
     values = {"trade_date": format_date(local_today(settings.display_timezone)), "currency": EUR}
-    envelope = envelopes.last_used_envelope(session)
-    if envelope is not None:
-        values["envelope_id"] = str(envelope.id)
     asset = session.get(Asset, asset_id) if asset_id is not None else None
     if asset is not None:
-        values.update(_asset_values(asset))
-    return _render_form(request, session, values=values)
+        values.update(_asset_values(asset), asset_known="1")
+        envelope = envelopes.suggested_envelope(session, asset)
+    else:
+        envelope = envelopes.last_used_envelope(session)
+    values["envelope_id"] = _id_text(envelope)
+    return _render_form(request, session, values=values, is_blank=True)
 
 
 @router.get("/lots/{lot_id}/edit", response_class=HTMLResponse)
@@ -226,6 +233,10 @@ def _asset_values(asset: Asset) -> dict[str, str]:
     return values
 
 
+def _id_text(envelope: Envelope | None) -> str:
+    return str(envelope.id) if envelope else ""
+
+
 def _lot_values(lot: Transaction) -> dict[str, str]:
     """Form values of an existing lot (edit mode)."""
     return {
@@ -244,8 +255,26 @@ def _render_form(
     values: dict[str, str],
     errors: dict[str, str] | None = None,
     lot: Transaction | None = None,
+    is_blank: bool = False,
 ) -> HTMLResponse:
-    known_assets = [_asset_values(asset) for asset in lots.all_assets(session)]
+    """`is_blank`: a new form, in which nothing was typed yet."""
+    known_assets = [
+        {
+            **_asset_values(asset),
+            "is_held": is_held,
+            "envelope_id": _id_text(envelopes.suggested_envelope(session, asset)),
+        }
+        for asset, is_held in lots.assets_held_first(session)
+    ]
+    # Three steps: the choice of an asset, the line of a known one, the fields of a new one.
+    is_known = lot is not None or values.get("asset_known") == "1"
+    is_searching = is_blank and not is_known and bool(known_assets)
+    opens_fields = not ASSET_FIELDS.isdisjoint(errors or {})
+    focus = ""
+    if is_searching:
+        focus = "asset-query"
+    elif is_blank and is_known:
+        focus = "quantity"
     envelope_list = envelopes.all_envelopes(session)
     # Initial state of the Alpine component that drives the form (see app.js).
     form_state: dict[str, Any] = {
@@ -266,6 +295,13 @@ def _render_form(
         "marketPriceTyped": values.get("market_price", "") != ""
         and values.get("market_price_suggested") != "1",
         "knownAssets": known_assets,
+        "isKnown": is_known,
+        "isSearching": is_searching,
+        "opensFields": opens_fields,
+        "focus": focus,
+        # Suggested with the asset, until one is chosen by hand.
+        "envelopeTyped": not is_blank,
+        "lastEnvelopeId": _id_text(envelopes.last_used_envelope(session)),
         "envelopeId": values.get("envelope_id", ""),
         "envelopeFees": {str(envelope.id): fee_schedule(envelope) for envelope in envelope_list},
     }
@@ -280,6 +316,10 @@ def _render_form(
         known_assets=known_assets,
         envelopes=envelope_list,
         form_state=form_state,
+        is_known=is_known,
+        is_searching=is_searching,
+        shows_fields=not is_searching and (not is_known or opens_fields),
+        loads_fx_rate=is_blank and is_known,
         today_iso=local_today(request.app.state.settings.display_timezone).isoformat(),
         **fx_field_context(values),
     )

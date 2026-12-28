@@ -38,7 +38,7 @@
   }
 
   const {
-    language, locale, t, formatMoney, formatSignedMoney, formatPercent, formatSignedPercent,
+    language, locale, t, N_, formatMoney, formatSignedMoney, formatPercent, formatSignedPercent,
     formatDate, dayFormat, axisMoney, axisPercent, parseNumber, formatInputNumber,
   } = window.pecule;
   // For a value shown in a field with the decimals it has.
@@ -130,6 +130,23 @@
   function frenchToIsoDate(text) {
     const match = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(text);
     return match ? match[3] + "-" + match[2] + "-" + match[1] : "";
+  }
+
+  /* ---- Search of a known asset ---- */
+
+  const MAX_CHOICES = 8;
+
+  // Without capitals nor accents, as `name_key` in app/i18n.py.
+  const searchable = (text) =>
+    text.toLowerCase().replace(/œ/g, "oe").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+
+  // Every word typed is in the name, the ticker or the ISIN; an ISIN may be typed with spaces.
+  function findAssets(assets, query) {
+    const words = searchable(query).split(/\s+/).filter((word) => word !== "");
+    return assets.filter(function (asset) {
+      const text = searchable([asset.name, asset.ticker, asset.isin].join(" "));
+      return words.every((word) => text.includes(word)) || asset.isin.toLowerCase().includes(words.join(""));
+    });
   }
 
   /* ---- Time axis of the value chart ---- */
@@ -417,7 +434,7 @@
   document.addEventListener("alpine:init", function () {
     Alpine.store("ui", {
       theme: root.dataset.theme || "dark",
-      // What is expanded ("more-figures", "plan-detail", "sales-year-2025", "sale-12", "lot-7"). In memory only: it survives a redraw
+      // What is expanded ("more-figures", "plan-detail", "sales-year-2025", "sale-12", "lot-7", "asset-fields"). In memory only: it survives a redraw
       // of the page, not a page load.
       opened: yearOfTarget(),
       // The row opened by "Modifier le prix actuel" (Asset id), until the next selection.
@@ -1317,8 +1334,22 @@
         marketPriceSuggested: false,
         knownAssets: initial.knownAssets,
         envelopeId: initial.envelopeId,
+        envelopeTyped: initial.envelopeTyped,
+        // The step: choosing an asset, then the line of a known one or the fields of a new one.
+        isSearching: initial.isSearching,
+        isKnown: initial.isKnown,
+        opensFields: initial.opensFields, // an error is in there
+        assetQuery: "",
+        assetStatus: "", // for screen readers
 
         init() {
+          // A field in error first: it may be far down the form.
+          this.$nextTick(() => {
+            const wrong = this.$root.querySelector('[aria-invalid="true"]');
+            if (wrong) wrong.focus();
+            else if (initial.focus) this.focusOn(initial.focus);
+          });
+          this.$watch("assetQuery", () => { this.assetStatus = this.foundText; });
           // A rate belongs to one currency: always fetch a new one when it changes.
           this.$watch("currency", () => {
             if (this.isForeign) this.reloadFxRate();
@@ -1342,6 +1373,95 @@
           const price = applies ? Number((paid / (1 - discount / 100)).toFixed(4)) : null;
           this.marketPrice = applies ? String(price).replace(".", decimalSeparator) : "";
           this.marketPriceSuggested = applies;
+        },
+
+        focusOn(id) {
+          this.$nextTick(() => document.getElementById(id).focus());
+        },
+
+        get showsFields() {
+          if (this.isSearching) return false;
+          return !this.isKnown || this.$store.ui.isOpen("asset-fields", this.opensFields);
+        },
+
+        // "Vanguard FTSE All-World Dist · VWRL.AS · AMS · EUR", as typed in the fields.
+        get assetLine() {
+          return [this.name, this.ticker, this.exchange, this.currency].filter(Boolean).join(" · ");
+        },
+
+        get foundAssets() {
+          return findAssets(this.knownAssets, this.assetQuery);
+        },
+
+        get shownAssets() {
+          return this.foundAssets.slice(0, MAX_CHOICES);
+        },
+
+        // Under the list: what it does not show.
+        get searchNote() {
+          const others = this.foundAssets.length - this.shownAssets.length;
+          if (this.foundAssets.length === 0) return t("Aucun actif connu ne correspond : ajoutez-le avec « Nouvel actif ».");
+          if (others === 0) return "";
+          const text = others === 1
+            ? N_("{count} autre actif : précisez la recherche.")
+            : N_("{count} autres actifs : précisez la recherche.");
+          return t(text, { count: others });
+        },
+
+        get foundText() {
+          const count = this.foundAssets.length;
+          if (count === 0) return this.searchNote;
+          return t(count === 1 ? N_("{count} actif trouvé") : N_("{count} actifs trouvés"), { count });
+        },
+
+        // "Changer": what was typed about the purchase stays.
+        searchAsset() {
+          this.isSearching = true;
+          this.assetQuery = "";
+          this.focusOn("asset-query");
+        },
+
+        // Enter in the search. Several assets, maybe one ISIN on two exchanges: one must choose.
+        chooseFound() {
+          if (this.foundAssets.length === 1) this.pickAsset(this.foundAssets[0]);
+          else if (this.foundAssets.length > 1) this.focusChoice(document.getElementById("asset-query"), 1);
+        },
+
+        // The arrow keys, from the search to its list and inside a list of assets.
+        focusChoice(from, step) {
+          const list = from.closest("ul") || document.querySelector("#asset-search ul");
+          const choices = Array.from(list.querySelectorAll(".candidate"));
+          const next = choices.indexOf(from) + step;
+          if (choices[next]) choices[next].focus();
+          else if (next < 0 && this.isSearching) document.getElementById("asset-query").focus();
+        },
+
+        // "Nouvel actif": empty fields, unless they were being filled in. An ISIN searched for
+        // is not typed twice.
+        startNewAsset() {
+          const searched = this.assetQuery.replace(/\s/g, "").toUpperCase();
+          const isin = /^[A-Z]{2}[A-Z0-9]{9}\d$/.test(searched) ? searched : "";
+          if (this.isKnown || isin !== "") {
+            this.isin = isin;
+            this.name = this.ticker = this.exchange = this.ongoingCharges = this.esppDiscount = "";
+            this.assetType = "etf";
+            this.currency = "EUR";
+            this.manualPrice = false;
+            document.getElementById("listing-candidates").replaceChildren();
+            this.suggestEnvelope(initial.lastEnvelopeId);
+          }
+          this.isKnown = false;
+          this.isSearching = false;
+          this.assetStatus = "";
+          this.focusOn("isin");
+        },
+
+        suggestEnvelope(id) {
+          if (!this.envelopeTyped) this.envelopeId = id;
+        },
+
+        isPicked(asset) {
+          return this.isin === asset.isin && this.exchange === asset.exchange;
         },
 
         // Assets already known for the ISIN being typed (same ISIN, any exchange).
@@ -1392,8 +1512,9 @@
           if (listing.currency) this.currency = listing.currency;
         },
 
-        // Reuse an asset that is already in the portfolio.
+        // Reuse an asset that is already in the portfolio: only the purchase is left to type.
         pickAsset(asset) {
+          this.isin = asset.isin;
           this.name = asset.name;
           this.assetType = asset.asset_type;
           this.ticker = asset.ticker;
@@ -1402,6 +1523,13 @@
           this.manualPrice = asset.manual_price === "on";
           this.ongoingCharges = asset.ongoing_charges_pct;
           this.esppDiscount = asset.espp_discount_pct;
+          this.suggestEnvelope(asset.envelope_id);
+          this.isKnown = true;
+          this.isSearching = false;
+          this.opensFields = false;
+          this.$store.ui.opened["asset-fields"] = false;
+          this.assetStatus = t("Actif choisi : {name}", { name: this.assetLine });
+          this.focusOn("quantity");
         },
 
         formatMoney: formatMoney,

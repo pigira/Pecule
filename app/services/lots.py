@@ -24,6 +24,13 @@ def all_assets(session: Session) -> list[Asset]:
     )
 
 
+def assets_held_first(session: Session) -> list[tuple[Asset, bool]]:
+    """Every known asset and whether some of it is held: those held, then the others, each by
+    name."""
+    known = [(asset, bool(history.open_lots(asset))) for asset in all_assets(session)]
+    return sorted(known, key=lambda item: not item[1])
+
+
 def create_lot(session: Session, form: LotForm, settings: Settings) -> Transaction:
     """Add a purchase. The asset is created on first use and reused afterwards."""
     envelope = _get_envelope(session, form)

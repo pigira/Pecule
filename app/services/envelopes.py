@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from app import calc
 from app.i18n import name_key, t
-from app.models import Envelope, Transaction
+from app.models import Asset, Envelope, Transaction
 from app.schemas import EnvelopeForm
 from app.services.errors import FormError
 
@@ -67,6 +67,15 @@ def last_used_envelope(session: Session) -> Envelope | None:
     if latest is not None:
         return latest.envelope
     return session.scalar(select(Envelope).order_by(Envelope.id).limit(1))
+
+
+def suggested_envelope(session: Session, asset: Asset) -> Envelope | None:
+    """For another purchase of `asset`: the envelope of its last one, by date; the last one
+    used when it has none."""
+    purchases = [row for row in asset.transactions if row.is_lot]
+    if not purchases:
+        return last_used_envelope(session)
+    return max(purchases, key=lambda lot: (lot.trade_date, lot.created_at, lot.id)).envelope
 
 
 def default_exit_tax_fields(envelope_type: str) -> dict[str, float | None]:
