@@ -1,4 +1,5 @@
-"""Full pages: dashboard, page of an Asset, CSV export. Paramètres lives in settings.py."""
+"""Full pages: dashboard, page of an Asset, Ventes, Dividendes, CSV export.
+Paramètres lives in settings.py."""
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, Response
@@ -6,16 +7,16 @@ from sqlalchemy.orm import Session
 
 from app.config import Settings
 from app.db import get_session
-from app.services import dividends_page
 from app.services.export import envelopes_csv, income_csv, transactions_csv
 from app.timeutil import local_today
 from app.web import (
     asset_content,
     csv_response,
+    dividends_content,
     get_settings,
-    int_or_none,
     page_context,
     render,
+    sales_content,
     view_of,
 )
 
@@ -45,22 +46,19 @@ def asset_page(
     return render(request, "asset.html", page_context(request, session, "portfolio", **content))
 
 
+@router.get("/ventes", response_class=HTMLResponse)
+def sales(request: Request, session: Session = Depends(get_session)) -> HTMLResponse:
+    """Every Sale. Not in the navigation: it is part of the portfolio."""
+    content = sales_content(request, session, request.query_params)
+    return render(request, "sales.html", page_context(request, session, "portfolio", **content))
+
+
 @router.get("/dividendes", response_class=HTMLResponse)
-def dividends(
-    request: Request,
-    session: Session = Depends(get_session),
-    settings: Settings = Depends(get_settings),
-) -> HTMLResponse:
-    """What was received and what is expected. The parameters are the filters of the history."""
-    query = request.query_params
-    view = dividends_page.build(
-        session,
-        settings,
-        envelope_id=int_or_none(query.get("envelope")),
-        asset_id=int_or_none(query.get("asset")),
-        year=int_or_none(query.get("year")),
-    )
-    return render(request, "dividends.html", page_context(request, session, "dividends", view=view))
+def dividends(request: Request, session: Session = Depends(get_session)) -> HTMLResponse:
+    """What was received and what is expected."""
+    content = dividends_content(request, session, request.query_params)
+    context = page_context(request, session, "dividends", **content)
+    return render(request, "dividends.html", context)
 
 
 @router.get("/export/transactions.csv")

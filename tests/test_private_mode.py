@@ -14,7 +14,7 @@ from app.services import backfill
 from app.web import PRIVATE_COOKIE
 from tests.conftest import ETF_SALE, EUR_ETF_LOT, MSFT_LOT_A, add_lot, sell
 
-PAGES = ["/", "/?envelope=1", "/?asset=1", "/?origin=standard", "/assets/1", "/assets/2"]
+PAGES = ["/", "/?envelope=1", "/?asset=1", "/?origin=standard", "/assets/1", "/assets/2", "/ventes"]
 # Prices per share are amounts too, but say nothing of what is held.
 PER_SHARE = (
     r'data-label="(?:Prix unitaire|PRU)">.*?</td>'

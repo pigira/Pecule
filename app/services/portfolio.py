@@ -354,7 +354,7 @@ def build_portfolio(
     for position in positions:
         position.costs = calc.add_up_costs(costs_by_asset[position.asset.id])
 
-    all_sales = _all_sales(session, rates)
+    all_sales = list_sales(session, rates)
     income = all_income(session)
     histories = curves.Histories(
         session,
@@ -582,7 +582,8 @@ def _current_fx_rate(
 # ---- sales ------------------------------------------------------------------
 
 
-def _all_sales(session: Session, rates: dict[str, FxRate]) -> list[SaleView]:
+def list_sales(session: Session, rates: dict[str, FxRate]) -> list[SaleView]:
+    """The most recent first. `rates`: today's, for a purchase whose own rate is missing."""
     sold = select(Asset).where(Asset.transactions.any(Transaction.is_sale))
     sales = []
     for asset in session.scalars(sold):

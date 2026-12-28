@@ -69,7 +69,7 @@
   }
 
   // The pages whose amounts are written by the server: loaded again when what they show changes.
-  const FIGURES = "#portfolio-content, #dividends-content, #tax-content";
+  const FIGURES = "#portfolio-content, #sales-content, #dividends-content, #tax-content";
 
   // Shows the page as saved. One with figures is loaded again, hidden meanwhile; a form has
   // none to hide, and must keep what was typed.
@@ -225,14 +225,17 @@
   /* ---- Selection: Tous › Compte › Actif ---- */
 
   // The whole row works like its chevron, except for what already reacts to a click there
-  // (menu, tooltip) and for a text being selected.
+  // (menu, tooltip) and for a text being selected. The rows of a history list only have one
+  // where they take two lines.
   document.addEventListener("click", function (event) {
-    const row = event.target.closest("#positions-table .position-row");
+    const row = event.target.closest(":is(#positions-table, .history-list) .position-row");
     if (!row) return;
+    const chevron = row.querySelector(".chevron");
+    if (!chevron.offsetParent) return;
     const control = event.target.closest("button, a, .menu, [tabindex]");
     if (control && row.contains(control)) return; // not <main>, which has a tabindex too
     if (String(window.getSelection()) !== "") return;
-    row.querySelector(".chevron").click();
+    chevron.click();
   });
 
   // Every redraw replaces the whole dashboard (or page of an Asset). What was clicked must stay under the
@@ -309,6 +312,13 @@
     });
   });
 
+  // A refused deletion says why at the top of the page, far from a row at the end of a list.
+  document.addEventListener("htmx:afterSettle", function (event) {
+    if (event.detail.requestConfig?.verb !== "delete") return;
+    const refusal = document.querySelector(".flash-error");
+    if (refusal) refusal.scrollIntoView({ block: "center", behavior: "instant" });
+  });
+
   /* ---- Menus ("⋯", "Filtrer") ---- */
 
   // A menu is placed under its button, or above it when there is no room below. It starts
@@ -356,7 +366,7 @@
   document.addEventListener("alpine:init", function () {
     Alpine.store("ui", {
       theme: root.dataset.theme || "dark",
-      // What is expanded ("more-figures", "plan-detail"). In memory only: it survives a redraw
+      // What is expanded ("more-figures", "plan-detail", "sales-year-2025", "sale-12"). In memory only: it survives a redraw
       // of the page, not a page load.
       opened: {},
       // The row opened by "Modifier le prix actuel" (Asset id), until the next selection.
@@ -399,12 +409,13 @@
         applyPrivateMode();
       },
 
-      isOpen(key) {
-        return this.opened[key] === true;
+      // `byDefault`: for what starts open, until one closes it (the last year of a list).
+      isOpen(key, byDefault = false) {
+        return this.opened[key] ?? byDefault;
       },
 
-      toggle(key) {
-        this.opened[key] = !this.isOpen(key);
+      toggle(key, byDefault = false) {
+        this.opened[key] = !this.isOpen(key, byDefault);
       },
     });
 

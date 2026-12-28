@@ -1,0 +1,7 @@
+{# The whole "Dividendes" page, also returned as a fragment after a deletion. #}
+{% from "macros.html" import flash_error_message %}
+<div class="portfolio" id="dividends-content">
+  {{ flash_error_message(flash_error) }}
+  {% include "partials/dividends_expected.html" %}
+  {% include "partials/dividends_received.html" %}
+</div>

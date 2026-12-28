@@ -3,8 +3,5 @@
 {% block heading %}{{ t("Dividendes") }}{% endblock %}
 
 {% block content %}
-<div class="portfolio" id="dividends-content">
-  {% include "partials/dividends_expected.html" %}
-  {% include "partials/dividends_received.html" %}
-</div>
+{% include "partials/dividends_content.html" %}
 {% endblock %}
