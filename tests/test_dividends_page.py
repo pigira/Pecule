@@ -95,6 +95,20 @@ def cells(markup: str) -> list[dict[str, str]]:
     return [{k: text_of(v) for k, v in re.findall(named, row, re.DOTALL)} for row in rows]
 
 
+def test_an_expected_dividend_opens_on_a_phone(client: TestClient, imported: None) -> None:
+    """Two lines there: the date, the title, the amount, the Envelope and the status."""
+    page = get(client)
+    for name in ("pending", "plan"):
+        rows = re.findall(r'<tr class="position-row".*?</tr>', section(page, name), re.DOTALL)
+        assert rows
+        for row in rows:
+            key = re.search(r'id="(expected-[^"]+)"', row)[1]
+            assert page.count(f'id="{key}"') == 1
+            assert f'aria-controls="{key}"' in row and "Détails : dividende du" in row
+            folded = re.findall(r'class="row-more" data-label="([^"]*)"', row)
+            assert folded == ["Paiement", "Par action", "Quantité"]
+
+
 def test_the_plan_is_grouped_by_month(client: TestClient, imported: None) -> None:
     plan = section(get(client), "plan")
     months = re.findall(r'<tr class="month-row">.*?</tr>', plan, re.DOTALL)

@@ -242,10 +242,10 @@
   /* ---- Selection: Tous › Compte › Actif ---- */
 
   // The whole row works like its chevron, except for what already reacts to a click there
-  // (menu, tooltip) and for a text being selected. The rows of a history list only have one
+  // (menu, tooltip) and for a text being selected. The rows of a history list, and the expected dividends, only have one
   // where they take two lines, but a Lot has one at every width.
   document.addEventListener("click", function (event) {
-    const row = event.target.closest(":is(#positions-table, .history-list) .position-row");
+    const row = event.target.closest(":is(#positions-table, .history-list, .expected) .position-row");
     if (!row) return;
     const chevron = row.querySelector(".chevron");
     if (!chevron.offsetParent) return;

@@ -362,6 +362,7 @@ GitHub issue #66.
 | 236 | "Ventes" (`/ventes`) marks "Portefeuille" in the navigation. Its forms go back there with the same filters: they carry ids (`from_sales=1&envelope=2`), not an address. | Same rule as the page of an Asset: nobody can make a form lead to another site. |
 | 237 | A filter without any row left stays, and a sentence says that nothing matches. Only an Envelope or an Asset that does not exist, or what is not a year, is ignored. | After deleting the last row of a filter, the whole list would appear under an address that says otherwise. |
 | 238 | After a deletion on "Dividendes", the whole page is redrawn. A refused one scrolls to its message, on every page. | An Income changes the key figures, the plan and the chart. The message is at the top, far from a row at the end of a list. |
+| 256 | Up to 860 px, "En attente" and the detail of the plan have the two lines of 234: the Ex-dividend date, the name and the gross amount, then the Envelope and the status. Payment date, amount per share (and whether it is estimated) and quantity are one tap away. | On a phone, each Expected dividend was a card of eight figures. The status stays visible: it says what to do. |
 
 ## A lighter dashboard
 

@@ -287,6 +287,7 @@ ENGLISH: dict[str, str] = {
     "{quantity} parts à {price}": "{quantity} shares at {price}",
     "1 EUR = {rate} {currency} à la date de paiement": "1 EUR = {rate} {currency} on the payment date",
     "soit {amount}": "i.e. {amount}",
+    "Détails : dividende du {date} ({name})": "Details: dividend of {date} ({name})",
     "Détails : revenu du {date} ({title})": "Details: income of {date} ({title})",
     "Supprimer ce revenu": "Delete this income",
     "Supprimer le revenu du {date} ({title})": "Delete the income of {date} ({title})",
