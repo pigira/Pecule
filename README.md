@@ -64,7 +64,8 @@ what it cost, what it is worth today and what selling has already earned, in EUR
   over each other.
 - **Period gain**: what each asset, each Envelope and the whole portfolio gained over the
   period chosen on the chart, purchases and sales excluded, in € and as a percentage of the
-  starting value plus what was bought since: buying more is never a gain.
+  starting value plus what was bought since: buying more is never a gain. In a PEA, a PEA-PME or an
+  assurance-vie, selling one asset to buy another adds nothing to that base.
 - **One selection** drives that page: "Tous", or one Envelope picked in the bar at the
   top, then one asset by clicking its row, which also expands a summary. A breadcrumb
   ("Tous › PEA › Microsoft") goes back up. Opening the app starts at "Tous".
@@ -74,7 +75,10 @@ what it cost, what it is worth today and what selling has already earned, in EUR
   part of the P/L.
 - **Estimated costs**: what each Position costs per year (Envelope fees and the
   asset's ongoing charges) and what selling it today would cost (order fee and
-  tax on the gain), shown beside the P/L, never subtracted from it.
+  tax on the gain), shown beside the P/L, never subtracted from it. In a PEA, a PEA-PME or an
+  assurance-vie, that tax is on the total gain of the Envelope (realized gains and income
+  included), shared between its Positions by value; past withdrawals are ignored, which
+  overstates it.
 - **Private mode** (the eye in the top bar) hides every amount and quantity, and leaves the
   percentages and the prices per share. The forms and the CSV export hide nothing.
 - **Foreign currencies**: the P/L of a USD or GBP Position, purchase or sale is split
@@ -154,7 +158,10 @@ The demo holds Microsoft (USD, two purchases), an MSCI World ETF bought in
 Amsterdam (EUR), the same ETF bought in London where it is quoted in pence
 (GBX), and an unlisted fund whose price is typed by hand. Two more ETFs show
 sales: one sold in part, over two purchases, and one bought and sold in USD, now
-a closed position. They sit in three Envelopes: two CTOs at two brokers and a PER.
+a closed position. They sit in three Envelopes: two CTOs at two brokers and a PER. A fourth one,
+"Assurance-vie démo", holds two made-up funds in units: 100 units bought at 99 €, one taken as a fee, a
+split by 10, then 6 000 € exchanged for the other fund. It shows a value of 12 870,00 €, a total gain of
++2 970,00 € and +30,00 %.
 The empty "Compte par défaut" that every database starts with is listed too; delete
 it in Paramètres if you like.
 A demo database created by an older version keeps its old content: delete
@@ -253,10 +260,17 @@ is missing. When one French text has two meanings, a `##` suffix, never shown, t
   nothing settles is pending, then "not received" after 60 days. An asset without Yahoo data
   expects nothing. Yahoo never creates income: only your imports do.
 
-**After a stock split, correct your purchases**: edit each one bought before it, with the new
-quantity and the new price per share (10 shares at 100 € become 20 at 50 €), and the sales made
-before it the same way. Yahoo rewrites its past dividends per share for the split; with the old
-quantity, the expected amounts would be wrong.
+**After a stock split**, do one of these two things, never both:
+
+- **Record it**: import a row of type `split` with its ratio
+  ([purchases and sales](#purchases-and-sales)). Every account that holds the asset follows. Your
+  purchases keep what you typed, and so do the past values. The page of the asset lists its splits,
+  and can delete them.
+- **Or correct your purchases**: edit each one bought before it, with the new quantity and the new
+  price per share (10 shares at 100 € become 20 at 50 €), and the sales made before it the same way.
+
+A split that only Yahoo knows never changes a quantity. Until you do one of the two, the current value
+and the expected dividends are wrong.
 
 **Bonus shares** ("attribution gratuite"): enter the shares received as a purchase at 0 € on the day of
 the allotment. When there are none, because you were paid in cash, there is nothing to enter but that
@@ -313,20 +327,56 @@ you never used or changed it, gives way to the accounts of the file.
 
 ### Purchases and sales
 
-- Required: `isin`, `name`, `asset_type`, `currency`, `type` (`buy` or `sell`), `trade_date`,
-  `quantity`, `unit_price`, `envelope`. The technical columns of the export are optional.
+- Required: `isin`, `name`, `asset_type`, `currency`, `type` (`buy`, `sell`, `split` or
+  `fee_units`),
+  `trade_date`, `quantity`, `unit_price`, `envelope`. The technical columns of the export are
+  optional.
 - `envelope` is the name of an existing account; otherwise the row is blocked until you create or
   import it.
-- A row identical to a purchase or sale already saved, or to another row of the file, is left out
-  unless you tick it. Rows of one file with different `transaction_id` are different orders.
+- Identical rows are counted: what the file has more of than your portfolio is imported. Two
+  identical rows of a new file are two transactions, and the preview flags the second one in case it
+  was copied by mistake. A row already saved is left out unless you tick it.
+- Rows of one file with different `transaction_id` are different orders. Two identical rows with the
+  same one are a single row repeated: the second is left out unless you tick it.
 - A sale above the open quantity at its date is refused. The whole file is judged together with what
-  is already saved, purchases before sales on the same day.
+  is already saved: on one day, splits come first, then purchases, fees in units and sales.
 - An empty `fx_rate` is fetched at the trade date. If one cannot be, nothing is saved.
 - `currency` is `GBX` for an asset quoted in pence, or `GBP` with a `price_scale` of 0.01. The
   prices of the file are in pounds either way.
 - Without a `ticker`, the price of the asset is typed by hand (`manual_price` is 1). The prices
   typed so far are in `typed_prices`, on its first row (`2026-06-01=13.0 2026-11-16=14.1`).
 - An asset already known keeps its name, ticker and other properties.
+
+A row of type `split` records a share split, for every account that holds the asset:
+
+- `ratio`, the last column, is what one share becomes: `60` for 60 shares, `0.1` when ten become one.
+  It is required on such a row and refused on another. A file without a `split` row does not need the
+  column.
+- `isin`, `exchange` and `trade_date` say which asset, and when. `quantity`, `unit_price`, `fees` and
+  `envelope` are not used, and may be empty. A security held on two exchanges needs one row for each.
+- **Every row dated on the day of the split is in the new unit**, its price too: the split comes first
+  on its day.
+- The preview shows the quantity of each account before and after. Pécule does not guess whether you
+  already corrected your purchases: if you did, remove the row, or the split counts twice.
+- Shares bought on the day of the split are not multiplied: the preview shows them apart.
+- Refused: an asset held neither the day before nor on that day, another ratio on the same date, or a split that
+  would leave a sale or a fee in units without enough shares. The same split again is a duplicate, never imported.
+- The export holds the splits you recorded, not those of Yahoo.
+
+A row of type `fee_units` records a fee that an account took by removing shares ("Frais en parts"), as an
+assurance-vie does:
+
+- `quantity` is the number of shares taken, in the unit of that day. Every purchase still open in that
+  account loses the same proportion, and their total cost does not change: 10 shares at 100 € minus 0.1
+  leave 9.9 shares at 101,01 €. The fee is therefore a lower unrealized P/L, never a sale.
+- `unit_price` is optional: with it, the amount in EUR is shown. It enters no gain and is not a known
+  price of the asset. `fees` is not used. An FX rate is only needed for a price in a foreign currency.
+- The preview shows the quantity before and after. Refused: a fee that is not below the open quantity at
+  its date, or that leaves a later sale without enough shares.
+- There is no form: the fee shows on the page of the asset, where it can be deleted. A purchase, a sale
+  or a split that a saved fee depends on cannot be changed so that nothing is left for it.
+- The yearly rate of the account ("Frais de gestion", in its form) stays an estimate shown beside the P/L.
+  It is never subtracted, so that nothing is counted twice.
 
 ### Dividends and other income
 
@@ -365,7 +415,7 @@ faithful. Old copies are never deleted: remove them when you no longer want them
 To restore, stop the app and copy the backup over `data/portfolio.db`.
 
 As a second, human-readable safety net, **Paramètres > Exporter CSV** downloads
-every purchase and sale (also available at `/export/transactions.csv`), and **Exporter les
+every purchase, sale, recorded split and fee in units (also available at `/export/transactions.csv`), and **Exporter les
 comptes** every Envelope with its fees and exit tax (`/export/envelopes.csv`). **Exporter les
 revenus** (`/export/income.csv`) the income. The CSV holds what you typed; prices and rates are a
 cache and can always be fetched again.
@@ -428,6 +478,9 @@ total_gain   = pl_eur + realized_pl + income
 total_pct    = total_gain / cost_eur of everything ever bought
 ```
 
+For a PEA, a PEA-PME or an assurance-vie, `total_pct` is measured on the highest level its net
+contributions ever reached instead (see "Over a Period" below).
+
 On "Dividendes", the yield on cost is the gross amount expected over 12 months, at today's rates,
 divided by the `cost_eur` of the open positions with at least one dividend in that plan.
 
@@ -454,6 +507,18 @@ period_gain        = value(end) - value(start) - purchases + sales + income in b
 invested           = value(start) + purchases of the Period, fees counted
 period_performance = period_gain / invested
 ```
+
+In a PEA, a PEA-PME or an assurance-vie, selling one asset to buy another brings no new money, so
+the purchases of the Period are replaced by how far the net contributions rose:
+
+```
+invested = value(start) + max(0, highest net_contributions(day) of the Period - net_contributions(start))
+```
+
+The level is that of the whole Envelope at the end of each day. With 1,000 € paid in, a value of
+1,200 € and everything exchanged, the performance is 20 %; in a CTO or a PER, which keep the first
+rule, it is 9.1 %. "Tous" adds up the `invested` of each Envelope. A single asset always follows the
+first rule: its own purchases are what was invested in it.
 
 A Period that starts before the first purchase starts at that purchase, which then counts in
 full: "Depuis l'achat", the period gain is the total gain, income paid before that purchase
@@ -486,8 +551,8 @@ tax          = gains * (income tax + social charges on gains)
   the backup of the database holds them.
 - Private mode hides the amounts on the page, not in the printable page nor in the CSV.
 
-In the CSV, the rows `average_purchase` and `average_sale` with the `sale_id` of a `sale` are what
-its average price is made of. Each box is the sum of its rows: `box` for the gross amount or the
+In the CSV, the rows `average_purchase`, `average_split` and `average_sale` with the `sale_id` of a
+`sale` are what its average price is made of. A fee in units raises that average, without a row. Each box is the sum of its rows: `box` for the gross amount or the
 gain, `credit_box` for the credit, `net_box` for the net amount. The rows of a loss are
 negative; the box holds it without its sign. `to_check` is `asset_type` for a dividend from a security
 that Pécule does not know: it is counted as one from a share, and may be one from a fund.
@@ -507,6 +572,8 @@ tax      = 36 % of either
   one is missing, the security is named and left out, never counted as zero.
 - Savings, other assets, debts, what they earned or cost, and the tax partner are optional details.
   Without them, the report is shown as "Incomplet", with what it leaves out.
+- A fee in units lowers the actual return: the shares it took are no longer in the value at the end. Only
+  the fees typed with a purchase or a sale are left out.
 - Until 31 December, the actual return is marked "à ce jour".
 - The CSV has a `kind` per row: `position`, the types of Income, `detail` (what you typed), `step` (both
   computations, in the order of the page) and `missing_price`, `missing_rate`, `missing_detail`.
@@ -522,7 +589,7 @@ app/
   calc.py            portfolio maths (pure)
   gains.py           Total gain, Period gains and points of the chart (pure)
   dividends.py       expected and pending dividends (pure)
-  splits.py          past closes around a share split (pure)
+  splits.py          prices around a share split, recorded or published (pure)
   taxation.py        weighted average price, losses, foreign tax credit (pure)
   box3.py            Dutch notional and actual returns (pure)
   tax_rules.py       tax rules per country and year, with their sources
@@ -537,7 +604,8 @@ app/
   web.py             helpers shared by the routers
   timeutil.py        dates and time zone
   services/          pricing.py (refresh), backfill.py (past prices), fetching.py, fx.py, portfolio.py, lots.py, sales.py,
-                     history.py (replays purchases and sales),
+                     history.py (replays purchases, sales, recorded splits and fees in units),
+                     recorded_splits.py, unit_fees.py,
                      curves.py (value over time, its parts, period gains), envelopes.py, export.py,
                      csv_file.py (reading any CSV file), import_templates.py,
                      income.py, income_file.py (CSV format), income_import.py (preview, import),
@@ -547,7 +615,7 @@ app/
                      history_lists.py (their groups by year and filters), tax_report.py (the French
                      Tax report), dutch_report.py (the Dutch one), tax_report_file.py and
                      dutch_report_file.py (their CSV)
-  routers/           pages.py, lots.py, sales.py, income.py, imports.py, tax.py, settings.py (Paramètres, Comptes),
+  routers/           pages.py, lots.py, sales.py, splits.py, unit_fees.py, income.py, imports.py, tax.py, settings.py (Paramètres, Comptes),
                      fragments.py (HTMX)
   templates/, static/  static/js/format.js: texts and formats of the script
   refresh.py         python -m app.refresh
@@ -592,14 +660,19 @@ This report describes the first version, before Envelopes, origins and sales.
 
 ## Known limitations
 
-- Stock splits: until you correct your purchases, or enter the new shares, the current value is wrong.
+- Stock splits: until you record the split, correct your purchases or enter the new shares, the
+  current value is wrong.
   Past prices follow what you typed, by comparing your purchase prices with the closes of the day.
+  A recorded split needs no such comparison. Yahoo must know it for the expected dividends to be
+  right: its past amounts per share are taken as being in today's unit.
   Purchases corrected for a very small allotment (5 % or less) are not recognized: enter such
   shares at 0 €.
 - Beyond 3 months, one close per week is stored: "1A" and "5A" can start from a close a few days
   older than their first day.
 - The percentage of a period ignores how long the money was there: a large purchase made yesterday
-  lowers it at once. Selling to buy something else counts the same money twice, which lowers it too.
+  lowers it at once. In a CTO, in a PER and for a single asset, selling to buy something else counts
+  the same money twice, which lowers it too. In a PEA, a PEA-PME or an assurance-vie, it does so only
+  when the purchase is dated before the sale that pays for it.
 - Cash is not tracked: a dividend paid in cash and used to buy shares adds to "Versements" like any
   purchase. The total gain stays right.
 - Income without an asset (interest) counts for its Envelope but for no asset: the gains of the

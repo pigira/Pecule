@@ -2,7 +2,7 @@
 Notional return and on its Actual return, and what is missing. Derived on every read, never
 stored. Reads the database only: the past prices are fetched by backfill.py."""
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
 
@@ -11,12 +11,12 @@ from sqlalchemy.orm import Session
 
 from app import box3, countries, tax_rules, taxation
 from app.box3 import ActualReturn, NotionalReturn, PositionYear, Wealth
-from app.calc import EUR, QUANTITY_TOLERANCE
+from app.calc import EUR, QUANTITY_TOLERANCE, Series, last_at, open_quantities, ratio_after
 from app.config import Settings
 from app.i18n import name_key
 from app.models import Asset, Envelope, Income, Transaction
 from app.schemas import DutchTaxDetailsForm
-from app.services import backfill, curves, pricing, tax_report
+from app.services import backfill, curves, history, pricing, tax_report
 from app.tax_rules import DutchRules
 from app.taxation import HALF_A_CENT
 from app.timeutil import local_today
@@ -262,14 +262,15 @@ def _positions(
             by_envelope.setdefault(transaction.envelope_id, []).append(transaction)
         for envelope_id, transactions in by_envelope.items():
             # 1 January at midnight: what was held at the end of the day before, at its close.
-            held = _held(transactions, start_day - timedelta(days=1))
+            quantities = open_quantities(history.movements(transactions))
+            held = _held(quantities, start_day - timedelta(days=1))
             traded = [t for t in transactions if start_day <= t.trade_date <= end_day]
             if not held and not traded:
                 continue
             start, lacking = _value(asset, held, start_day, known_prices, known_rates)
             missing |= dict.fromkeys(lacking)
             end, lacking = _value(
-                asset, _held(transactions, end_day), end_day, known_prices, known_rates
+                asset, _held(quantities, end_day), end_day, known_prices, known_rates
             )
             missing |= dict.fromkeys(lacking)
             rows.append(
@@ -287,8 +288,8 @@ def _positions(
     return rows, list(missing)
 
 
-def _held(transactions: Iterable[Transaction], day: date) -> float:
-    held = sum(t.quantity if t.is_lot else -t.quantity for t in transactions if t.trade_date <= day)
+def _held(quantities: Series, day: date) -> float:
+    held = last_at(quantities, day) or 0.0
     return held if held > QUANTITY_TOLERANCE else 0.0
 
 
@@ -320,6 +321,8 @@ def _value(
     if price is None or missing:
         return None, missing
     price_day, amount = price
+    # That close may date from before a recorded Share split, which the quantity follows.
+    amount /= ratio_after(history.split_ratios(asset), price_day, until)
     fx_rate = rate[1] if rate else None
     return (
         Valuation(

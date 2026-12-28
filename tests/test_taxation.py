@@ -1,9 +1,11 @@
 """The Taxable gain at the weighted average price, the losses and the foreign tax credit."""
 
+from dataclasses import replace
 from datetime import date
 
 import pytest
 
+from app.calc import Split
 from app.taxation import (
     Disposal,
     PoolMovement,
@@ -140,3 +142,53 @@ def test_losses_reduce_the_gains_of_the_year_never_below_zero(gains, prior, taxa
 def test_the_credit_for_the_foreign_tax_has_three_limits(gross, withheld, treaty, credit):
     found = credit_for_foreign_tax(gross, withheld, treaty_rate=treaty, own_rate=0.30)
     assert found == pytest.approx(credit)
+
+
+# ---- recorded Share splits ----------------------------------------------------------------
+
+
+def split(day: date, ratio: float, listing: str | None = None) -> PoolMovement:
+    return PoolMovement(("split", listing), day, Split(ratio), listing)
+
+
+def test_a_split_divides_the_average_price():
+    """2 at 300, split by 60, then 60 sold at 6: 360 - 60 x 5 = 60."""
+    history = [
+        bought("lot", date(2024, 1, 2), 2, 300),
+        split(date(2025, 6, 2), 60),
+        bought("same day", date(2025, 6, 2), 120, 6),
+        sold("sale", date(2025, 7, 1), 60, 7),
+    ]
+    sale = taxable_sales(history)["sale"]
+    assert sale.average_eur == pytest.approx(5.5)  # (600 + 720) / 240
+    assert sale.gain_eur == pytest.approx(90)
+    assert [(step.kind, step.held) for step in sale.steps] == [
+        ("purchase", 2), ("split", 120), ("purchase", 240), ("sale", 180),
+    ]  # fmt: skip
+    assert [step.quantity for step in sale.steps] == [2, 118, 120, 60]
+
+
+def test_a_split_on_two_listings_counts_once_for_the_shares_of_each():
+    def on(listing: str, movement: PoolMovement) -> PoolMovement:
+        return replace(movement, listing=listing)
+
+    history = [
+        on("Paris", bought("a", date(2024, 1, 2), 1, 300)),
+        on("Milan", bought("b", date(2024, 1, 3), 3, 340)),
+        split(date(2025, 6, 2), 10, "Paris"),
+        split(date(2025, 6, 2), 10, "Milan"),
+        on("Paris", sold("sale", date(2025, 7, 1), 10, 40)),
+    ]
+    sale = taxable_sales(history)["sale"]
+    assert sale.average_eur == pytest.approx(33)  # 1 320 / 40
+    assert sale.gain_eur == pytest.approx(70)
+    assert sale.steps[-1].held == pytest.approx(30)
+
+
+def test_a_split_before_anything_is_held_is_not_a_step():
+    history = [
+        split(date(2024, 1, 1), 60),
+        bought("lot", date(2024, 1, 2), 2, 5),
+        sold("sale", date(2024, 1, 3), 2, 6),
+    ]
+    assert [step.key for step in taxable_sales(history)["sale"].steps] == ["lot", "sale"]

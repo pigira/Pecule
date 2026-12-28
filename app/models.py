@@ -22,6 +22,8 @@ from app.timeutil import utc_now
 
 ASSET_TYPES = ("etf", "stock", "fund")
 ENVELOPE_TYPES = ("cto", "pea", "pea_pme", "assurance_vie", "per")
+# The Exit-taxed Envelopes (GLOSSARY.md): only the money taken out is taxed. Not the PER.
+EXIT_TAXED_TYPES = ("pea", "pea_pme", "assurance_vie")
 # How a lot was acquired. "standard": an ordinary purchase.
 ORIGINS = ("standard", "espp", "rsu", "drip")
 # Every database holds at least this envelope until another one exists.
@@ -82,6 +84,10 @@ class Envelope(Base):
     transactions: Mapped[list["Transaction"]] = relationship(back_populates="envelope")
     income: Mapped[list["Income"]] = relationship(back_populates="envelope")
 
+    @property
+    def is_exit_taxed(self) -> bool:
+        return self.envelope_type in EXIT_TAXED_TYPES
+
 
 class Asset(Base):
     """A security as listed on one exchange. Identity = (isin, exchange).
@@ -120,6 +126,16 @@ class Asset(Base):
         back_populates="asset",
         cascade="all, delete-orphan",
         order_by="Transaction.trade_date, Transaction.id",
+    )
+    recorded_splits: Mapped[list["RecordedSplit"]] = relationship(
+        back_populates="asset",
+        cascade="all, delete-orphan",
+        order_by="RecordedSplit.split_date",
+    )
+    unit_fees: Mapped[list["UnitFee"]] = relationship(
+        back_populates="asset",
+        cascade="all, delete-orphan",
+        order_by="UnitFee.fee_date, UnitFee.id",
     )
 
 
@@ -266,6 +282,61 @@ class FxRate(Base):
     @hybrid_property
     def is_backfilled(self) -> bool:
         return self.source.endswith(BACKFILL_SUFFIX)
+
+
+class RecordedSplit(Base):
+    """A Share split of an Asset, in every Envelope that holds it, as recorded by the owner. The
+    Lots keep what was typed: it is applied when their history is replayed (docs/adr/0005). Not to
+    be confused with ShareSplitEvent, which the provider publishes and which changes no quantity."""
+
+    __tablename__ = "recorded_splits"
+    __table_args__ = (
+        UniqueConstraint("asset_id", "split_date", name="uq_recorded_splits_asset_date"),
+        CheckConstraint("ratio > 0 and ratio != 1", name="ck_recorded_splits_ratio"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    asset_id: Mapped[int] = mapped_column(ForeignKey("assets.id"))
+    split_date: Mapped[date] = mapped_column(Date)  # from this day on, its rows included
+    ratio: Mapped[float] = mapped_column(Float)  # shares after for one before
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)
+
+    asset: Mapped[Asset] = relationship(back_populates="recorded_splits")
+
+
+class UnitFee(Base):
+    """A Fee in units: shares of an Asset that an Envelope took. It is not a Transaction, so that
+    nothing can take it for a purchase or a Sale. Like a RecordedSplit, it is applied when the
+    history is replayed: every open Lot of the Position loses the same proportion
+    (docs/adr/0005)."""
+
+    __tablename__ = "unit_fees"
+    __table_args__ = (
+        CheckConstraint("quantity > 0", name="ck_unit_fees_quantity"),
+        Index("ix_unit_fees_asset_date", "asset_id", "fee_date"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    asset_id: Mapped[int] = mapped_column(ForeignKey("assets.id"))
+    envelope_id: Mapped[int] = mapped_column(ForeignKey("envelopes.id"))
+    fee_date: Mapped[date] = mapped_column(Date)
+    quantity: Mapped[float] = mapped_column(Float)  # the shares taken, in the unit of that day
+    # Only to show an amount: NULL when it was not given, never guessed nor used in a gain.
+    unit_price: Mapped[float | None] = mapped_column(Float, nullable=True)  # asset currency
+    # Asset-currency units per 1 EUR on fee_date. NULL for EUR assets, and without a price.
+    fx_rate: Mapped[float | None] = mapped_column(Float, nullable=True)
+    fx_source: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)
+
+    asset: Mapped[Asset] = relationship(back_populates="unit_fees")
+    envelope: Mapped[Envelope] = relationship()
+
+    @property
+    def amount_eur(self) -> float | None:
+        """None without a price."""
+        if self.unit_price is None:
+            return None
+        return self.quantity * self.unit_price / (self.fx_rate or 1.0)
 
 
 class ShareSplitEvent(Base):

@@ -11,6 +11,7 @@ from app.db import make_engine, make_session_factory
 from app.isin import is_valid_isin
 from app.models import Asset, Envelope, Transaction
 from app.services.portfolio import build_asset_page, build_portfolio
+from tests.conftest import assert_the_total_gain_adds_up
 
 
 @pytest.fixture
@@ -28,8 +29,8 @@ def test_seed_demo_then_refresh(cli_database: None, capsys: pytest.CaptureFixtur
 
     settings = get_settings()
     with make_session_factory(make_engine(settings.database_url))() as session:
-        assert session.scalar(select(func.count()).select_from(Asset)) == 6
-        assert session.scalar(select(func.count()).select_from(Transaction)) == 10
+        assert session.scalar(select(func.count()).select_from(Asset)) == 8
+        assert session.scalar(select(func.count()).select_from(Transaction)) == 13
 
         view = build_portfolio(session, settings)
         by_type = {position.asset.asset_type for position in view.consolidated_positions}
@@ -61,7 +62,8 @@ def test_demo_shows_a_partial_sale_and_a_foreign_closed_position(cli_database: N
     settings = get_settings()
     with make_session_factory(make_engine(settings.database_url))() as session:
         view = build_portfolio(session, settings)
-        closed, partial = sorted(view.sales, key=lambda sale: sale.transaction.trade_date)
+        listed = [sale for sale in view.sales if sale.transaction.asset.ticker]
+        closed, partial = sorted(listed, key=lambda sale: sale.transaction.trade_date)
 
         # In USD, everything sold: 1 611 / 1.0583 received, 1 383 / 1.0945 paid.
         assert (closed.transaction.asset.ticker, closed.is_foreign) == ("VWRA.L", True)
@@ -77,8 +79,36 @@ def test_demo_shows_a_partial_sale_and_a_foreign_closed_position(cli_database: N
         assert held["VWCE.DE"] == pytest.approx(4)
 
 
-def test_demo_fund_isin_is_valid() -> None:
-    assert is_valid_isin(seed_demo.DEMO_FUND_ISIN)
+def test_demo_shows_an_assurance_vie_with_a_fee_a_split_and_an_exchange(cli_database: None) -> None:
+    """100 at 99, 1 taken as a fee, each left becomes 10, 500 sold at 12 to buy 100 at 60. Worth
+    490 x 13 + 100 x 65 today."""
+    assert seed_demo.main() == 0
+
+    settings = get_settings()
+    with make_session_factory(make_engine(settings.database_url))() as session:
+        insurance = session.scalars(
+            select(Envelope).where(Envelope.envelope_type == "assurance_vie")
+        ).one()
+        view = build_portfolio(session, settings, envelope_id=insurance.id)
+        held = {
+            row.asset.name: (row.result.quantity, row.result.pru_eur, row.result.value_eur)
+            for row in view.positions
+        }
+        assert held == {
+            "Fonds Horizon (démo)": pytest.approx((490, 10, 6370)),
+            "Fonds Équilibre (démo)": pytest.approx((100, 60, 6500)),
+        }
+        assert view.totals.value_eur == pytest.approx(12870)
+        assert (view.totals.pl_eur, view.realized.pl_eur) == pytest.approx((1970, 1000))
+        assert view.total_gain.gain_eur == pytest.approx(2970)
+        assert view.total_gain.performance == pytest.approx(0.30)  # 9,900 paid in, once
+        assert view.costs.exit_tax_eur == pytest.approx(0.247 * 2970)
+        assert_the_total_gain_adds_up(view)
+
+
+def test_demo_fund_isins_are_valid() -> None:
+    for isin in seed_demo.CURRENT_PRICES:
+        assert isin.startswith("ZZ") and is_valid_isin(isin)
 
 
 def test_demo_envelopes_get_the_exit_tax_of_their_type(cli_database: None) -> None:

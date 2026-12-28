@@ -42,10 +42,11 @@ hx-delete="{{ url }}" hx-target="closest .portfolio" hx-swap="outerHTML"
 
 {# Estimated costs (calc.CostEstimate). The exit tax is unknown (None) for an Envelope
    whose tax is not filled in; a total that misses one is a lower bound ("≥").
-   `without_tax`: names of the Envelopes whose tax is missing from the figure.
    `own_envelope`: the figure is one Position, so "ce compte" is unambiguous.
-   The exit tax ignores the gains already realized, so it is an upper bound only as long
-   as nothing was sold.
+   `holder`: a Position or the whole view, with its `costs`, its `exit_tax_base` and
+   `envelopes_without_exit_tax`.
+   Outside an Exit-taxed Envelope the tax ignores the gains already realized, so it is an
+   upper bound only as long as nothing was sold there.
    Every tip is also given as sr-only text, like the "périmé" badge. #}
 {% macro annual_cost_tip(costs) -%}
 {{ t("Frais du compte : {amount}", amount=costs.annual_envelope_fees_eur | money) }} · {{ t("Frais courants : {amount}", amount=costs.annual_ongoing_charges_eur | money) }}
@@ -61,16 +62,36 @@ hx-delete="{{ url }}" hx-target="closest .portfolio" hx-swap="outerHTML"
 {%- else %}{{ costs.exit_cost_eur | money }}{% endif %}
 {%- endmacro %}
 
-{% macro exit_cost_tip(costs, without_tax, own_envelope=false) -%}
-{{ t("Courtage à la vente : {amount}", amount=costs.order_fee_eur | money) }}
-{%- if costs.exit_tax_eur is none %} · {% if own_envelope %}{{ t("Fiscalité non renseignée pour ce compte") }}{% else %}{{ t("Fiscalité non renseignée : {names}", names=without_tax | join(", ")) }}{% endif %}
-{%- elif not costs.exit_tax_complete %} · {{ t("Impôt latent connu : {amount}, sur les positions ouvertes uniquement", amount=costs.exit_tax_eur | money) }} · {{ t("hors fiscalité de : {names}", names=without_tax | join(", ")) }}
-{%- else %} · {{ t("Impôt latent : {amount}, sur les positions ouvertes uniquement", amount=costs.exit_tax_eur | money) }}
-{%- if view.exit_tax_ignores_sales %} · {{ t("Abattements et plus-values déjà réalisées ignorés") }}{% else %} · {{ t("Abattements ignorés : c'est un majorant") }}{% endif %}{% endif %}
+{# The Latent exit tax, or its known part, and what it applies to. Whole sentences (docs/adr/0004). #}
+{% macro exit_tax_text(costs, base) -%}
+{%- set amount = costs.exit_tax_eur | money -%}
+{%- if costs.exit_tax_complete -%}
+{% if base == "total" %}{{ t("Impôt latent : {amount}, sur le gain total du compte (latent, réalisé et revenus), réparti selon la valeur des positions", amount=amount) }}
+{%- elif base == "mixed" %}{{ t("Impôt latent : {amount}, sur les positions ouvertes ; en PEA, PEA-PME et assurance-vie, sur le gain total du compte (latent, réalisé et revenus), réparti selon la valeur des positions", amount=amount) }}
+{%- else %}{{ t("Impôt latent : {amount}, sur les positions ouvertes uniquement", amount=amount) }}{% endif %}
+{%- else -%}
+{% if base == "total" %}{{ t("Impôt latent connu : {amount}, sur le gain total du compte (latent, réalisé et revenus), réparti selon la valeur des positions", amount=amount) }}
+{%- elif base == "mixed" %}{{ t("Impôt latent connu : {amount}, sur les positions ouvertes ; en PEA, PEA-PME et assurance-vie, sur le gain total du compte (latent, réalisé et revenus), réparti selon la valeur des positions", amount=amount) }}
+{%- else %}{{ t("Impôt latent connu : {amount}, sur les positions ouvertes uniquement", amount=amount) }}{% endif %}
+{%- endif %}
 {%- endmacro %}
 
-{% macro exit_cost_figure(costs, without_tax, own_envelope) -%}
-<span class="has-tip" tabindex="0" data-tip="{{ exit_cost_tip(costs, without_tax, own_envelope) }}">{{ exit_cost_text(costs) }}<span class="sr-only">{{ t(" : {details}", details=exit_cost_tip(costs, without_tax, own_envelope)) }}</span></span>
+{% macro exit_cost_tip(holder, own_envelope=false) -%}
+{%- set costs = holder.costs -%}
+{%- set base = holder.exit_tax_base -%}
+{%- set missing = holder.envelopes_without_exit_tax | join(", ") -%}
+{{ t("Courtage à la vente : {amount}", amount=costs.order_fee_eur | money) }}
+{%- if costs.exit_tax_eur is none %} · {% if own_envelope %}{{ t("Fiscalité non renseignée pour ce compte") }}{% else %}{{ t("Fiscalité non renseignée : {names}", names=missing) }}{% endif %}
+{%- else %} · {{ exit_tax_text(costs, base) }}
+{%- if not costs.exit_tax_complete %} · {{ t("hors fiscalité de : {names}", names=missing) }}{% endif %}
+{%- if base == "mixed" and view.exit_tax_ignores_sales %} · {{ t("Abattements, retraits déjà effectués et plus-values déjà réalisées hors PEA, PEA-PME et assurance-vie ignorés") }}
+{%- elif base != "open" %} · {% if costs.exit_tax_complete %}{{ t("Abattements et retraits déjà effectués ignorés : c'est un majorant") }}{% else %}{{ t("Abattements et retraits déjà effectués ignorés") }}{% endif %}
+{%- elif costs.exit_tax_complete %} · {% if view.exit_tax_ignores_sales %}{{ t("Abattements et plus-values déjà réalisées ignorés") }}{% else %}{{ t("Abattements ignorés : c'est un majorant") }}{% endif %}
+{%- endif %}{% endif %}
+{%- endmacro %}
+
+{% macro exit_cost_figure(holder, own_envelope) -%}
+<span class="has-tip" tabindex="0" data-tip="{{ exit_cost_tip(holder, own_envelope) }}">{{ exit_cost_text(holder.costs) }}<span class="sr-only">{{ t(" : {details}", details=exit_cost_tip(holder, own_envelope)) }}</span></span>
 {%- endmacro %}
 
 {% macro discount_tip(result, currency) -%}
@@ -138,7 +159,7 @@ hx-delete="{{ url }}" hx-target="closest .portfolio" hx-swap="outerHTML"
           </div>
           <div>
             <dt title="{{ t("Courtage et impôt si vous vendiez tout aujourd'hui") }}">{{ t("Coût de sortie") }}</dt>
-            <dd>{% if position.costs %}{{ exit_cost_figure(position.costs, position.envelopes_without_exit_tax, own_envelope=own_envelope) }}{% else %}{{ not_by_origin }}{% endif %}</dd>
+            <dd>{% if position.costs %}{{ exit_cost_figure(position, own_envelope=own_envelope) }}{% else %}{{ not_by_origin }}{% endif %}</dd>
           </div>
         </dl>
 {%- endmacro %}

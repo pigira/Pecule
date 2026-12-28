@@ -24,8 +24,8 @@ from sqlalchemy.orm import Session, selectinload, sessionmaker
 from app.calc import EUR
 from app.config import Settings
 from app.i18n import Message
-from app.models import Asset, FxRate, PriceHistory, Transaction
-from app.providers.base import FxProvider, PriceProvider, ProviderError, Quote
+from app.models import Asset, FxRate, PriceHistory, ShareSplitEvent, Transaction
+from app.providers.base import FxProvider, PriceProvider, ProviderError, Quote, ShareSplit
 from app.services import history
 from app.services.fetching import fetch_all
 from app.services.fx import (
@@ -34,6 +34,7 @@ from app.services.fx import (
     rate_reference_time,
     store_rate,
 )
+from app.splits import Close, price_today
 from app.timeutil import local_today, utc_now
 
 logger = logging.getLogger(__name__)
@@ -74,7 +75,11 @@ def held_assets(session: Session) -> list[Asset]:
     statement = (
         select(Asset)
         .where(Asset.transactions.any())
-        .options(selectinload(Asset.transactions).selectinload(Transaction.envelope))
+        .options(
+            selectinload(Asset.transactions).selectinload(Transaction.envelope),
+            selectinload(Asset.recorded_splits),
+            selectinload(Asset.unit_fees),
+        )
         .order_by(Asset.id)
     )
     return [asset for asset in session.scalars(statement) if history.open_lots(asset)]
@@ -97,6 +102,21 @@ def latest_prices(session: Session) -> dict[int, PriceHistory]:
         ),
     )
     return {row.asset_id: row for row in session.scalars(statement)}
+
+
+def published_splits(session: Session) -> dict[int, list[ShareSplit]]:
+    """What the provider published, by Asset, oldest first. Not the recorded ones."""
+    splits: dict[int, list[ShareSplit]] = {}
+    for row in session.scalars(select(ShareSplitEvent).order_by(ShareSplitEvent.ex_date)):
+        splits.setdefault(row.asset_id, []).append(ShareSplit(row.ex_date, row.ratio))
+    return splits
+
+
+def raw_price_today(row: PriceHistory, asset: Asset, published: list[ShareSplit]) -> float:
+    """The price of `row`, the latest one of `asset`, in the unit of today's quantities: it may
+    date from before a recorded Share split."""
+    close = Close(row.price_date, row.price, row.fetched_at.date(), row.source == "manual")
+    return price_today(close, published, history.recorded_splits(asset))
 
 
 def latest_fx_rates(session: Session) -> dict[str, FxRate]:

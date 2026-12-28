@@ -121,7 +121,7 @@ A dividend received as shares instead of cash. It is Income, and it also creates
 _Avoid_: Scrip, capitalized dividend
 
 **Share split**:
-More shares for the same value, a split or an allotment of bonus shares: from one day on, each share becomes `ratio` shares. It is no gain, and the total cost of the Lots does not change. The fraction of a share paid in cash is a Compensation.
+Another number of shares for the same value: from one day on, each share becomes `ratio` shares. Above 1, a split or an allotment of bonus shares; below 1, a reverse split, which groups them. It is no gain, and the total cost of the Lots does not change. The fraction of a share paid in cash is a Compensation. Once recorded, it applies to every Envelope that holds the Asset, first of all on its day, and the Lots keep what was typed; one that only the price provider publishes changes no quantity. Called "Division de l'action" in the interface.
 _Avoid_: Division, free shares
 
 **Fee in units**:
@@ -158,7 +158,7 @@ _Avoid_: Running cost, yearly fees
 
 **Latent exit tax**:
 The tax that would be due if the Envelope were emptied today, from its rates and its age. It applies to the gain of the open Positions; in an Exit-taxed Envelope, to its Total gain. It ignores personal allowances and past withdrawals, which overstates it.
-The Discount gain of an ESPP Lot is left out, because it is taxed as income at the purchase.
+The Discount gain of an ESPP Lot, on the shares sold too when the Total gain is taxed, is left out, because it is taxed as income at the purchase.
 _Avoid_: Deferred tax, tax liability
 
 **Exit cost**:

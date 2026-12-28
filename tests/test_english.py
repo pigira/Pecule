@@ -254,6 +254,8 @@ BAD_TRANSACTIONS = f"""{TRANSACTIONS}\
 ,US0378331005,Apple,stock,AAPL,NMS,USD,buy,2024-01-10,1,100,0,,Compte par défaut,,maybe,
 ,US0378331005,Apple,stock,AAPL,NMS,USD,buy,2024-01-10,1,100,0,,Compte par défaut,,,7
 ,US0378331005,Apple,stock,AAPL,NMS,USD,buy,2024-01-10,1,100,0,,EXEMPLE - ligne a supprimer,,,
+7,US0378331005,Apple,stock,AAPL,NMS,USD,buy,2024-01-10,2,100,0,,Compte par défaut,,,
+7,US0378331005,Apple,stock,AAPL,NMS,USD,buy,2024-01-10,2,100,0,,Compte par défaut,,,
 """
 BAD_ENVELOPES = """name,envelope_type,broker,opening_date,order_fee_pct,exit_tax_threshold_years
 Mine,pea,Bank,2019-02-04,0.5,
@@ -283,7 +285,13 @@ def test_no_french_is_left_in_the_imports(client: TestClient, full_portfolio: No
     left = {name: french_left(answer.text) for name, answer in answers.items()}
     assert {name: texts for name, texts in left.items() if texts} == {}
     page = unescape(answers["transactions"].text)
-    for text in ("Unknown account: “Unknown”", "Duplicates in the file (1)", "Refused (7)"):
+    for text in (
+        "Unknown account: “Unknown”",
+        "Duplicates in the file (1)",
+        "Repeated with the same transaction_id",
+        "check that it was not copied by mistake",
+        "Refused (7)",
+    ):
         assert text in page
 
 

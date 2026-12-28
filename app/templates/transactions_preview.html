@@ -9,6 +9,9 @@
 {% set known = plan.of_status(names.KNOWN) %}
 {% set recalled = ["trade_date", "type", "name", "isin", "envelope"] %}
 
+{% set nothing %}<span aria-hidden="true">—</span><span class="sr-only">{{ t("sans objet") }}</span>{% endset %}
+{% set not_given %}<span aria-hidden="true">—</span><span class="sr-only">{{ t("non renseigné") }}</span>{% endset %}
+
 {% macro plan_section(id, title, note, rows) -%}
 {% if rows %}
 <section class="card positions-card" aria-labelledby="{{ id }}-title">
@@ -32,6 +35,56 @@
     {% set entry = row.entry %}
     {% set form = entry.form %}
     {% set line = row.row.line %}
+    {% if row.is_split %}
+    <tbody class="position">
+      <tr class="position-row">
+        <td data-label="{{ t('Date') }}" class="col-date">{{ form.trade_date | date_fr }}<span class="cell-note">{{ t("ligne {line}", line=line) }}</span></td>
+        <td class="col-asset">
+          <span class="asset-name">{{ row.asset.name if row.asset else entry.name or form.isin }}</span>
+          <span class="cell-note">{{ t("Division de l'action") }} · {{ form.isin }}{% if form.exchange %} · {{ form.exchange }}{% endif %}</span>
+          {% for change in row.quantities %}
+          <span class="cell-note">{{ change.envelope_name }}{{ t(" : {details}", details=change.before | qty ~ " → " ~ change.after | qty) }}</span>
+          {% endfor %}
+          {% for purchase in row.bought_that_day %}
+          <span class="cell-note">{{ t("{envelope} : {quantity}, achat du jour déjà dans la nouvelle unité", envelope=purchase.envelope_name, quantity=purchase.quantity | qty) }}</span>
+          {% endfor %}
+          {% if row.status == names.NEW and row.quantities %}
+          <span class="income-warning">{{ icon("alert") }}{{ t("Si vous avez déjà corrigé vos achats pour cette division, retirez cette ligne du fichier : elle compterait deux fois.") }}</span>
+          {% endif %}
+        </td>
+        <td data-label="{{ t('Compte') }}" class="col-envelope">{{ t("Tous") }}</td>
+        <td data-label="{{ t('Quantité') }}">× {{ form.ratio | plain }}</td>
+        <td data-label="{{ t('Prix unitaire') }}">÷ {{ form.ratio | plain }}</td>
+        <td data-label="{{ t('Frais') }}">{{ nothing }}</td>
+      </tr>
+    </tbody>
+    {% elif row.is_fee %}
+    <tbody class="position">
+      <tr class="position-row">
+        <td data-label="{{ t('Date') }}" class="col-date">{{ form.trade_date | date_fr }}<span class="cell-note">{{ t("ligne {line}", line=line) }}</span></td>
+        <td class="col-asset">
+          <span class="asset-name">{{ row.asset.name if row.asset else entry.name or form.isin }}</span>
+          <span class="cell-note">{{ t("Frais en parts") }} · {{ form.isin }}{% if form.exchange %} · {{ form.exchange }}{% endif %}</span>
+          {% for change in row.quantities %}
+          <span class="cell-note">{{ t("Quantité") }}{{ t(" : {details}", details=change.before | qty ~ " → " ~ change.after | qty) }}</span>
+          {% endfor %}
+          {% if row.status in (names.DUPLICATE, names.KNOWN) %}
+          {{ accept_box(names.ACCEPT_CHOICE, line, row.is_accepted) }}
+          {% endif %}
+          {% for warning in row.warnings %}
+          <span class="income-warning">{{ icon("alert") }}{{ warning }}</span>
+          {% endfor %}
+        </td>
+        <td data-label="{{ t('Compte') }}" class="col-envelope">{{ row.envelope.name }}</td>
+        <td data-label="{{ t('Quantité') }}">−{{ form.quantity | qty }}</td>
+        <td data-label="{{ t('Prix unitaire') }}">{% if form.unit_price is none %}{{ not_given }}{% else %}{{ form.unit_price | price(form.currency) }}
+          {% if entry.needs_rate %}<span class="cell-note">{{ t("Taux EUR/{currency} cherché à cette date", currency=form.currency) }}</span>
+          {% elif form.fx_rate %}<span class="cell-note">1 EUR = {{ form.fx_rate | rate }} {{ form.currency }}</span>{% endif %}{% endif %}
+        </td>
+        <td data-label="{{ t('Frais') }}">{{ nothing }}</td>
+      </tr>
+    </tbody>
+    {% else %}
     <tbody class="position">
       <tr class="position-row">
         <td data-label="{{ t('Date') }}" class="col-date">{{ form.trade_date | date_fr }}<span class="cell-note">{{ t("ligne {line}", line=line) }}</span></td>
@@ -54,6 +107,7 @@
         <td data-label="{{ t('Frais') }}">{{ form.fees | money(form.currency) }}</td>
       </tr>
     </tbody>
+    {% endif %}
     {% endfor %}
   </table>
 </section>
@@ -88,7 +142,7 @@
 {% block rows %}
 {{ refused_section(blocked, recalled, id="blocked", title=t("Bloquées ({count})", count=blocked | length), note=t("Leur compte n'existe pas dans {app}.", app=app_name)) }}
 {{ refused_section(refused, recalled, accept_name=names.ACCEPT_CHOICE) }}
-{{ plan_section("duplicates", t("Doublons dans le fichier"), t("Identiques à une autre ligne du fichier : cochez celles qui sont de vraies opérations."), duplicates) }}
+{{ plan_section("duplicates", t("Doublons dans le fichier"), t("Répétées avec le même transaction_id qu'une autre ligne du fichier : cochez celles qui sont de vraies opérations."), duplicates) }}
 {{ plan_section("new", t("Nouvelles lignes"), t("Elles seront importées."), new) }}
 {{ plan_section("known", t("Déjà présentes"), t("Identiques à une opération enregistrée : laissées de côté, sauf celles que vous cochez."), known) }}
 {% endblock %}

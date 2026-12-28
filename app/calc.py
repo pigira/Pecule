@@ -32,6 +32,12 @@ allocation is derived from the whole history by `allocate`, never stored. A Lot 
 part is cut in proportion to quantity, purchase fees included; the fees of a Sale are
 shared the same way between the Lots it consumes, and lower its proceeds.
 
+A Share split multiplies the quantity of every open Lot and divides its prices, at an unchanged
+total cost (docs/adr/0005). It comes first on its day: the rows of that day are in the new unit.
+
+A Fee in units takes shares from every open Lot in the same proportion, at an unchanged total cost
+too: the shares left cost more each. It comes after the purchases of its day and before its Sales.
+
 Realized P/L is the P/L above with the proceeds in place of today's value and the rate of
 the Sale in place of today's rate, so its FX split is the same.
 
@@ -53,6 +59,10 @@ GLOSSARY.md). Percentages are given as typed (0.5 means 0.5 %), amounts in EUR.
     exit tax    = rate x max(0, sum over the Envelope of
                   (value - cost - discount already taxed - order fee)),
                   split over the Positions with a gain, in proportion to that gain
+    exit tax    = rate x max(0, Total gain of the Envelope
+    (Exit-taxed   - sum of (discount already taxed + order fee)
+     Envelope)    - discount already taxed of the shares sold),
+                  split over the open Positions, in proportion to their value
     exit cost   = order fee + its share of the exit tax
 
 An Envelope whose exit tax is not filled in has an unknown tax (None), never 0. A
@@ -70,9 +80,12 @@ recorded Reinvested dividend (a "linked" Lot) is left out of the Net contributio
 the part of the Income that was reinvested (docs/adr/0002).
 
 Purchases and Sales count from their own day on. A published price or rate holds until the
-next one; where none is published, the known prices are joined by straight lines.
+next one; where none is published, the known prices are joined by straight lines. A price is in
+the unit of its day, like the quantities: it is converted when a recorded Share split lies between
+the day it is of and the day it stands for.
 """
 
+import math
 from bisect import bisect_right
 from collections.abc import Collection, Hashable, Iterable, Sequence
 from dataclasses import dataclass, replace
@@ -114,12 +127,26 @@ class Sale:
 
 
 @dataclass(frozen=True)
+class Split:
+    """A Share split: from its day on, each share held is `ratio` shares."""
+
+    ratio: float
+
+
+@dataclass(frozen=True)
+class UnitFee:
+    """A Fee in units: shares that the Envelope takes, without any proceeds."""
+
+    quantity: float
+
+
+@dataclass(frozen=True)
 class Movement:
-    """A Lot or a Sale in the history of one Position."""
+    """A Lot, a Sale, a Share split or a Fee in units in the history of one Position."""
 
     key: Hashable  # how the caller recognises it in an Allocation
     trade_date: date
-    content: Lot | Sale
+    content: Lot | Sale | Split | UnitFee
 
 
 @dataclass(frozen=True)
@@ -167,6 +194,8 @@ class SaleResult:
     # Part of the P/L, not an addition to it.
     discount_gain_local: float
     discount_gain_eur: float
+    # The same by Lot consumed: one Sale may take Lots of several Origins.
+    discount_by_lot_eur: dict[Hashable, float]
 
 
 @dataclass(frozen=True)
@@ -176,9 +205,12 @@ class Allocation:
     # What is left of each Lot, oldest first. A Lot sold in full is absent.
     open_lots: dict[Hashable, Lot]
     realized: dict[Hashable, SaleResult]  # one per Sale, oldest first
-    # Sales above the Open quantity at their date, oldest first. The services refuse to
-    # save one; should one exist anyway, only the quantity held counts as sold.
+    # Sales above the Open quantity at their date, and Fees in units not below it, oldest first.
+    # The services refuse to save one; should one exist anyway, only the quantity held counts as
+    # sold, and such a fee takes nothing.
     oversold: list[Movement]
+    # What was held just before and just after each Fee in units.
+    fee_quantities: dict[Hashable, tuple[float, float]]
 
 
 @dataclass(frozen=True)
@@ -336,57 +368,108 @@ def compute_portfolio(assets: Sequence[AssetResult]) -> PortfolioResult:
 def allocate(history: Sequence[Movement]) -> Allocation:
     """Allocate the Sales of one Position (one Asset in one Envelope) to its Lots, FIFO.
 
-    `history` is given in order of entry, which breaks ties: Lots and Sales are taken by
-    date and, on the same day, Lots before Sales.
+    `history` is given in order of entry, which breaks ties: everything is taken by date and,
+    on the same day, in the order of `in_fifo_order`.
     """
     open_lots: dict[Hashable, Lot] = {}
     realized: dict[Hashable, SaleResult] = {}
     oversold: list[Movement] = []
+    fee_quantities: dict[Hashable, tuple[float, float]] = {}
     for movement in in_fifo_order(history):
-        if isinstance(movement.content, Lot):
-            open_lots[movement.key] = movement.content
+        content = movement.content
+        if isinstance(content, UnitFee):
+            held = _held(open_lots)
+            if _change_lots(open_lots, movement):
+                fee_quantities[movement.key] = held, _held(open_lots)
+            else:
+                oversold.append(movement)
             continue
-        sale = movement.content
-        sold, missing = _consume(open_lots, sale.quantity)
+        if not isinstance(content, Sale):
+            _change_lots(open_lots, movement)
+            continue
+        sold, missing = _consume(open_lots, content.quantity)
         if missing:
             oversold.append(movement)
-        realized[movement.key] = _compute_sale(sale, sold, missing)
-    return Allocation(open_lots, realized, oversold)
+        realized[movement.key] = _compute_sale(content, sold, missing)
+    return Allocation(open_lots, realized, oversold, fee_quantities)
 
 
 def open_quantities(history: Sequence[Movement]) -> list[tuple[date, float]]:
     """The Open quantity of a Position at the end of each day on which it changed, oldest
-    first. Same `history` and same rules as `allocate`: it is what the Lots have left."""
+    first. Same `history` and same rules as `allocate`: it is what the Lots have left. A Share
+    split or a Fee in units changes nothing while nothing is held."""
     open_lots: dict[Hashable, Lot] = {}
     by_date: dict[date, float] = {}
     for movement in in_fifo_order(history):
-        if isinstance(movement.content, Lot):
-            open_lots[movement.key] = movement.content
-        else:
+        if isinstance(movement.content, Sale):
             _consume(open_lots, movement.content.quantity)
-        held = sum((lot.quantity for lot in open_lots.values()), 0.0)
-        by_date[movement.trade_date] = round(held, QUANTITY_DECIMALS)  # drops float residues
+        elif isinstance(movement.content, Lot) or open_lots:
+            _change_lots(open_lots, movement)
+        else:
+            continue
+        # Rounded: drops float residues.
+        by_date[movement.trade_date] = round(_held(open_lots), QUANTITY_DECIMALS)
     return list(by_date.items())
 
 
 def in_fifo_order(history: Sequence[Movement]) -> list[Movement]:
-    """By date, Lots before Sales on the same day, then in the order given."""
-    return sorted(history, key=lambda m: (m.trade_date, isinstance(m.content, Sale)))
+    """By date; on the same day Share splits, Lots, Fees in units, then Sales; then in the order
+    given."""
+    return sorted(history, key=fifo_rank)
 
 
-def _consume(open_lots: dict[Hashable, Lot], quantity: float) -> tuple[list[Lot], float]:
+_SAME_DAY_ORDER = (Split, Lot, UnitFee, Sale)
+
+
+def fifo_rank(movement: Movement) -> tuple[date, int]:
+    """What `in_fifo_order` sorts by."""
+    return movement.trade_date, _SAME_DAY_ORDER.index(type(movement.content))
+
+
+def _held(open_lots: dict[Hashable, Lot]) -> float:
+    return sum((lot.quantity for lot in open_lots.values()), 0.0)
+
+
+def _change_lots(open_lots: dict[Hashable, Lot], movement: Movement) -> bool:
+    """What anything but a Sale does to the open Lots: add one, or change them all alike. False
+    when nothing changes, for a Fee in units that would leave no share."""
+    content = movement.content
+    if isinstance(content, Lot):
+        open_lots[movement.key] = content
+    elif isinstance(content, Split):
+        _multiply(open_lots, content.ratio)
+    else:
+        held = _held(open_lots)
+        if held - content.quantity <= QUANTITY_TOLERANCE:
+            return False
+        _multiply(open_lots, (held - content.quantity) / held)
+    return True
+
+
+def _multiply(open_lots: dict[Hashable, Lot], factor: float) -> None:
+    """Every open Lot has `factor` times its shares, for the same total cost."""
+    for key, lot in open_lots.items():
+        open_lots[key] = replace(
+            lot,
+            quantity=lot.quantity * factor,
+            unit_price=lot.unit_price / factor,
+            market_price=None if lot.market_price is None else lot.market_price / factor,
+        )
+
+
+def _consume(open_lots: dict[Hashable, Lot], quantity: float) -> tuple[dict[Hashable, Lot], float]:
     """Take `quantity` out of the oldest Lots, updating `open_lots`. Returns the parts
-    taken, and the quantity that could not be (0 when the Lots were enough)."""
-    sold: list[Lot] = []
+    taken, by key of Lot, and the quantity that could not be (0 when the Lots were enough)."""
+    sold: dict[Hashable, Lot] = {}
     missing = quantity
     for key, lot in list(open_lots.items()):
         if lot.quantity - missing <= QUANTITY_TOLERANCE:
-            sold.append(open_lots.pop(key))
+            sold[key] = open_lots.pop(key)
             missing -= lot.quantity
             if missing <= QUANTITY_TOLERANCE:
                 return sold, 0.0
         else:
-            sold.append(_part_of(lot, missing))
+            sold[key] = _part_of(lot, missing)
             open_lots[key] = _part_of(lot, lot.quantity - missing)
             return sold, 0.0
     return sold, missing
@@ -397,18 +480,17 @@ def _part_of(lot: Lot, quantity: float) -> Lot:
     return replace(lot, quantity=quantity, fees=lot.fees * quantity / lot.quantity)
 
 
-def _compute_sale(sale: Sale, sold: Sequence[Lot], missing: float) -> SaleResult:
+def _compute_sale(sale: Sale, sold: dict[Hashable, Lot], missing: float) -> SaleResult:
     """Realized P/L of a Sale, from the parts of Lots it consumed."""
     proceeds_local = sale.quantity * sale.unit_price - sale.fees
     # Not sale.quantity: the parts may differ from it by a float residue, and the
     # proceeds must be shared out exactly.
-    shared_over = sum(part.quantity for part in sold) + missing
-    total = compute_asset(
-        [
-            _value_lot(part, proceeds_local * part.quantity / shared_over, sale.fx_rate)
-            for part in sold
-        ]
-    )
+    shared_over = sum(part.quantity for part in sold.values()) + missing
+    parts = {
+        key: _value_lot(part, proceeds_local * part.quantity / shared_over, sale.fx_rate)
+        for key, part in sold.items()
+    }
+    total = compute_asset(list(parts.values()))
     return SaleResult(
         quantity=total.quantity,
         cost_local=total.cost_local,
@@ -423,6 +505,7 @@ def _compute_sale(sale: Sale, sold: Sequence[Lot], missing: float) -> SaleResult
         fx_effect_eur=total.fx_effect_eur,
         discount_gain_local=total.discount_gain_local,
         discount_gain_eur=total.discount_gain_eur,
+        discount_by_lot_eur={key: part.discount_gain_eur for key, part in parts.items()},
     )
 
 
@@ -484,6 +567,20 @@ def last_at(series: Series, day: date) -> float | None:
     return series[index - 1][1] if index else None
 
 
+# (day, ratio) of the recorded Share splits of an Asset.
+Splits = Sequence[tuple[date, float]]
+
+
+def ratio_after(splits: Splits, day: date, until: date = date.max) -> float:
+    """What one share of `day` has become by `until`: the day of a split is in the new unit."""
+    return math.prod(ratio for split_day, ratio in splits if day < split_day <= until)
+
+
+def in_last_unit(quantities: Series, splits: Splits) -> list[tuple[date, float]]:
+    """Quantities of their day, in the unit that every recorded Share split leads to."""
+    return [(day, quantity * ratio_after(splits, day)) for day, quantity in quantities]
+
+
 @dataclass(frozen=True)
 class KnownValues:
     """What is known over time of a price (in the asset currency) or of an FX rate."""
@@ -494,18 +591,35 @@ class KnownValues:
     others: Series = ()
     # False: no longer quoted, `others` take over after the last quote too.
     is_quoted: bool = True
+    # Of a price: each value is in the unit of its day.
+    splits: Splits = ()
 
     def on(self, day: date) -> float | None:
-        """None only when nothing is known at all."""
+        """In the unit of `day`. None only when nothing is known at all."""
+        value = self._in_last_unit_on(day)
+        return None if value is None else value * ratio_after(self.splits, day)
+
+    def _in_last_unit_on(self, day: date) -> float | None:
         if self.published and self.published[0][0] <= day:
             last_day = self.published[-1][0]
             if self.is_quoted or day <= last_day:
-                return last_at(self.published, day)
+                return last_at(self._published, day)
         return self._on_straight_lines(day)
+
+    # All in one unit, the last one: a line between two of them may cross a split.
+
+    @cached_property
+    def _published(self) -> Series:
+        return self._in_last_unit(self.published)
 
     @cached_property
     def _all(self) -> Series:
-        return sorted((dict(self.others) | dict(self.published)).items())
+        return self._in_last_unit(sorted((dict(self.others) | dict(self.published)).items()))
+
+    def _in_last_unit(self, values: Series) -> Series:
+        if not self.splits:
+            return values
+        return [(day, value / ratio_after(self.splits, day)) for day, value in values]
 
     def _on_straight_lines(self, day: date) -> float | None:
         """Flat before the first known value and after the last one."""
@@ -596,9 +710,18 @@ class CostEstimate:
 
 
 def estimate_costs(
-    positions: Sequence[Position], costs: EnvelopeCosts, opened_on: date, today: date
+    positions: Sequence[Position],
+    costs: EnvelopeCosts,
+    opened_on: date,
+    today: date,
+    *,
+    total_gain_eur: float | None = None,
+    sold_discount_eur: float = 0.0,
 ) -> list[CostEstimate]:
-    """Estimated costs of each Position of one Envelope, in the order given."""
+    """Estimated costs of each open Position of one Envelope, in the order given.
+    `total_gain_eur`: for an Exit-taxed Envelope, its Total gain, which is what is taxed, but for
+    the discounts already taxed: those of `positions`, and `sold_discount_eur` on the shares sold.
+    None: the tax is on the gain of the open Positions."""
     envelope_value = sum(position.value_eur for position in positions)
     envelope_fees = [
         (costs.management_fee_pct + costs.custody_fee_pct) / 100 * position.value_eur
@@ -610,7 +733,12 @@ def estimate_costs(
         max(costs.order_fee_pct / 100 * position.value_eur, costs.order_fee_min_eur)
         for position in positions
     ]
-    exit_taxes = _exit_tax_shares(positions, order_fees, costs.exit_tax, opened_on, today)
+    if costs.exit_tax is None:
+        exit_taxes: list[float | None] = [None] * len(positions)
+    else:
+        rate_pct = costs.exit_tax.rate_pct(opened_on, today)
+        taxed_gain_eur = None if total_gain_eur is None else total_gain_eur - sold_discount_eur
+        exit_taxes = _exit_tax_shares(positions, order_fees, rate_pct, taxed_gain_eur)
     return [
         CostEstimate(
             annual_envelope_fees_eur=envelope_fee,
@@ -628,18 +756,23 @@ def estimate_costs(
 def _exit_tax_shares(
     positions: Sequence[Position],
     order_fees: Sequence[float],
-    exit_tax: ExitTax | None,
-    opened_on: date,
-    today: date,
+    rate_pct: float,
+    envelope_gain_eur: float | None,
 ) -> list[float | None]:
-    """The tax on the Envelope's net gain, split over the Positions with a gain."""
-    if exit_tax is None:
-        return [None] * len(positions)
+    """The tax of the Envelope, split over its Positions (see "Estimated costs" above).
+    `envelope_gain_eur`: that of a whole Exit-taxed Envelope, else None."""
+    if envelope_gain_eur is not None:
+        not_taxed = sum(position.taxed_discount_eur for position in positions) + sum(order_fees)
+        total_tax = rate_pct / 100 * max(0.0, envelope_gain_eur - not_taxed)
+        # Part of the gain belongs to Closed positions: only the values can share it out.
+        envelope_value = sum(position.value_eur for position in positions)
+        return [total_tax * safe_ratio(p.value_eur, envelope_value) for p in positions]
+
     gains = [
         position.value_eur - position.cost_eur - position.taxed_discount_eur - fee
         for position, fee in zip(positions, order_fees, strict=True)
     ]
-    total_tax = exit_tax.rate_pct(opened_on, today) / 100 * max(0.0, sum(gains))
+    total_tax = rate_pct / 100 * max(0.0, sum(gains))
     positive_gains = sum(gain for gain in gains if gain > 0)
     return [total_tax * safe_ratio(max(0.0, gain), positive_gains) for gain in gains]
 

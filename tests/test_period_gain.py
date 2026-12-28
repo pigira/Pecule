@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.config import Settings
 from app.formatting import format_money, format_percent
-from app.models import Envelope
+from app.models import Envelope, Transaction
 from app.providers.mock import MockFxProvider, MockProvider
 from app.services import backfill, pricing
 from app.services.portfolio import PortfolioView, build_portfolio
@@ -129,6 +129,70 @@ def test_selling_one_asset_to_buy_another_is_no_gain_beyond_the_fees(
     assert after.gain_eur == pytest.approx(-5)
     # What the sale paid for counts as bought, as in "Performance totale".
     assert after.invested_eur == pytest.approx(1000 + 502)
+
+
+@pytest.fixture
+def swapped_in(session: Session, settings: Settings):
+    """1 000 € paid into an Envelope on 2 January, all moved to another fund at 1 200 € on
+    1 June. The ids of the two Assets."""
+
+    def swap(envelope_id: int) -> tuple[int, int]:
+        account = {"envelope_id": str(envelope_id)}
+        first = {**MANUAL_FUND_LOT, **account, "trade_date": "02/01/2026", "fees": "0"}
+        lot_id = add_lot(session, settings, {**first, "quantity": "100", "unit_price": "10"})
+        day = {"trade_date": "01/06/2026", "fees": "0"}
+        sell(session, lot_id, {**day, "quantity": "100", "unit_price": "12"})
+        other = {**first, **day, "isin": "FR0000120271", "name": "Autre fonds"}
+        other_id = add_lot(session, settings, {**other, "quantity": "60", "unit_price": "20"})
+        return tuple(session.get(Transaction, row).asset_id for row in (lot_id, other_id))
+
+    return swap
+
+
+@pytest.mark.parametrize("envelope_type", ["pea", "pea_pme", "assurance_vie"])
+def test_an_exchange_in_an_exit_taxed_envelope_counts_the_money_once(
+    view, session: Session, pea: Envelope, swapped_in, envelope_type: str
+) -> None:
+    pea.envelope_type = envelope_type
+    session.commit()
+    swapped_in(pea.id)
+    for selection in ({}, {"envelope_id": pea.id}):
+        gains = view(**selection).progress.gains
+        for code in ("ytd", "1y", "all"):
+            assert (gains[code].gain_eur, gains[code].invested_eur) == pytest.approx((200, 1000))
+            assert gains[code].performance == pytest.approx(0.20)
+
+
+@pytest.mark.parametrize("envelope_type", ["cto", "per"])
+def test_an_exchange_in_another_envelope_counts_the_money_twice(
+    view, session: Session, pea: Envelope, swapped_in, envelope_type: str
+) -> None:
+    pea.envelope_type = envelope_type
+    session.commit()
+    swapped_in(pea.id)
+    total = view(envelope_id=pea.id).total_gain
+    assert (total.gain_eur, total.invested_eur) == pytest.approx((200, 2200))
+    assert total.performance == pytest.approx(0.0909, abs=1e-4)
+
+
+def test_everything_adds_up_what_was_invested_in_each_envelope(
+    view, pea: Envelope, swapped_in
+) -> None:
+    swapped_in(pea.id)
+    swapped_in(1)  # the CTO
+    total = view().total_gain
+    assert (total.gain_eur, total.invested_eur) == pytest.approx((400, 1000 + 2200))
+
+
+def test_a_single_asset_counts_all_its_purchases_whatever_its_envelope(
+    view, session: Session, settings: Settings, pea: Envelope, swapped_in
+) -> None:
+    fund, _other = swapped_in(pea.id)
+    again = {**MANUAL_FUND_LOT, "envelope_id": str(pea.id), "trade_date": "01/07/2026"}
+    lot = add_lot(session, settings, {**again, "quantity": "50", "unit_price": "10", "fees": "0"})
+    assert session.get(Transaction, lot).asset_id == fund
+    for selection in ({}, {"envelope_id": pea.id}):
+        assert view(**selection, asset_id=fund).total_gain.invested_eur == pytest.approx(1500)
 
 
 def test_a_foreign_purchase_counts_at_its_own_rate(
@@ -253,6 +317,34 @@ def test_a_row_reduced_to_one_origin_says_that_it_has_no_gain(
     client.post("/history")
     cell = element(page(client, "/?origin=standard"), "gain-1", "</td>")
     assert "non calculé par origine" in cell and "data-gain" not in cell
+
+
+def test_the_texts_say_what_a_percentage_is_measured_on(
+    client: TestClient, pea: Envelope, swapped_in
+) -> None:
+    _fund, other = swapped_in(pea.id)
+    client.post("/history")
+
+    def texts(url: str) -> tuple[str, str]:
+        html = page(client, url)
+        card = html.split("Performance totale</h2>")[1].split("</article>")[0]
+        return card, element(html, "history", "</section>")
+
+    card, legend = texts(f"/?envelope={pea.id}")
+    assert "sur le plus haut niveau des versements" in card and "achats" not in card
+    assert "plus la plus forte hausse des versements sur la période" in legend
+
+    legend = element(page(client, f"/?envelope={pea.id}&asset={other}"), "history", "</section>")
+    assert "plus les achats de la période" in legend and "plus forte hausse" not in legend
+
+    swapped_in(1)
+    card, legend = texts("/")
+    assert "sur tous les achats ; en PEA, PEA-PME et assurance-vie, sur le plus haut" in card
+    assert "les achats de la période ; en PEA, PEA-PME et assurance-vie, plus la" in legend
+
+    card, legend = texts("/?envelope=1")
+    assert "sur tous les achats, vendus compris" in card
+    assert "plus les achats de la période" in legend and "plus forte hausse" not in legend
 
 
 # ---- the "Performance" curve -------------------------------------------------------------------

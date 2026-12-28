@@ -43,9 +43,9 @@ INCOME_KINDS = {
 
 def report_csv(report: FrenchReport) -> str:
     """The detail: one row per Income, per Sale, per typed amount and per Envelope held
-    abroad. The rows
-    "average_purchase" and "average_sale" that follow a Sale (same `sale_id`) are what its
-    average price is made of. The same in both languages, like the exports."""
+    abroad. The rows "average_purchase", "average_split" and "average_sale" that follow a Sale
+    (same `sale_id`) are what its average price is made of; a Fee in units counts in it without a
+    row. The same in both languages, like the exports."""
     buffer = io.StringIO()
     writer = csv.DictWriter(buffer, CSV_COLUMNS, restval="", lineterminator="\n")
     writer.writeheader()
@@ -99,7 +99,7 @@ def report_csv(report: FrenchReport) -> str:
             writer.writerow(
                 {
                     **shared,
-                    "kind": "average_sale" if step.is_sale else "average_purchase",
+                    "kind": f"average_{step.kind}",
                     "date": step.day.isoformat(),
                     "quantity": number(step.quantity),
                     "amount_eur": number(step.amount_eur),

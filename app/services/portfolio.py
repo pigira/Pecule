@@ -4,7 +4,7 @@ This module only reads the cache tables: it never calls a provider, so
 rendering the page stays fast and cannot fail because of the network.
 """
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import asdict, dataclass, field, replace
 from datetime import date, datetime, timedelta
 
@@ -16,7 +16,17 @@ from app.calc import EUR
 from app.config import Settings
 from app.formatting import format_date, format_datetime
 from app.i18n import N_, name_key, t
-from app.models import ORIGINS, Asset, Envelope, FxRate, Income, PriceHistory, Transaction
+from app.models import (
+    ORIGINS,
+    Asset,
+    Envelope,
+    FxRate,
+    Income,
+    PriceHistory,
+    Transaction,
+    UnitFee,
+)
+from app.providers.base import ShareSplit
 from app.services import curves, envelopes, history, pricing
 from app.services.fx import rate_reference_time
 from app.services.income import all_income
@@ -36,11 +46,42 @@ MAX_NAMED_PARTS = 5
 MAX_SHOWN_LOTS = 10
 
 
+def _exit_tax_base(taxed: Iterable[Envelope]) -> str:
+    """What the known Latent exit tax of these Envelopes applies to: "open" (the gain of the
+    open Positions), "total" (the Total gain of an Exit-taxed Envelope), or "mixed"."""
+    rules = {envelope.is_exit_taxed for envelope in taxed if envelopes.has_exit_tax(envelope)}
+    if rules == {True}:
+        return "total"
+    return "mixed" if True in rules else "open"
+
+
 @dataclass(frozen=True)
 class LotView:
     transaction: Transaction  # as entered: its quantity is the original one
     # On the remaining quantity. None: sold in full (only the page of an Asset shows it).
     result: calc.LotResult | None
+    # What one share bought has become, through the Share splits recorded since. 1 for a Lot sold
+    # in full, shown as it was bought.
+    split_ratio: float = 1.0
+
+    @property
+    def is_split(self) -> bool:
+        return self.split_ratio != 1.0
+
+    # In the unit of what is left of it:
+
+    @property
+    def quantity_bought(self) -> float:
+        return self.transaction.quantity * self.split_ratio
+
+    @property
+    def unit_price(self) -> float:
+        return self.transaction.unit_price / self.split_ratio
+
+    @property
+    def market_price(self) -> float | None:
+        price = self.transaction.market_price
+        return None if price is None else price / self.split_ratio
 
 
 @dataclass(frozen=True)
@@ -107,6 +148,10 @@ class PositionView:
         return [
             envelope.name for envelope in self.envelopes if not envelopes.has_exit_tax(envelope)
         ]
+
+    @property
+    def exit_tax_base(self) -> str:
+        return _exit_tax_base(self.envelopes)
 
     @property
     def envelopes(self) -> list[Envelope]:
@@ -200,7 +245,8 @@ class PortfolioView:
     # Of the selection.
     curve: curves.CurveView | None  # None without any transaction
     progress: curves.Progress
-    # Whether something was sold at that level: the exit tax ignores what it realized.
+    # Whether something was sold at that level outside an Exit-taxed Envelope: the exit tax
+    # ignores what it realized.
     exit_tax_ignores_sales: bool
 
     last_refresh_at: datetime | None
@@ -229,6 +275,10 @@ class PortfolioView:
             {n for position in self.positions for n in position.envelopes_without_exit_tax},
             key=name_key,
         )
+
+    @property
+    def exit_tax_base(self) -> str:
+        return _exit_tax_base(e for position in self.positions for e in position.envelopes)
 
     @property
     def income_eur(self) -> float:
@@ -298,9 +348,14 @@ class AssetPageView:
         return [open_lots.get(row.id) or LotView(row, None) for row in lots]
 
     @property
+    def unit_fees(self) -> list[UnitFee]:
+        """Whatever the Envelope, the most recent first."""
+        return self.asset.unit_fees[::-1]
+
+    @property
     def has_single_transaction(self) -> bool:
         """Deleting it is the end of this page."""
-        return len(self.asset.transactions) == 1
+        return len(self.asset.transactions) + len(self.asset.unit_fees) == 1
 
 
 def build_asset_page(
@@ -352,6 +407,7 @@ def build_portfolio(
     positions table to the lots of that origin."""
     now = now or utc_now()
     prices = pricing.latest_prices(session)
+    published_splits = pricing.published_splits(session)
     rates = pricing.latest_fx_rates(session)
 
     assets = pricing.held_assets(session)
@@ -361,6 +417,7 @@ def build_portfolio(
             asset,
             distinct_label(asset, assets),
             prices.get(asset.id),
+            published_splits.get(asset.id, []),
             rates.get(asset.currency),
             settings,
             now,
@@ -368,7 +425,11 @@ def build_portfolio(
         for asset in assets
     ]
     positions.sort(key=lambda position: position.result.value_eur, reverse=True)
-    groups = _build_envelope_groups(positions, local_today(settings.display_timezone, now))
+    all_sales = list_sales(session, rates)
+    income = all_income(session)
+    groups = _build_envelope_groups(
+        positions, all_sales, income, local_today(settings.display_timezone, now)
+    )
 
     # A Consolidated position costs what its Positions cost, in every Envelope.
     costs_by_asset: dict[int, list[calc.CostEstimate]] = {}
@@ -378,8 +439,6 @@ def build_portfolio(
     for position in positions:
         position.costs = calc.add_up_costs(costs_by_asset[position.asset.id])
 
-    all_sales = list_sales(session, rates)
-    income = all_income(session)
     histories = curves.Histories(
         session,
         settings,
@@ -445,7 +504,9 @@ def build_portfolio(
             parts=[] if asset else _build_parts(envelope, level_positions, level_sales, bar),
         ),
         progress=histories.progress(**selected),
-        exit_tax_ignores_sales=bool(level_sales),
+        exit_tax_ignores_sales=any(
+            not sale.transaction.envelope.is_exit_taxed for sale in level_sales
+        ),
         last_refresh_at=_last_refresh_at(prices, rates, settings.display_timezone),
         refresh_is_due=pricing.refresh_is_due(session, settings, now),
         histories=histories,
@@ -482,6 +543,7 @@ def _build_position(
     asset: Asset,
     label: str,
     price_row: PriceHistory | None,
+    published_splits: list[ShareSplit],
     fx_row: FxRate | None,
     settings: Settings,
     now: datetime,
@@ -494,7 +556,7 @@ def _build_position(
     )
 
     raw_price = _current_raw_price(
-        asset, price_row, latest_lot, settings, now, stale_after, warnings
+        asset, price_row, published_splits, latest_lot, settings, now, stale_after, warnings
     )
     fx_rate_now = _current_fx_rate(asset, fx_row, latest_lot, settings, now, stale_after, warnings)
     market = calc.Market(
@@ -503,7 +565,7 @@ def _build_position(
 
     # Should a purchase rate be missing, today's rate shows a neutral FX effect.
     lots = [
-        LotView(transaction, calc.compute_lot(remaining, market))
+        LotView(transaction, calc.compute_lot(remaining, market), _ratio_since(transaction))
         for transaction, remaining in history.open_lots(asset, fallback_rate=fx_rate_now)
     ]
     quantities: dict[Envelope, float] = {}
@@ -523,23 +585,31 @@ def _build_position(
     )
 
 
+def _ratio_since(lot: Transaction) -> float:
+    """What one share of this Lot has become since it was bought."""
+    return calc.ratio_after(history.split_ratios(lot.asset), lot.trade_date)
+
+
 def _current_raw_price(
     asset: Asset,
     price_row: PriceHistory | None,
+    published_splits: list[ShareSplit],
     latest_lot: Transaction,
     settings: Settings,
     now: datetime,
     stale_after: timedelta,
     warnings: list[str],
 ) -> float:
-    """Latest cached quote; when there is none at all, the last purchase price."""
+    """Latest cached quote; when there is none at all, the last purchase price. In the unit of
+    today's quantities, even when it dates from before a recorded Share split."""
     if price_row is None:
         if not asset.manual_price:
             warnings.append(t("Aucun cours disponible : valorisé au dernier prix d'achat"))
         # unit_price is in the asset currency; a raw price is in the quoted unit.
-        raw_price = latest_lot.unit_price / asset.price_scale
+        price = latest_lot.unit_price / _ratio_since(latest_lot)
+        raw_price = price / asset.price_scale
     else:
-        raw_price = price_row.price
+        raw_price = pricing.raw_price_today(price_row, asset, published_splits)
         # A manual price is as fresh as its owner wants it to be: never flagged.
         if not asset.manual_price and now - price_row.fetched_at > stale_after:
             when = format_datetime(price_row.fetched_at, settings.display_timezone)
@@ -624,7 +694,10 @@ def list_sales(session: Session, rates: dict[str, FxRate]) -> list[SaleView]:
 
 
 def _build_envelope_groups(
-    consolidated_positions: list[PositionView], today: date
+    consolidated_positions: list[PositionView],
+    sales: list[SaleView],
+    income: list[Income],
+    today: date,
 ) -> list[EnvelopeGroupView]:
     """One group per Envelope holding something; largest group and largest Position first."""
     envelope_by_id: dict[int, Envelope] = {}
@@ -643,16 +716,36 @@ def _build_envelope_groups(
                 )
             )
 
+    # Realized P/L and Income of each Envelope, Closed positions and interest included; and, of
+    # that P/L, the discount already taxed.
+    earned_eur: dict[int, float] = {}
+    sold_discount_eur: dict[int, float] = {}
+    for sale in sales:
+        envelope_id = sale.transaction.envelope_id
+        earned_eur[envelope_id] = earned_eur.get(envelope_id, 0.0) + sale.result.pl_eur
+        discount_eur = sold_discount_eur.get(envelope_id, 0.0) + _sold_discount_eur(sale)
+        sold_discount_eur[envelope_id] = discount_eur
+    for row in income:
+        earned_eur[row.envelope_id] = earned_eur.get(row.envelope_id, 0.0) + row.net_eur
+
     groups = []
     for envelope_id, positions in positions_by_envelope.items():
         envelope = envelope_by_id[envelope_id]
         positions.sort(key=lambda position: position.result.value_eur, reverse=True)
+        totals = calc.compute_portfolio([position.result for position in positions])
+        total_gain_eur = totals.pl_eur + earned_eur.get(envelope_id, 0.0)
         groups.append(
             EnvelopeGroupView(
                 envelope=envelope,
                 positions=positions,
-                totals=calc.compute_portfolio([position.result for position in positions]),
-                costs=_attach_costs(envelope, positions, today),
+                totals=totals,
+                costs=_attach_costs(
+                    envelope,
+                    positions,
+                    total_gain_eur,
+                    sold_discount_eur.get(envelope_id, 0.0),
+                    today,
+                ),
             )
         )
     groups.sort(key=lambda group: group.totals.value_eur, reverse=True)
@@ -679,10 +772,14 @@ def _build_envelope_bar(
 
 
 def _attach_costs(
-    envelope: Envelope, positions: list[PositionView], today: date
+    envelope: Envelope,
+    positions: list[PositionView],
+    total_gain_eur: float,
+    sold_discount_eur: float,
+    today: date,
 ) -> calc.CostEstimate:
     """Give each Position of the Envelope its estimated costs (they depend on the whole
-    Envelope: account fee, net gain), and return the Envelope's total."""
+    Envelope: account fee, net gain or Total gain), and return the Envelope's total."""
     calc_positions = [
         calc.Position(
             value_eur=position.result.value_eur,
@@ -694,7 +791,12 @@ def _attach_costs(
     ]
     opened_on = envelopes.effective_opening_date(envelope) or today
     estimates = calc.estimate_costs(
-        calc_positions, envelopes.cost_properties(envelope), opened_on, today
+        calc_positions,
+        envelopes.cost_properties(envelope),
+        opened_on,
+        today,
+        total_gain_eur=total_gain_eur if envelope.is_exit_taxed else None,
+        sold_discount_eur=sold_discount_eur,
     )
     for position, estimate in zip(positions, estimates, strict=True):
         position.costs = estimate
@@ -708,6 +810,16 @@ def _taxed_discount_eur(position: PositionView) -> float:
         max(0.0, lot.result.discount_gain_eur)
         for lot in position.lots
         if lot.transaction.origin == "espp"
+    )
+
+
+def _sold_discount_eur(sale: SaleView) -> float:
+    """The same discount, on the shares that a Sale took from the ESPP Lots."""
+    by_lot = sale.result.discount_by_lot_eur
+    return sum(
+        max(0.0, by_lot[row.id])
+        for row in sale.transaction.asset.transactions
+        if row.origin == "espp" and row.id in by_lot
     )
 
 

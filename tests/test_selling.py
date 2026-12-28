@@ -434,5 +434,6 @@ def test_the_export_holds_a_sale_as_typed(client: TestClient, pea: Envelope) -> 
         "manual_price": "0",
         "price_scale": "0.01",
         "typed_prices": "",
+        "ratio": "",
     }
     assert "Tous les achats et toutes les ventes" in client.get("/settings").text
