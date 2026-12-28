@@ -18,6 +18,10 @@ _Avoid_: Account, contract, wrapper, broker
 The legal kind of an Envelope (PEA, PEA-PME, CTO, Assurance-vie, PER, …). It suggests default cost properties; the Envelope's own values are the ones that count.
 _Avoid_: Account type, regime
 
+**Exit-taxed Envelope**:
+A PEA, a PEA-PME or an assurance-vie: what happens inside is not taxed, only the money taken out is. Selling one Asset to buy another there is not a taxable event, nor a new contribution. A PER is not counted as one.
+_Avoid_: Tax-free account, capitalization envelope
+
 **Lot**:
 One acquisition of an Asset inside one Envelope, with an original quantity and a remaining quantity. Called "Achat" in the interface, "Purchase" in English, whatever its Origin; "purchase" below means the same. A sale is never a Lot.
 _Avoid_: Transaction, buy order, line
@@ -75,7 +79,7 @@ The cost of the open quantity of all Positions, purchase fees included, at the F
 _Avoid_: Total invested, capital
 
 **Total performance**:
-Unrealized P/L plus Realized P/L, plus Income, as a percentage of everything ever bought: the cost of all Lots, sold quantities included, except those paid for by a recorded Reinvested dividend.
+Unrealized P/L plus Realized P/L, plus Income, as a percentage of what was invested: the cost of all Lots, sold quantities included, except those paid for by a recorded Reinvested dividend. For an Exit-taxed Envelope, what was invested is the highest level its Net contributions ever reached at the end of a day, so that selling to buy something else adds nothing. Several Envelopes add up what was invested in each. A single Asset always counts the cost of all its Lots.
 _Avoid_: Overall return, total return
 
 **Total gain**:
@@ -95,7 +99,7 @@ What the holdings gained over a Period: the change in their value, minus what wa
 _Avoid_: Value change, growth
 
 **Period performance**:
-The Period gain as a percentage of what was invested in it: the value at its start, plus everything bought since, fees counted. Sales take nothing off, and a purchase counts in full whatever its date. Since purchase, it is the Total performance.
+The Period gain as a percentage of what was invested in it: the value at its start, plus everything bought since, fees counted. Sales take nothing off, and a purchase counts in full whatever its date. For an Exit-taxed Envelope, "everything bought since" is replaced by the most its Net contributions rose above their level at the start, at the end of a day, and never less than zero. Since purchase, it is the Total performance.
 _Avoid_: Return, yield
 
 **Private mode**:
@@ -117,8 +121,12 @@ A dividend received as shares instead of cash. It is Income, and it also creates
 _Avoid_: Scrip, capitalized dividend
 
 **Share split**:
-More shares for the same value, a split or an allotment of bonus shares: from one day on, each share becomes `ratio` shares. It is no gain. The fraction of a share paid in cash is a Compensation.
+More shares for the same value, a split or an allotment of bonus shares: from one day on, each share becomes `ratio` shares. It is no gain, and the total cost of the Lots does not change. The fraction of a share paid in cash is a Compensation.
 _Avoid_: Division, free shares
+
+**Fee in units**:
+A fee that an Envelope takes by removing shares of an Asset instead of cash. It lowers the quantity of every open Lot of the Position in the same proportion, at an unchanged total cost; it is neither a Sale nor a withdrawal. Called "Frais en parts" in the interface.
+_Avoid_: Management fee (the yearly rate of an Envelope), unit cancellation
 
 **Compensation**:
 Money paid by the broker to make up for something, beside the dividend itself. It is Income, but never settles an Expected dividend. Called "Indemnité" in the interface.
@@ -149,12 +157,12 @@ What holding a Position costs per year at today's value: the Envelope's recurrin
 _Avoid_: Running cost, yearly fees
 
 **Latent exit tax**:
-The tax that would be due if the Envelope were emptied today, from its rates and its age, on the gain of its open Positions only. It ignores personal allowances, which overstates it, and the gains already realized by Sales, which understates it for Envelopes taxed only at exit (PEA, assurance-vie).
+The tax that would be due if the Envelope were emptied today, from its rates and its age. It applies to the gain of the open Positions; in an Exit-taxed Envelope, to its Total gain. It ignores personal allowances and past withdrawals, which overstates it.
 The Discount gain of an ESPP Lot is left out, because it is taxed as income at the purchase.
 _Avoid_: Deferred tax, tax liability
 
 **Exit cost**:
-What selling a Position today would cost: the estimated order fee plus its share of the Envelope's Latent exit tax, in proportion to its gain among the Positions with a gain.
+What selling a Position today would cost: the estimated order fee plus its share of the Envelope's Latent exit tax, in proportion to its gain among the Positions with a gain, or to its value in an Exit-taxed Envelope.
 _Avoid_: Exit fees, liquidation cost
 
 ## Tax
