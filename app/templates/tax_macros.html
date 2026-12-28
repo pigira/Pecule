@@ -1,5 +1,42 @@
 {# The detail tables of a Tax report. Printed, they stay tables whatever the width of the paper. #}
-{% from "macros.html" import gain %}
+{% from "macros.html" import folded, gain %}
+
+{# A card of reference material: folded on screen, with its `figures` (number of rows, total)
+   beside its title; as before on paper. `is_note_shown`: the note matters even when folded. #}
+{% macro reference_card(id, title, figures, note, printed, class="", is_note_shown=false) -%}
+<section class="card{% if class %} {{ class }}{% endif %}" id="tax-{{ id }}" aria-labelledby="tax-{{ id }}-title">
+  <header class="card-header">
+    <h2 id="tax-{{ id }}-title" class="card-title">{{ title }}</h2>
+    <p class="card-note">{{ note if printed else figures }}</p>
+  </header>
+  {# Kept here: inside the inner call, `caller` would be another one. #}
+  {% set content = caller() %}
+  {% if printed %}
+  {{ content }}
+  {% else %}
+  {% if is_note_shown %}<p class="card-note">{{ note }}</p>{% endif %}
+  {% call folded(title) %}
+  {% if not is_note_shown %}<p class="card-note fold-note">{{ note }}</p>{% endif %}
+  {{ content }}
+  {% endcall %}
+  {% endif %}
+</section>
+{%- endmacro %}
+
+{# "4 revenus, 200,00 € bruts": the total of the rows below, before any withholding. #}
+{% macro income_figures(rows) -%}
+{{ tn(rows | length, "{count} revenu, {amount} bruts", "{count} revenus, {amount} bruts", amount=rows | map(attribute="gross_eur") | sum | money) }}
+{%- endmacro %}
+
+{% macro sources_card(rules, year, printed) -%}
+{% call reference_card("sources", t("Sources officielles"), tn(rules.sources | length, "{count} source", "{count} sources"), t("Règles des revenus de {year}", year=year), printed) %}
+  <ul class="tax-sources">
+    {% for source in rules.sources %}
+    <li><a href="{{ source.url }}" target="_blank" rel="noopener noreferrer">{{ source.name }}</a> – {{ t(source.subject) }}</li>
+    {% endfor %}
+  </ul>
+{% endcall %}
+{%- endmacro %}
 
 {% macro title_cell(name, url, envelope, printed) -%}
 <td class="col-asset">

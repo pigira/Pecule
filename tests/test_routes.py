@@ -1,5 +1,6 @@
 """HTTP layer: pages, CRUD of lots, HTMX fragments, failure resilience."""
 
+import re
 from dataclasses import replace
 
 from fastapi import FastAPI
@@ -102,6 +103,16 @@ def test_no_fx_split_without_foreign_assets(
         html = client.get(url).text
         assert "Effet de change" not in html
         assert "Perf. devise locale" not in html
+
+
+def test_settings_start_with_what_is_used_most(client: TestClient) -> None:
+    html = client.get("/settings").text
+    titles = re.findall(r'<h2[^>]*class="card-title">([^<]*)</h2>', html)
+    assert titles == ["Comptes", "Vos données", "Affichage", "Informations techniques"]
+    # Folded: the data sources and the path of the database, there only.
+    before, folded = html.split('<details class="fold"')
+    for text in ("Durée du cache", "Base de données", "sqlite"):
+        assert text in folded and text not in before
 
 
 def test_settings_page_and_csv_export(client: TestClient, demo_portfolio: None) -> None:

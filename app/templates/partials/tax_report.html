@@ -1,7 +1,7 @@
 {# The French Tax report (services/tax_report.FrenchReport). `printed`: on the printable page,
    which has no links to the app and nothing folded. #}
 {% from "macros.html" import icon, gain %}
-{% from "tax_macros.html" import income_table, sales_table with context %}
+{% from "tax_macros.html" import income_figures, income_table, reference_card, sales_table, sources_card with context %}
 {% set part_labels = {
   "gains": {"income_tax": N_("Impôt sur les plus-values"), "social": N_("Prélèvements sociaux sur les plus-values")},
   "income": {"income_tax": N_("Impôt sur les dividendes et intérêts"), "social": N_("Prélèvements sociaux sur les dividendes et intérêts")},
@@ -110,11 +110,8 @@
 </section>
 
 {% if report.sales %}
-<section class="card positions-card" id="tax-sales" aria-labelledby="tax-sales-title">
-  <header class="card-header">
-    <h2 id="tax-sales-title" class="card-title">{{ t("Ventes de l'année") }}</h2>
-    <p class="card-note">{{ t("Au prix moyen pondéré de tous les achats du titre dans le compte, frais compris.") }}</p>
-  </header>
+{% set figures = tn(report.sales | length, "{count} vente, plus-value totale {amount}", "{count} ventes, plus-value totale {amount}", amount=gain(report.gains.net_eur)) %}
+{% call reference_card("sales", t("Ventes de l'année"), figures, t("Au prix moyen pondéré de tous les achats du titre dans le compte, frais compris."), printed, class="positions-card") %}
   {% if report.espp_explains %}
   <p class="notice tax-note">{{ t("Les achats ESPP comptent ici au prix du marché, car la décote est imposée comme un salaire. Ailleurs, Pécule compte ce que vous avez payé : cet écart est définitif.") }}</p>
   {% endif %}
@@ -128,17 +125,15 @@
     {% if report.gains.loss_eur %}<div><dt>{{ t("Moins-value à reporter sur les dix années suivantes") }}</dt><dd>{{ report.gains.loss_eur | money }}</dd></div>
     {% else %}<div><dt>{{ t("Plus-value imposable") }}</dt><dd>{{ report.gains.taxable_eur | money }}</dd></div>{% endif %}
   </dl>
-</section>
+{% endcall %}
 {% endif %}
 
 {% for id, title, rows in [("income", t("Dividendes et intérêts reçus"), report.counted_income), ("compensations", t("Indemnités, à qualifier"), report.compensations)] if rows %}
-<section class="card positions-card" id="tax-{{ id }}" aria-labelledby="tax-{{ id }}-title">
-  <header class="card-header">
-    <h2 id="tax-{{ id }}-title" class="card-title">{{ title }}</h2>
-    <p class="card-note">{% if id == "compensations" %}{{ t("Leur traitement dépend de ce qu'elles compensent : elles ne sont comptées dans aucune case.") }}{% else %}{{ t("Convertis au taux de change du jour du paiement.") }}{% endif %}</p>
-  </header>
+{% set is_uncounted = id == "compensations" %}
+{% set note = t("Leur traitement dépend de ce qu'elles compensent : elles ne sont comptées dans aucune case.") if is_uncounted else t("Convertis au taux de change du jour du paiement.") %}
+{% call reference_card(id, title, income_figures(rows), note, printed, class="positions-card", is_note_shown=is_uncounted) %}
   {{ income_table(rows, printed) }}
-</section>
+{% endcall %}
 {% endfor %}
 
 {% if report.foreign_envelopes %}
@@ -177,14 +172,4 @@
   </ul>
 </section>
 
-<section class="card" aria-labelledby="tax-sources-title">
-  <header class="card-header">
-    <h2 id="tax-sources-title" class="card-title">{{ t("Sources officielles") }}</h2>
-    <p class="card-note">{{ t("Règles des revenus de {year}", year=report.year) }}</p>
-  </header>
-  <ul class="tax-sources">
-    {% for source in report.rules.sources %}
-    <li><a href="{{ source.url }}" target="_blank" rel="noopener noreferrer">{{ source.name }}</a> – {{ t(source.subject) }}</li>
-    {% endfor %}
-  </ul>
-</section>
+{{ sources_card(report.rules, report.year, printed) }}
