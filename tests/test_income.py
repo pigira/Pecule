@@ -495,20 +495,24 @@ def section(page: str) -> str:
     return unescape(page).split('id="income-title"')[1].split("</section>")[0]
 
 
+def summary(page: str) -> str:
+    """What the dashboard says of the Income."""
+    return unescape(page).split('id="history-summary"')[1].split("</section>")[0]
+
+
 def test_the_section_follows_the_selection(
     client: TestClient, session: Session, imported: None
 ) -> None:
     pea = envelope(session, "Demo PEA").id
     apple = session.scalar(select(Asset).where(Asset.ticker == "AAPL")).id
-    assert section(client.get("/").text).count('class="position"') == 17
-    assert f"225,62{NBSP}€ nets reçus" in section(client.get("/").text)
-    assert section(client.get(f"/?envelope={pea}").text).count('class="position"') == 3
-    assert section(client.get(f"/?asset={apple}").text).count('class="position"') == 6
-    assert section(client.get(f"/assets/{apple}").text).count('class="position"') == 6
+    assert f"225,62{NBSP}€ nets reçus" in summary(client.get("/").text)
+    assert f"/dividendes?envelope={pea}" in summary(client.get(f"/?envelope={pea}").text)
+    assert f"/dividendes?asset={apple}" in summary(client.get(f"/?asset={apple}").text)
+    assert section(client.get(f"/assets/{apple}").text).count('class="position-row"') == 6
 
 
 def test_there_is_no_section_without_income(client: TestClient) -> None:
-    assert "income-title" not in client.get("/").text
+    assert "nets reçus" not in client.get("/").text
 
 
 def test_the_gains_count_income_and_the_contributions_do_not(
@@ -658,7 +662,7 @@ def test_an_account_with_income_only_is_in_the_bar(client: TestClient, session: 
     selected = client.get(f"/?envelope={default.id}")
     assert selected.status_code == 200
     assert 'id="history"' not in selected.text
-    assert section(selected.text).count('class="position"') == 1
+    assert "nets reçus" in summary(selected.text)
 
 
 def test_a_portfolio_with_income_only(client: TestClient, session: Session) -> None:
@@ -670,7 +674,7 @@ def test_a_portfolio_with_income_only(client: TestClient, session: Session) -> N
         session.commit()
     page = client.get("/")
     assert page.status_code == 200
-    assert "portefeuille est vide" not in page.text and "income-title" in page.text
+    assert "portefeuille est vide" not in page.text and "nets reçus" in summary(page.text)
 
 
 def key_figure(page: str, label: str) -> str:
@@ -736,7 +740,7 @@ def test_private_mode_hides_amounts_and_quantities(
     # A price per share stays, as everywhere.
     amount = re.compile(rf"(?<! à )\b[\d,]+{NBSP}[€$]")
     for page in (
-        section(client.get("/").text),
+        client.get("/dividendes").text.split('id="received-content"')[1],
         section(client.get(f"/assets/{iusa}").text),
         preview(client, DEMO_FILE + REINVESTED.replace("12-15", "12-18")).split("<form")[1],
     ):

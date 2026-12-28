@@ -13,8 +13,16 @@ from app.config import Settings
 from app.i18n import name_key, t
 from app.models import Envelope, Income
 from app.services import expected, history
+from app.services.history_lists import (
+    Filter,
+    YearGroup,
+    asset_filter,
+    by_year,
+    envelope_filter,
+    year_filter,
+)
 from app.services.income import all_income
-from app.services.portfolio import MAX_NAMED_SLICES, OTHER_SLICE_COLOR, distinct_label
+from app.services.portfolio import MAX_NAMED_SLICES, OTHER_SLICE_COLOR
 from app.timeutil import local_today, utc_now
 
 
@@ -105,17 +113,11 @@ class YearlyChart:
 class HistoryView:
     """The Income received, reduced by the filters."""
 
-    # What can be chosen, as (value, label): only what has some Income, whatever the other
-    # filters.
-    envelope_choices: list[tuple[int, str]]
-    asset_choices: list[tuple[int, str]]
-    year_choices: list[tuple[int, str]]
-    # What is chosen. None: no filter.
-    envelope_id: int | None
-    asset_id: int | None
-    year: int | None
-
+    envelopes: Filter
+    assets: Filter
+    paid_in: Filter
     rows: list[Income]  # the most recent first
+    years: list[YearGroup[Income]]  # empty: a short list
     chart: YearlyChart
 
     @property
@@ -169,7 +171,7 @@ def build(
         expected=view,
         plan_chart=_build_plan_chart(view.plan, dividends.plan_months(today), ranked),
         yield_on_cost=_yield_on_cost(view),
-        history=_build_history(income, ranked, envelope_id, asset_id, year),
+        history=_build_history(session, income, ranked, envelope_id, asset_id, year),
         refresh_is_due=expected.refresh_is_due(session, settings, now),
         failures=expected.failures(session, settings, now),
     )
@@ -186,42 +188,36 @@ def _yield_on_cost(view: expected.ExpectedView) -> float | None:
 
 
 def _build_history(
+    session: Session,
     income: list[Income],
     ranked: Sequence[Envelope],
     envelope_id: int | None,
     asset_id: int | None,
     year: int | None,
 ) -> HistoryView:
-    envelopes = sorted(
-        {row.envelope for row in income}, key=lambda envelope: name_key(envelope.name)
-    )
-    assets = sorted(
-        {row.asset for row in income if row.asset}, key=lambda asset: name_key(asset.name)
-    )
-    years = sorted({row.pay_date.year for row in income}, reverse=True)
-    if envelope_id not in {envelope.id for envelope in envelopes}:
-        envelope_id = None
-    if asset_id not in {asset.id for asset in assets}:
-        asset_id = None
-    if year not in years:
-        year = None
+    envelopes = envelope_filter(session, {row.envelope for row in income}, envelope_id)
+    assets = asset_filter(session, {row.asset for row in income if row.asset}, asset_id)
+    paid_in = year_filter({row.pay_date.year for row in income}, year)
     rows = [
         row
         for row in income
-        if envelope_id in (None, row.envelope_id)
-        and asset_id in (None, row.asset_id)
-        and year in (None, row.pay_date.year)
+        if envelopes.chosen in (None, row.envelope_id)
+        and assets.chosen in (None, row.asset_id)
+        and paid_in.chosen in (None, row.pay_date.year)
     ]
     return HistoryView(
-        envelope_choices=[(envelope.id, envelope.name) for envelope in envelopes],
-        asset_choices=[(asset.id, distinct_label(asset, assets)) for asset in assets],
-        year_choices=[(paid_in, str(paid_in)) for paid_in in years],
-        envelope_id=envelope_id,
-        asset_id=asset_id,
-        year=year,
+        envelopes=envelopes,
+        assets=assets,
+        paid_in=paid_in,
         rows=rows,
+        years=income_by_year(rows),
         chart=_build_chart(rows, ranked),
     )
+
+
+def income_by_year(rows: list[Income]) -> list[YearGroup[Income]]:
+    """With the net amount of each year."""
+    return by_year(rows, lambda row: row.pay_date, lambda row: row.net_eur)
 
 
 def _ranked_envelopes(income: list[Income], plan: list[expected.Row]) -> list[Envelope]:

@@ -1,9 +1,9 @@
-{# The whole dashboard: Envelope bar, key figures, positions table, Ventes, allocation donut.
-   Rendered inside the portfolio page and returned as a fragment by the HTMX
-   endpoints that change data (refresh, delete a lot or a Sale, manual price). #}
+{# The whole dashboard: Envelope bar, key figures, chart, positions table, allocation donut,
+   then one line for the Sales and one for the Income. Rendered inside the portfolio page and returned as a fragment by the HTMX
+   endpoints that change data (refresh, delete a lot, manual price). #}
 {% set selection = view.selection %}
-{% from "macros.html" import icon, pl, gain_label, period_gain, period_performance %}
-{% from "portfolio_macros.html" import delete_attributes, discount_note, income_section, not_by_origin, position_summary, sales_table with context %}
+{% from "macros.html" import flash_error_message, icon, pl, gain_label, period_gain, period_performance %}
+{% from "portfolio_macros.html" import delete_attributes, discount_note, not_by_origin, position_summary, sales_summary, sell_choices, sell_url with context %}
 
 {# What a button needs to select something else: `url` comes from dashboard_url. Only the
    last click counts when several are waiting for an answer. #}
@@ -24,7 +24,7 @@ hx-get="{{ url }}" hx-target="#portfolio-content" hx-select="#portfolio-content"
   <a href="{{ asset_url(asset) }}">{{ t("Ouvrir la fiche") }}</a>
   <a href="/lots/new?asset_id={{ asset.id }}">{{ t("Ajouter un achat") }}</a>
   {% if position.open_quantities | length == 1 %}
-  <a href="/sales/new?asset_id={{ asset.id }}&amp;envelope_id={{ position.open_quantities[0][0].id }}">{{ t("Vendre") }}</a>
+  <a href="{{ sell_url(asset, position.open_quantities[0][0]) }}">{{ t("Vendre") }}</a>
   {% endif %}
   {% if asset.manual_price %}
   <button type="button" popovertarget="{{ menu_id }}" popovertargetaction="hide"
@@ -43,11 +43,7 @@ hx-get="{{ url }}" hx-target="#portfolio-content" hx-select="#portfolio-content"
   {% if position.open_quantities | length > 1 %}
   <p id="{{ menu_id }}-sell">{{ t("Vendre depuis quel compte ?") }}</p>
   <ul aria-labelledby="{{ menu_id }}-sell">
-    {% for envelope, quantity in position.open_quantities %}
-    <li><a href="/sales/new?asset_id={{ asset.id }}&amp;envelope_id={{ envelope.id }}">
-      <span>{{ envelope.name }}</span> <span class="menu-note">{{ quantity | qty }}</span>
-    </a></li>
-    {% endfor %}
+    {{ sell_choices(asset, position.open_quantities) }}
   </ul>
   {% endif %}
 </div>
@@ -141,9 +137,7 @@ hx-get="{{ url }}" hx-target="#portfolio-content" hx-select="#portfolio-content"
 
 {# data-url: what this content is about. app.js drops a refresh that is about something else. #}
 <div id="portfolio-content" class="portfolio" {% if oob %}hx-swap-oob="true" {% endif %}data-url="{{ dashboard_url(selection) }}">
-{% if flash_error %}
-<p class="flash flash-error" role="alert">{{ icon("alert") }}{{ flash_error }}</p>
-{% endif %}
+{{ flash_error_message(flash_error) }}
 
 {% if view.is_empty %}
 <section class="card empty-state">
@@ -241,17 +235,6 @@ hx-get="{{ url }}" hx-target="#portfolio-content" hx-select="#portfolio-content"
   {% endif %}
 </section>
 
-{% if view.sales %}
-<section class="card sales-card positions-card" aria-labelledby="sales-title">
-  <header class="card-header">
-    <h2 id="sales-title" class="card-title">{{ t("Ventes") }}</h2>
-  </header>
-  {{ sales_table(view.sales, names_envelope=not selection.envelope) }}
-</section>
-{% endif %}
-
-{{ income_section(view, names_envelope=not selection.envelope) }}
-
 {% if view.positions %}
 <section class="card allocation" x-data="allocation" aria-labelledby="allocation-title">
   <header class="card-header">
@@ -291,6 +274,36 @@ hx-get="{{ url }}" hx-target="#portfolio-content" hx-select="#portfolio-content"
     {% endfor %}
   </div>
   <script type="application/json" x-ref="data">{{ view.allocation_data | tojson }}</script>
+</section>
+{% endif %}
+
+{# The histories have their own pages, opened with the same selection. #}
+{% if view.sales or view.income %}
+{% set filters = {"envelope_id": selection.envelope and selection.envelope.id, "asset_id": selection.asset and selection.asset.id} %}
+<section class="card" id="history-summary" aria-labelledby="history-summary-title">
+  <header class="card-header">
+    <h2 id="history-summary-title" class="card-title">{{ t("Ventes et revenus") }}</h2>
+  </header>
+  <ul class="envelope-list">
+    {% if view.sales %}
+    <li class="envelope-item">
+      <div>
+        {{ sales_summary(view) }}
+        <span class="dd-note">{{ t("Dernière vente le {date}", date=view.sales[0].transaction.trade_date | date_fr) }}</span>
+      </div>
+      <a class="btn btn-quiet" href="{{ filtered_url("/ventes", **filters) }}">{{ t("Voir dans Ventes") }}</a>
+    </li>
+    {% endif %}
+    {% if view.income %}
+    <li class="envelope-item">
+      <div>
+        {{ t("{amount} nets reçus, dont {this_year} cette année", amount=view.income_eur | money, this_year=view.income_this_year_eur | money) }}
+        <span class="dd-note">{{ t("Dernier revenu le {date}", date=view.income[0].pay_date | date_fr) }}</span>
+      </div>
+      <a class="btn btn-quiet" href="{{ filtered_url("/dividendes", **filters) }}">{{ t("Voir dans Dividendes") }}</a>
+    </li>
+    {% endif %}
+  </ul>
 </section>
 {% endif %}
 {% endif %}

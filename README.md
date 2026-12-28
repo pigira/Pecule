@@ -7,16 +7,22 @@ what it cost, what it is worth today and what selling has already earned, in EUR
   and the **Envelope** they were bought in ("compte" in the interface: PEA, CTO,
   assurance-vie…). Envelopes are managed in Paramètres, with their fees and the
   tax due on their gains if they were emptied today (defaults per type, editable).
+  "Ajouter un achat" first searches the assets you already know, by name, ticker or ISIN: a known one
+  takes one line, and only the purchase is left to type, in the Envelope of its last purchase.
+- **Confirmations**: every purchase, sale or Envelope added, edited or deleted, every income deleted
+  and every price typed is confirmed for 6 seconds, without any amount.
 - **Sales** are entered from the position they reduce ("Vendre"). They consume the
   oldest purchases of the same asset in the same Envelope first (FIFO), and can
-  never exceed what was held on their date. The "Ventes" section lists them with
-  their realized P/L, including those of positions sold in full, which leave the
-  rest of the dashboard.
+  never exceed what was held on their date. The "Ventes" page (`/ventes`, opened from the
+  dashboard, not in the navigation) lists them with their realized P/L, by Envelope and asset,
+  including those of positions sold in full; they are edited and deleted there.
+- **History lists** ("Ventes" and "Dividendes"): beyond 10 rows, one group per year with its total,
+  the last one open. On a phone, a row takes two lines, and a tap opens the rest.
 - **Income** ("Revenus": dividends, reinvested dividends, interest, compensation) is imported from a
   CSV file ("Importer des dividendes", in Paramètres). A preview shows what each row will do before
   anything is written, and importing the same file twice adds nothing. A reinvested dividend
-  creates its DRIP purchase, or is attached to the one you already typed. Income is listed on the
-  dashboard and on the page of its asset. It counts in the total gain, the total performance and
+  creates its DRIP purchase, or is attached to the one you already typed. Income is listed in
+  "Dividendes" and on the page of its asset. It counts in the total gain, the total performance and
   the gain of each period, on its payment date; the unrealised and realized P/L stay without it.
 - **CSV imports** (Paramètres): purchases and sales, Envelopes and income, each with a template to
   download and the same preview. The three exports rebuild everything in an empty database.
@@ -24,18 +30,25 @@ what it cost, what it is worth today and what selling has already earned, in EUR
   what is expected over 12 months (gross) and the yield on cost; those that should
   have been paid and were not ("En attente"); a chart of the dividends expected month by month,
   stacked by Envelope, with every one of them behind "Afficher le détail"; and everything received, by
-  Envelope, asset and year, with a yearly chart. An amount that is not published is marked "estimé".
+  Envelope, asset and year, with a yearly chart, where each income can be deleted.
+  An amount that is not published is marked "estimé".
 - **Tax report** ("Fiscalité", in the navigation): choose a tax country and a year to see the estimated
   tax, what it is made of, and each amount to declare with its form, its box and the rows behind it.
+  The sales, the income and the official sources are folded, with their number and total; a click on
+  an amount to declare opens its rows.
   It prints (or saves as a PDF from the browser) and downloads as a CSV. For now: France, income of
   2025, and the Netherlands, box 3 of 2026. Always an estimate to check: see [Tax report](#tax-report).
 - **Page of an asset** ("Ouvrir la fiche", in the expanded row and the "⋯" menu, or its name in
-  "Ventes"): the same key figures and chart as the dashboard, its position in each Envelope, all
-  its purchases with subtotals by origin, all its sales, its costs, FX effect and codes.
-  Purchases and sales are edited and deleted there. It also exists for an asset sold in full.
+  "Ventes"): "Ajouter un achat" and "Vendre" at the top, the same key figures and chart as the
+  dashboard, its position in each Envelope, all its purchases with subtotals by origin, all its
+  sales and income, its costs, FX effect and codes. A purchase opens on its cost, FX effect and
+  discount. The 10 most recent ones of each origin are shown, the others and those sold in full
+  are folded. Purchases and sales are edited and deleted there. It also exists for an asset sold in full.
 - **Dashboard**: the total value, the gain over the chosen period ("Gain YTD") and the total
   gain first, the other figures behind "Plus de chiffres". Then a short positions table: each row has its actions in a "⋯"
-  menu. Sales and allocation donuts (by asset, type, currency) close the page.
+  menu. Its column headers stay visible while scrolling, except on a phone. Then the allocation donuts
+  (by asset, type, currency), and one line each for the sales and the income of the selection, with
+  a link to the page that lists them.
 - **Value over time**: the value of the selection and its net contributions ("Versements":
   purchases minus sales, fees counted) on one chart, over 1 week to 5 years or since the first
   purchase. The gap between the two lines, plus the income that was not reinvested, is the total
@@ -270,7 +283,8 @@ start directory.
 
 ## Importing from CSV files
 
-Paramètres groups three imports, each with a template to download. Import them in this order:
+Paramètres groups three imports under "Vos données", each with a template to download. Import them
+in this order:
 
 | Import | Page | Format |
 |---|---|---|
@@ -529,7 +543,8 @@ app/
                      income.py, income_file.py (CSV format), income_import.py (preview, import),
                      transaction_file.py, transaction_import.py, envelope_import.py (same roles),
                      expected.py (published dividends: refresh, what is expected),
-                     dividends_page.py (what "Dividendes" shows), tax_report.py (the French
+                     dividends_page.py (what "Dividendes" shows), sales_page.py (what "Ventes" shows),
+                     history_lists.py (their groups by year and filters), tax_report.py (the French
                      Tax report), dutch_report.py (the Dutch one), tax_report_file.py and
                      dutch_report_file.py (their CSV)
   routers/           pages.py, lots.py, sales.py, income.py, imports.py, tax.py, settings.py (Paramètres, Comptes),

@@ -4,8 +4,26 @@
 {% block title %}{{ page_title }}{% endblock %}
 {% block heading %}{{ page_title }}{% endblock %}
 
+{# Known assets to choose from. `assets`: an expression of the component. #}
+{% macro asset_choices(assets) -%}
+<ul class="candidates">
+  <template x-for="(asset, index) in {{ assets }}" :key="asset.isin + asset.exchange">
+    <li>
+      <button type="button" class="candidate" @click="pickAsset(asset)" :aria-pressed="isPicked(asset)"
+              @keydown.down.prevent="focusChoice($el, 1)" @keydown.up.prevent="focusChoice($el, -1)">
+        <span class="candidate-ticker" x-text="asset.ticker || pecule.t('Sans ticker')"></span>
+        <span class="candidate-exchange" x-text="asset.exchange || pecule.t('Non coté')"></span>
+        <span class="badge" x-text="asset.currency"></span>
+        <template x-if="!asset.is_held"><span class="badge">{{ t("non détenu") }}</span></template>
+        <span class="candidate-name" x-text="asset.name + ' · ' + asset.isin"></span>
+      </button>
+    </li>
+  </template>
+</ul>
+{%- endmacro %}
+
 {% block content %}
-<form class="lot-form" method="post" action="{{ coming_from('/lots/%d' | format(lot.id) if lot else '/lots', from_asset) }}" novalidate
+<form class="lot-form" method="post" action="{{ coming_from('/lots/%d' | format(lot.id) if lot else '/lots', opened_from) }}" novalidate
       x-data='lotForm({{ form_state | tojson }})'>
   {{ language_field() }}
 
@@ -16,10 +34,41 @@
   <section class="card form-section" aria-labelledby="asset-section-title">
     <header class="card-header">
       <h2 id="asset-section-title" class="card-title">{{ t("Actif") }}</h2>
-      {% if lot %}<p class="card-note">{{ t("L'ISIN, la place et la devise d'un achat existant ne sont pas modifiables.") }}</p>{% endif %}
+      {% if lot %}<p class="card-note" :hidden="!showsFields"{% if not shows_fields %} hidden{% endif %}>{{ t("L'ISIN, la place et la devise d'un achat existant ne sont pas modifiables.") }}</p>
+      {% elif known_assets %}<button type="button" class="link-btn" :hidden="isSearching || isKnown" hidden @click="searchAsset()">{{ t("Choisir un actif connu") }}</button>{% endif %}
     </header>
 
-    <div class="form-grid">
+    {% if known_assets and not lot %}
+    <div id="asset-search" :hidden="!isSearching"{% if not is_searching %} hidden{% endif %}>
+      <div class="field">
+        <label for="asset-query">{{ t("Quel actif ?") }} <span class="label-note">{{ t("nom, ticker ou ISIN") }}</span></label>
+        <div class="input-row">
+          <input id="asset-query" type="text" autocomplete="off" spellcheck="false" x-model="assetQuery"
+                 aria-describedby="asset-query-note" @keydown.enter.prevent="chooseFound()"
+                 @keydown.down.prevent="focusChoice($el, 1)">
+          <button type="button" class="btn" @click="startNewAsset()">{{ icon("plus") }}{{ t("Nouvel actif") }}</button>
+        </div>
+      </div>
+      {{ asset_choices("shownAssets") }}
+      <p class="hint" id="asset-query-note" x-text="searchNote" :hidden="searchNote === ''"></p>
+    </div>
+    {# Outside the parts that come and go: says how many assets are found, then the one chosen. #}
+    <p class="sr-only" role="status" x-text="assetStatus"></p>
+    {% endif %}
+
+    <input type="hidden" name="asset_known" value="{{ "1" if is_known }}" :value="isKnown ? '1' : ''">
+    {% if known_assets %}
+    <div id="asset-line" class="asset-line" :hidden="isSearching || !isKnown"{% if is_searching or not is_known %} hidden{% endif %}>
+      <p x-text="assetLine">{{ [values.name, values.ticker, values.exchange, values.currency] | select | join(" · ") }}</p>
+      <div class="form-actions">
+      {% if not lot %}<button type="button" class="btn" @click="searchAsset()">{{ t("Changer") }}</button>{% endif %}
+      <button type="button" class="btn" @click="$store.ui.toggle('asset-fields', opensFields)" aria-controls="asset-fields"
+              :aria-expanded="showsFields" aria-expanded="{{ shows_fields | tojson }}">{{ t("Modifier les infos") }}</button>
+      </div>
+    </div>
+    {% endif %}
+
+    <div id="asset-fields" class="form-grid" :hidden="!showsFields"{% if not shows_fields %} hidden{% endif %}>
       <div class="field field-wide">
         <label for="isin">ISIN</label>
         <div class="input-row">
@@ -46,19 +95,7 @@
         <template x-if="matchingAssets.length > 0">
           <div class="known-assets">
             <p class="hint">{{ t("Déjà dans votre portefeuille :") }}</p>
-            <ul class="candidates">
-              <template x-for="asset in matchingAssets" :key="asset.isin + asset.exchange">
-                <li>
-                  <button type="button" class="candidate" @click="pickAsset(asset)"
-                          :aria-pressed="exchange === asset.exchange && name === asset.name">
-                    <span class="candidate-ticker" x-text="asset.ticker || pecule.t('Sans ticker')"></span>
-                    <span class="candidate-exchange" x-text="asset.exchange || pecule.t('Non coté')"></span>
-                    <span class="badge" x-text="asset.currency"></span>
-                    <span class="candidate-name" x-text="asset.name"></span>
-                  </button>
-                </li>
-              </template>
-            </ul>
+            {{ asset_choices("matchingAssets") }}
           </div>
         </template>
 
@@ -134,7 +171,7 @@
     </div>
   </section>
 
-  <section class="card form-section" aria-labelledby="lot-section-title">
+  <section id="purchase" class="card form-section" aria-labelledby="lot-section-title" :hidden="isSearching"{% if is_searching %} hidden{% endif %}>
     <header class="card-header">
       <h2 id="lot-section-title" class="card-title">{{ t("Achat") }}</h2>
     </header>
@@ -190,18 +227,19 @@
       {{ fees_field(errors) }}
 
       <div id="fx-slot" class="fx-slot" x-show="isForeign" {% if values.get("currency", "EUR") | upper == "EUR" %}x-cloak{% endif %}
-           hx-get="/fragments/fx-rate" hx-trigger="fx-refresh delay:200ms"
+           hx-get="/fragments/fx-rate" hx-trigger="{% if loads_fx_rate and fx_currency %}load, {% endif %}fx-refresh delay:200ms"
            hx-include="#currency, #trade_date" hx-target="this" hx-swap="innerHTML" hx-indicator="this">
         {% if fx_currency %}{% include "partials/fx_field.html" %}{% endif %}
       </div>
 
       <div class="field">
         <label for="envelope_id">{{ t("Compte") }}</label>
-        <select id="envelope_id" name="envelope_id" x-model="envelopeId" {{ describedby(errors, "envelope_id") }}>
+        <select id="envelope_id" name="envelope_id" x-model="envelopeId" @change="envelopeTyped = true" {{ describedby(errors, "envelope_id") }}>
           {% for envelope in envelopes %}
           <option value="{{ envelope.id }}" {% if values.get("envelope_id") == envelope.id | string %}selected{% endif %}>{{ envelope.name }}</option>
           {% endfor %}
         </select>
+        <input type="hidden" name="envelope_typed" :value="envelopeTyped ? '1' : ''">
         {{ field_error(errors, "envelope_id") }}
       </div>
     </div>
@@ -216,8 +254,8 @@
   </section>
 
   <div class="form-actions">
-    <button type="submit" class="btn btn-primary">{{ icon("check") }}{{ t("Enregistrer les modifications") if lot else t("Enregistrer l'achat") }}</button>
-    <a class="btn" href="{{ way_back(from_asset) }}">{{ t("Annuler") }}</a>
+    <button type="submit" class="btn btn-primary" :hidden="isSearching"{% if is_searching %} hidden{% endif %}>{{ icon("check") }}{{ t("Enregistrer les modifications") if lot else t("Enregistrer l'achat") }}</button>
+    <a class="btn" href="{{ way_back(opened_from) }}">{{ t("Annuler") }}</a>
   </div>
 </form>
 {% endblock %}

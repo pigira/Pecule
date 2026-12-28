@@ -2,10 +2,10 @@
 
 from collections.abc import Mapping
 from contextvars import ContextVar
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any
-from urllib.parse import SplitResult, parse_qsl, urlencode, urlsplit
+from typing import Any, TypeVar
+from urllib.parse import SplitResult, parse_qsl, quote, urlencode, urlsplit
 
 from fastapi import Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
@@ -28,6 +28,7 @@ from app.providers.base import (
     is_iso_currency,
     parse_currency_input,
 )
+from app.services import dividends_page, sales_page
 from app.services.csv_file import MAX_FILE_BYTES, decode
 from app.services.curves import GAIN_LABELS
 from app.services.envelopes import ENVELOPE_TYPE_LABELS
@@ -57,6 +58,9 @@ LANGUAGE_HEADER = "Pecule-Language"
 # Hidden field of the forms: what was typed is read in the language they were shown in.
 LANGUAGE_FIELD = "language"
 COOKIE_SECONDS = 365 * 24 * 3600
+# What was just done, for the page that comes next: see `confirm`.
+DONE_COOKIE = "pecule_done"
+DONE_SECONDS = 60  # a page never opened must not be confirmed much later
 # Set by `render`: a filter does not know the request when used in an imported macro.
 _private: ContextVar[bool] = ContextVar("private", default=False)
 
@@ -135,6 +139,9 @@ def build_templates(settings: Settings) -> Jinja2Templates:
         asset_url=asset_url,
         coming_from=coming_from,
         way_back=way_back,
+        filtered_url=filtered_url,
+        AssetPage=AssetPage,
+        SalesPage=SalesPage,
         # Changes whenever a static file changes, so browsers never serve a stale copy.
         static_version=_static_version(),
     )
@@ -194,6 +201,17 @@ def remember_language(response: Response, code: str | None) -> None:
         response.set_cookie(LANGUAGE_COOKIE, code, max_age=COOKIE_SECONDS, samesite="lax")
 
 
+AnyResponse = TypeVar("AnyResponse", bound=Response)
+
+
+def confirm(response: AnyResponse, message: str) -> AnyResponse:
+    """`message`, what was done, is shown once by the page that `response` gives or leads to:
+    app.js reads the cookie and deletes it. It is not in the page itself, which a reload or the
+    Back button would show again. Never an amount nor a quantity: Private mode hides none here."""
+    response.set_cookie(DONE_COOKIE, quote(message, safe=""), max_age=DONE_SECONDS, samesite="lax")
+    return response
+
+
 def page_context(
     request: Request, session: Session, active_page: str, **extra: Any
 ) -> dict[str, Any]:
@@ -211,7 +229,12 @@ def render_current_content(
 ) -> Response:
     """For the HTMX requests that change something: the page they come from, without its
     frame. When it is about an Asset that has no transaction left, go to the dashboard."""
-    context = current_content(request, session)
+    address = current_address(request)
+    listed = LISTS.get(address.path)
+    if listed:
+        context = listed(request, session, dict(parse_qsl(address.query)))
+    else:
+        context = current_content(request, session)
     if context is None:
         return Response(headers={"HX-Redirect": "/"})
     return render(request, context["content_template"], {**context, "flash_error": flash_error})
@@ -224,7 +247,7 @@ def current_address(request: Request) -> SplitResult:
 
 def current_content(request: Request, session: Session) -> dict[str, Any] | None:
     """What the page an HTMX request comes from shows: the dashboard as selected, or the page
-    of an Asset. None for any other page."""
+    of an Asset: the pages that new prices change. None for any other one."""
     address = current_address(request)
     if address.path == "/":
         view = view_of(request, session, dict(parse_qsl(address.query)))
@@ -243,40 +266,127 @@ def asset_content(request: Request, session: Session, asset_id: str) -> dict[str
     page = build_asset_page(session, request.app.state.settings, known_id)
     if page is None:
         return None
-    return {"content_template": "partials/asset_content.html", "page": page, "view": page.view}
+    return {
+        "content_template": "partials/asset_content.html",
+        "page": page,
+        "view": page.view,
+        "sales_years": sales_page.sales_by_year(page.view.sales),
+        "income_years": dividends_page.income_by_year(page.view.income),
+    }
+
+
+def sales_content(request: Request, session: Session, query: Mapping[str, str]) -> dict[str, Any]:
+    """The "Ventes" page for the filters of its address."""
+    view = sales_page.build(
+        session,
+        envelope_id=int_or_none(query.get("envelope")),
+        asset_id=int_or_none(query.get("asset")),
+    )
+    return {"content_template": "partials/sales_content.html", "view": view}
+
+
+def dividends_content(
+    request: Request, session: Session, query: Mapping[str, str]
+) -> dict[str, Any]:
+    """The "Dividendes" page. The parameters are the filters of its history."""
+    view = dividends_page.build(
+        session,
+        request.app.state.settings,
+        envelope_id=int_or_none(query.get("envelope")),
+        asset_id=int_or_none(query.get("asset")),
+        year=int_or_none(query.get("year")),
+    )
+    return {"content_template": "partials/dividends_content.html", "view": view}
+
+
+# The pages whose filters are in their address.
+LISTS = {"/ventes": sales_content, "/dividendes": dividends_content}
 
 
 def asset_url(asset: Asset) -> str:
     return f"/assets/{asset.id}"
 
 
-# ---- forms opened from the page of an Asset: /lots/3/edit?from_asset=1 ------------------
-# They go back there once saved or cancelled. An id, not an address: nobody can make a
-# form lead to another site.
+def filtered_url(path: str, *, envelope_id: int | None = None, asset_id: int | None = None) -> str:
+    """The address of one of these pages with its filters: /ventes?envelope=2&asset=1."""
+    parameters = _filter_parameters(envelope_id, asset_id)
+    return f"{path}?{parameters}" if parameters else path
 
 
-def coming_from(url: str, asset_id: int | None) -> str:
-    """`url`, of a form or of what it posts to, opened from the page of that Asset (None:
-    from the dashboard)."""
-    if asset_id is None:
+def _filter_parameters(envelope_id: int | None, asset_id: int | None) -> str:
+    query = {"envelope": envelope_id, "asset": asset_id}
+    return urlencode({name: value for name, value in query.items() if value is not None})
+
+
+# ---- forms opened from another page than the dashboard ----------------------------------
+# From the page of an Asset (/lots/3/edit?from_asset=1), or from "Ventes" with its filters
+# (/sales/5/edit?from_sales=1&envelope=2). They go back there once saved or cancelled. Ids, not
+# an address: nobody can make a form lead to another site.
+
+
+@dataclass(frozen=True)
+class AssetPage:
+    """The page of an Asset."""
+
+    asset_id: int
+
+    @property
+    def parameters(self) -> str:
+        """Those of the forms it opens."""
+        return f"from_asset={self.asset_id}"
+
+    @property
+    def address(self) -> str:
+        return f"/assets/{self.asset_id}"
+
+
+@dataclass(frozen=True)
+class SalesPage:
+    """ "Ventes", with its filters."""
+
+    envelope_id: int | None = None
+    asset_id: int | None = None
+
+    @property
+    def parameters(self) -> str:
+        filters = _filter_parameters(self.envelope_id, self.asset_id)
+        return "from_sales=1" + (f"&{filters}" if filters else "")
+
+    @property
+    def address(self) -> str:
+        return filtered_url("/ventes", envelope_id=self.envelope_id, asset_id=self.asset_id)
+
+
+OpenedFrom = AssetPage | SalesPage | None  # None: the dashboard
+
+
+def coming_from(url: str, opened_from: OpenedFrom) -> str:
+    """`url`, of a form or of what it posts to, opened from that page."""
+    if opened_from is None:
         return url
-    return f"{url}{'&' if '?' in url else '?'}from_asset={asset_id}"
+    return f"{url}{'&' if '?' in url else '?'}{opened_from.parameters}"
 
 
-def from_asset(request: Request) -> int | None:
-    return int_or_none(request.query_params.get("from_asset"))
+def opened_from(request: Request) -> OpenedFrom:
+    query = request.query_params
+    if "from_sales" in query:
+        return SalesPage(int_or_none(query.get("envelope")), int_or_none(query.get("asset")))
+    asset_id = int_or_none(query.get("from_asset"))
+    return None if asset_id is None else AssetPage(asset_id)
 
 
-def way_back(asset_id: int | None) -> str:
-    """Where such a form leads: the page of that Asset, or the dashboard (None)."""
-    return "/" if asset_id is None else f"/assets/{asset_id}"
+def way_back(opened_from: OpenedFrom) -> str:
+    """Where such a form leads."""
+    return "/" if opened_from is None else opened_from.address
 
 
 def redirect_after_save(request: Request, asset: Asset) -> RedirectResponse:
     """`asset`: of the Lot or the Sale just saved. It may be another one than the page the
     purchase form was opened from."""
-    asset_id = None if from_asset(request) is None else asset.id
-    return RedirectResponse(way_back(asset_id), status_code=303)
+    page = opened_from(request)
+    if isinstance(page, AssetPage):
+        page = AssetPage(asset.id)
+    return RedirectResponse(way_back(page), status_code=303)
 
 
 # ---- the selection, kept in the address: /?envelope=2&asset=1&origin=rsu ---------------
@@ -328,6 +438,11 @@ def trade_values(transaction: Transaction) -> dict[str, str]:
         "fx_rate": format_input_number(transaction.fx_rate),
         "fx_source": transaction.fx_source or "",
     }
+
+
+def trade_message(text: str, transaction: Transaction) -> str:
+    """What `confirm` says of a Lot or a Sale. `text`: names its {name} and its {date}."""
+    return i18n.t(text, name=transaction.asset.name, date=format_date(transaction.trade_date))
 
 
 def trade_form_state(values: dict[str, str], *, is_new: bool) -> dict[str, Any]:

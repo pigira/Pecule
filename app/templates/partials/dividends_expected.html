@@ -2,6 +2,7 @@
    once and refreshed once the page is there (POST /dividends), whose answer sends
    "dividends-loaded": this part, and nothing else, is then asked for again. #}
 {% from "macros.html" import icon %}
+{% from "portfolio_macros.html" import row_toggle with context %}
 
 {# "3 lignes sans montant, non comptées": the totals leave them out. #}
 {% macro not_counted(rows, before=" · ") -%}
@@ -68,25 +69,27 @@
 </thead>
 {%- endmacro %}
 
+{# Narrow, two lines like the history lists; a tap opens the rest (row-more). #}
 {% macro dividend_row(row) -%}
 {% set dividend = row.dividend %}
+{% set key = "expected-%d-%d-%s" | format(row.asset.id, row.envelope.id, dividend.ex_date.isoformat()) %}
 <tbody class="position">
-  <tr class="position-row">
-    <td data-label="{{ t("Détachement") }}" class="col-date">{{ dividend.ex_date | date_fr }}</td>
+  <tr class="position-row" id="{{ key }}">
+    <td data-label="{{ t("Détachement") }}" class="col-date">{{ row_toggle(key, t("Détails : dividende du {date} ({name})", date=dividend.ex_date | date_fr, name=row.asset.name)) }}{{ dividend.ex_date | date_fr }}</td>
     <td class="col-asset"><a class="asset-name" href="{{ asset_url(row.asset) }}" title="{{ t("Ouvrir la fiche") }}">{{ row.asset.name }}</a></td>
     <td data-label="{{ t("Compte") }}" class="col-envelope">{{ row.envelope.name }}</td>
-    <td data-label="{{ t("Paiement") }}">{% if dividend.pay_date %}{{ dividend.pay_date | date_fr }}{% else %}{{ unknown(t("non connu")) }}{% endif %}</td>
-    <td data-label="{{ t("Par action") }}">
+    <td class="row-more" data-label="{{ t("Paiement") }}">{% if dividend.pay_date %}{{ dividend.pay_date | date_fr }}{% else %}{{ unknown(t("non connu")) }}{% endif %}</td>
+    <td class="row-more" data-label="{{ t("Par action") }}">
       {%- if dividend.amount_per_share is none %}{{ unknown(t("montant non publié")) }}
       {%- else %}{{ dividend.amount_per_share | price(dividend.currency) }}
       {%- if dividend.amount_is_estimated %}<span class="cell-note">{{ t("estimé") }}</span>{% endif %}{% endif -%}
     </td>
-    <td data-label="{{ t("Quantité") }}">{{ dividend.quantity | qty }}</td>
-    <td data-label="{{ t("Brut") }}">
+    <td class="row-more" data-label="{{ t("Quantité") }}">{{ dividend.quantity | qty }}</td>
+    <td data-label="{{ t("Brut") }}" class="col-amount">
       {%- if row.amount_eur is not none %}{{ row.amount_eur | money }}
       {%- else %}{{ unknown(t("montant non publié") if dividend.amount_per_share is none else t("taux de change inconnu")) }}{% endif -%}
     </td>
-    <td data-label="{{ t("Statut") }}"><span class="badge{% if dividend.status == 'attendu_non_recu' %} badge-warn{% endif %}">{{ t(statuses[dividend.status]) }}</span></td>
+    <td data-label="{{ t("Statut") }}" class="col-status"><span class="badge{% if dividend.status == 'attendu_non_recu' %} badge-warn{% endif %}">{{ t(statuses[dividend.status]) }}</span></td>
   </tr>
 </tbody>
 {%- endmacro %}
@@ -124,7 +127,7 @@
   </section>
 
   {% if view.expected.pending %}
-  <section class="card positions-card" aria-labelledby="pending-title">
+  <section class="card positions-card" aria-labelledby="pending-title" x-data>
     <header class="card-header">
       <h2 id="pending-title" class="card-title">{{ t("En attente") }}</h2>
       <p class="card-note">{{ t("{amount} bruts, non compris dans l'attendu", amount=view.expected.pending_eur | money) }}{{ not_counted(view.expected.pending) }}</p>

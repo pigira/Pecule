@@ -32,6 +32,8 @@ MAX_NAMED_SLICES = 6
 OTHER_SLICE_COLOR = 0  # colour slot of the neutral "Autres" slice
 # "Détailler" shows one curve less: they cross and stack, which a donut does not.
 MAX_NAMED_PARTS = 5
+# The page of an Asset shows this many Lots per Origin; the others are behind a button.
+MAX_SHOWN_LOTS = 10
 
 
 @dataclass(frozen=True)
@@ -48,6 +50,18 @@ class OriginGroupView:
     origin: str
     lots: list[LotView]
     result: calc.AssetResult
+
+    @property
+    def open_lots(self) -> list[LotView]:
+        return [lot for lot in self.lots if lot.result]
+
+    @property
+    def shown_lots(self) -> list[LotView]:
+        return self.open_lots[:MAX_SHOWN_LOTS]
+
+    @property
+    def more_lots(self) -> list[LotView]:
+        return self.open_lots[MAX_SHOWN_LOTS:]
 
 
 @dataclass
@@ -177,6 +191,7 @@ class PortfolioView:
     costs: calc.CostEstimate
     sales: list[SaleView]  # most recent first, Closed positions included
     income: list[Income]  # most recent first; with an Asset, only what belongs to it
+    income_this_year_eur: float  # net, the part of `income` paid since 1 January
     realized: calc.RealizedResult
     # These two stay at the level of the Envelope (or of the portfolio) when an Asset is
     # selected: they are where the others are, to switch to one of them.
@@ -268,10 +283,19 @@ class AssetPageView:
 
     @property
     def origin_groups(self) -> list[OriginGroupView]:
-        """All its Lots, those sold in full included, the oldest first in each Origin."""
+        """All its Lots, those sold in full included, the most recent first in each Origin."""
+        return _by_origin(self._lots)
+
+    @property
+    def sold_lots(self) -> list[LotView]:
+        """Those sold in full, whatever their Origin, the most recent first."""
+        return [lot for lot in self._lots if not lot.result]
+
+    @property
+    def _lots(self) -> list[LotView]:
         open_lots = {lot.transaction.id: lot for lot in self.position.lots} if self.position else {}
-        lots = [row for row in self.asset.transactions if row.is_lot]
-        return _by_origin([open_lots.get(row.id) or LotView(row, None) for row in lots])
+        lots = [row for row in reversed(self.asset.transactions) if row.is_lot]
+        return [open_lots.get(row.id) or LotView(row, None) for row in lots]
 
     @property
     def has_single_transaction(self) -> bool:
@@ -354,7 +378,7 @@ def build_portfolio(
     for position in positions:
         position.costs = calc.add_up_costs(costs_by_asset[position.asset.id])
 
-    all_sales = _all_sales(session, rates)
+    all_sales = list_sales(session, rates)
     income = all_income(session)
     histories = curves.Histories(
         session,
@@ -396,6 +420,7 @@ def build_portfolio(
         position.progress = histories.progress(envelope_id=level_id, asset_id=position.asset.id)
     selected = {"envelope_id": level_id, "asset_id": asset.id if asset else None}
 
+    this_year = local_today(settings.display_timezone, now).year
     totals = calc.compute_portfolio([position.result for position in selected_positions])
     realized = calc.compute_realized([sale.result for sale in selected_sales])
     return PortfolioView(
@@ -411,6 +436,7 @@ def build_portfolio(
         costs=calc.add_up_costs([position.costs for position in selected_positions]),
         sales=selected_sales,
         income=income,
+        income_this_year_eur=sum(row.net_eur for row in income if row.pay_date.year == this_year),
         realized=realized,
         table=_build_table(level_positions, origin),
         allocations=_build_allocations(level_positions),
@@ -582,7 +608,8 @@ def _current_fx_rate(
 # ---- sales ------------------------------------------------------------------
 
 
-def _all_sales(session: Session, rates: dict[str, FxRate]) -> list[SaleView]:
+def list_sales(session: Session, rates: dict[str, FxRate]) -> list[SaleView]:
+    """The most recent first. `rates`: today's, for a purchase whose own rate is missing."""
     sold = select(Asset).where(Asset.transactions.any(Transaction.is_sale))
     sales = []
     for asset in session.scalars(sold):

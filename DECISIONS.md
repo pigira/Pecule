@@ -67,7 +67,8 @@ simplest option that seemed reasonable; the "why" is given so it can be revisite
 | 38 | The table next to the donut is the legend and the accessible equivalent of the chart. Two Assets with the same name get their ticker appended, there and in the positions table. | Colour alone must not carry identity, and a closed row no longer shows the ISIN and the ticker. |
 | 39 | Gains and losses always carry a sign and an arrow (one arrow for a € and % pair, #34). A value that rounds to 0,00 is neutral. | Never colour-only; no red "−0,00 €". |
 | 40 | Loading skeletons are used where content is fetched on demand (listing search, FX rate). During a refresh the dashboard keeps its figures, dimmed. | Replacing existing figures by placeholders would make the page jump. |
-| 41 | Below 760 px each Position and each Sale becomes a card. Up to 1400 px for Lots and 1240 px for Sales and "Positions par compte", they become grids of labelled values; the positions table has few enough columns to stay a table. Nothing scrolls sideways, except the Envelope bar, #113 and #143. | A Lot has nine columns: too many next to the sidebar. |
+| 41 | Below 760 px each Position ~~and each Sale~~ becomes a card. ~~Up to 1400 px, Lots become grids of labelled values.~~ Superseded for Lots by 244 (GitHub issue #68): a table down to 861 px, two lines below. Up to 1240 px, "Positions par compte" becomes such a grid; the positions table has few enough columns to stay a table. Nothing scrolls sideways, except the Envelope bar, #113 and #143. The lists of Sales and Income have their own layout: see 234 (GitHub issue #66). | ~~A Lot has nine columns: too many next to the sidebar.~~ It has six since #68. |
+| 232 | Paramètres shows "Comptes", "Vos données", "Affichage", then "Informations techniques", folded, which also holds the path of the database. | GitHub issue #70. What is used comes first; the technical settings are read-only. |
 
 ## Technical
 
@@ -94,7 +95,7 @@ simplest option that seemed reasonable; the "why" is given so it can be revisite
 | 60 | The ESPP discount (%) belongs to the Asset and is shown only on an ESPP purchase. It suggests the Market price, price paid / (1 - discount), until the user types one. Each Lot stores its own Market price. | One employer, one plan; changing the percentage must not rewrite past Lots. |
 | 61 | The Discount gain is shown on the page of the Asset ("Gain de décote") and under the P/L of Lots, subtotals by origin and the "Plus-value latente" card ("dont décote"), in EUR at the purchase rate, and only when it is not zero. It is never added to the P/L. It covers the open quantity; the discount on the quantity sold is part of the Realized P/L, and is not shown apart. | The P/L is measured from the Purchase price: it already contains the discount. |
 | 62 | The Latent exit tax leaves out the (positive) Discount gain of ESPP Lots, on the open quantity. A standard or DRIP Lot bought under the market gets no such treatment. | The ESPP discount is taxed as income at the purchase; taxing it again would overstate the Exit cost. Still an estimate, not a tax computation. |
-| 63 | The origin filter (`/?origin=espp`) sits in the "Filtrer" menu, whose button names the active origin. It combines with the selection (#78): it reduces the positions table and adds a "Total filtré"; KPIs, donuts, "Vendre" and "Ventes" keep describing the whole selection (#71), and costs show "—". | Costs belong to a whole Position: sharing them by origin would look more precise than it is. |
+| 63 | The origin filter (`/?origin=espp`) sits in the "Filtrer" menu, whose button names the active origin. It combines with the selection (#78): it reduces the positions table and adds a "Total filtré"; KPIs, donuts, "Vendre" and "Ventes et revenus" keep describing the whole selection (#71), and costs show "—". | Costs belong to a whole Position: sharing them by origin would look more precise than it is. |
 
 ## Selling
 
@@ -107,7 +108,7 @@ simplest option that seemed reasonable; the "why" is given so it can be revisite
 | 68 | Should a Sale above the Open quantity exist anyway (inserted by hand), only the quantity held counts as sold, with its share of the proceeds. | The page must not crash, nor show a profit on shares never bought. |
 | 69 | The Asset and the Envelope of a Sale are read-only: to change them, delete it and enter it again. | It would be another Sale, on another history. |
 | 70 | A Closed position leaves the table, the donuts, the costs and the price refresh; its Sales stay listed and count in the KPIs. ~~A Lot sold in full cannot be reached in the interface.~~ Superseded by #116: it is on the page of its Asset. "Votre portefeuille est vide" means no transaction at all. | The dashboard is about what is held. |
-| 71 | "Vendre" and "Ventes" ignore the origin filter: the menu of Envelopes gives whole Open quantities, and every Sale stays listed. | FIFO ignores the Origin, so a Sale has none. |
+| 71 | "Vendre" and "Ventes et revenus" ignore the origin filter: the menu of Envelopes gives whole Open quantities, and every Sale stays counted. | FIFO ignores the Origin, so a Sale has none. |
 | 72 | "Ventes" lists the most recent Sale first. The Envelope bar shows the largest Envelope first, then those with only Closed positions or only Income, by name, at 0,00 €. | An emptied Envelope stays selectable, for its Sales and its Realized P/L. |
 | 73 | In the Sale form, "Position ouverte" and "Tout vendre" give the Open quantity at the date typed, leaving out the Sale being edited. The unit price starts empty. | That is the limit the Sale is checked against. The price is the one on the broker's statement, not today's quote. |
 | 74 | "Investi" covers the open quantity only. "Plus-value réalisée" and "Performance totale" appear with the first Sale. The realized % is measured on the cost of what was sold, the total % on the cost of everything ever bought, the realized FX % as in #31. With a foreign Sale, the card shows the FX part. | Before any Sale, the two cards would repeat the others or show zero. |
@@ -120,7 +121,7 @@ simplest option that seemed reasonable; the "why" is given so it can be revisite
 | # | Decision | Why |
 |---|---|---|
 | 78 | One selection drives the page, Tous › Compte › Actif, and lives in the address with the origin filter: `/?envelope=2&asset=1&origin=rsu`. Every redraw reads it from there. `/` is "Tous", and nothing is saved. An Envelope without transaction, or an Asset without open Position there, falls back one level. | Opening the app starts at "Tous", while a refresh, a deletion or a new manual price keeps the selection. |
-| 79 | With an Asset selected, the key figures and "Ventes" are about that Asset. The positions table and "Répartition" stay at the level above. | The table is where one switches to another Asset, and the allocation of a single Asset would always be 100 %. |
+| 79 | With an Asset selected, the key figures and "Ventes et revenus" are about that Asset. The positions table and "Répartition" stay at the level above. | The table is where one switches to another Asset, and the allocation of a single Asset would always be 100 %. |
 | 80 | From "Tous", the Sales of an Asset include those of its Closed positions in other Envelopes. | Otherwise its Total gain would miss what was realized there. For an Asset still held somewhere, "Tous" is then the sum of its Envelopes. |
 | 81 | A click anywhere on a row works like its chevron. A click on the selected row collapses it and goes back up one level. "Modifier le prix actuel" opens a row without selecting it, and it stays open once the price is saved. | Selected and expanded are one state; typing a price is not a reason to change what the page is about. |
 | 82 | A redraw keeps the clicked control at the same height on screen, and the Envelope bar scrolled where it was. When a refresh answers after something else was selected, or while that is still being asked for, its answer is dropped and the current selection is asked for again. | The row expanded before may collapse above the pointer. A refresh from Yahoo takes seconds: it would silently undo the selection. |
@@ -185,7 +186,7 @@ simplest option that seemed reasonable; the "why" is given so it can be revisite
 | # | Decision | Why |
 |---|---|---|
 | 114 | The page is `/assets/<id>`, "Fiche". Its key figures and its chart are those of `/?asset=<id>`: same computation, same templates. It always covers every Envelope, wherever it was opened from. | GitHub issue #17: the figures must be equal. One address per Asset; "Positions par compte" gives the part of each Envelope. |
-| 115 | An Asset sold in full has a page too, reached from its rows in "Ventes", but still cannot be selected on the dashboard (#78). Its value is 0,00 € and its key figures say "Position soldée". | The dashboard has no row to select it from. |
+| 115 | An Asset sold in full has a page too, reached from its rows on the "Ventes" page (#236), but still cannot be selected on the dashboard (#78). Its value is 0,00 € and its key figures say "Position soldée". | The dashboard has no row to select it from. |
 | 116 | "Achats" lists every Lot with its quantity bought and what is left. Cost, value and P/L are about what is left, "—" on a Lot sold in full; so are the subtotals by Origin, which add up to the key figures. What a Lot earned once sold is in the P/L of the Sales. | A Sale spans several Lots: showing its P/L twice would invite adding it up twice. |
 | 117 | "Positions par compte" also lists the Envelopes where the Position is closed, last, with their Period gain. | The Period gain from "Tous" includes them (#103): the column adds up to the key figure. |
 | 118 | The expanded row keeps the quantity, the PRU, the last price, the costs and a link to the page. The "⋯" menu keeps its entries, with "Ouvrir la fiche" first; typing a manual price still works in the row. | GitHub issue #17. Everything removed from the row was first checked to be on the page. One difference: with an Envelope selected, the row had subtotals by Origin of that Envelope; those of the page cover them all, and "Filtrer" gives the others, without their FX split. |
@@ -208,7 +209,7 @@ simplest option that seemed reasonable; the "why" is given so it can be revisite
 
 | # | Decision | Why |
 |---|---|---|
-| 128 | Income is imported from Paramètres, and from the "Revenus" section once it exists. The sidebar has no entry for it; "Dividendes" (#154) also leads to it. | Importing is rare; the section only exists when there is Income. |
+| 128 | Income is imported from Paramètres and from "Dividendes" (#154). The sidebar has no entry for it. ~~The "Revenus" section also leads to it once it exists.~~ Superseded by 240: the dashboard has no such section any more. | Importing is rare. |
 | 129 | The preview writes nothing and asks for no FX rate. The file travels in the page, and "Importer" works everything out again: if the result differs from what was shown, the new preview is shown instead. | Nothing to store or clean up on the server, and nobody imports rows they have not seen. |
 | 130 | An import is all or nothing for the rows it announces: one missing FX rate and nothing is saved. An invalid row, by contrast, is left out from the preview on. | A half-done import is hard to check. An invalid row is known beforehand. |
 | 131 | Two rows are the same Income with the same Envelope, date, type, ISIN (or title without one), currency and net. Those already in the database are counted, not just looked for: accepting a duplicate once is enough. | GitHub issue #28: importing the same file again must add nothing, accepted duplicates included. |
@@ -250,7 +251,7 @@ simplest option that seemed reasonable; the "why" is given so it can be revisite
 | 157 | "Estimé" is under the amount per share, the status is about the date alone ("Date confirmée", "Date estimée"). | A confirmed date does not make the amount certain (GLOSSARY.md), and the amount per share stays visible in Private mode. |
 | 158 | A row without an amount in EUR (#150) shows "—", and the totals say how many they leave out. A month without any amount shows "—". The Position still counts in the cost of the yield. | The rule is "at least one row in the plan". The yield is then understated, and the note says why. |
 | 159 | The chart has one bar per year, years without Income included. The six Envelopes that received the most have a colour each, in that order; "Autres (n)" holds the rest. A filter never changes a colour. | Same palette and limit as "Répartition" (#37). A missing year would look like continuous Income. |
-| 160 | The history has no delete button. | Deleting an Income may delete a Lot: it stays beside the gains it changes, on the dashboard and on the page of the Asset. |
+| 160 | ~~The history has no delete button.~~ Superseded: each row can be deleted there (#238, GitHub issue #66). | ~~Deleting an Income may delete a Lot: it stays beside the gains it changes, on the dashboard and on the page of the Asset.~~ The dashboard lists no Income any more (#240). |
 | 161 | A refresh is due per Asset, 24 hours after its last request. The time of a request that failed, or that found nothing, is in memory only. | An Asset for which Yahoo has nothing would otherwise be asked for at each opening. A restart asks once more, as for the histories. |
 | 162 | After a failure, an Asset or a rate is asked for again when the page is opened `PRICE_TTL_MINUTES` later, or at once with "Réessayer" or "Actualiser". | Same rule as the prices. A rate that is not of today is due too: the plan is said to be at the rate of the day. |
 | 163 | The refresh replaces the key figures, "En attente" and the plan, never the history. | Yahoo never creates Income. A filter chosen meanwhile is not lost. |
@@ -320,6 +321,10 @@ GitHub issue #40. The rules were read in December 2026, for the income of 2025.
 | 208 | An Income or a transaction without its FX rate counts as in EUR, and makes the report incomplete. | Same fallback as the rest of the app, but here it has to be seen. |
 | 209 | A dividend whose security was never bought in its Envelope takes the type of the same ISIN in another one. When Pécule does not know it at all, it is counted as a share and marked "type inconnu, à vérifier". | An ISIN does not tell a share from a fund. The tax is the same, only the box changes. |
 | 210 | The credit boxes hold the sum of their rows. When cancellations make the estimate deduct less, the report gives both amounts. | The rows must add up to the box, and nothing says which one to lower. |
+| 228 | On the page, the Sales, the Income received and the official sources are folded behind "Afficher le détail", whatever their length; the number of rows and the total stay beside the title. "À vérifier" stays open. | GitHub issue #70. They are reference material; what is to be checked can change what is declared. The printable page is as before (#204). |
+| 229 | The total of the Sales is their net gain before the losses of earlier years ("Total des ventes"), that of the Income is gross. | They are the sums of the rows behind the button. The taxable amounts are in the key figures. |
+| 230 | The Compensations fold too, but the sentence saying that they are in no box stays visible. | They are Income received (GLOSSARY.md), and nobody should miss that they are left out. |
+| 231 | These folds are native `<details>` that keep their own state, not the `ui` store. A link to a folded part opens it first, from the address too. | Nothing replaces these parts while the page is open, unlike the plan (#164). They work from the keyboard and without Alpine. |
 
 ### Netherlands (box 3)
 
@@ -344,3 +349,55 @@ GitHub issue #41. The rules were read in December 2026, for the wealth of 1 Janu
 | 225 | In Private mode, the share of the wealth that is taxed is hidden; the allowance and the debt threshold are not. | An exception to 122: beside the allowance, that share gives the wealth. The two amounts are written in the law. |
 | 226 | The last price and the last rate of a past year are replaced by the close when they were read on that very day. Not while they are the current price of an Asset still held. | An exception to 83: a price read during the session of 31 December would value the whole portfolio on 1 January. The other days only draw a curve. |
 | 227 | The interest on savings may be negative: it holds the FX result of the accounts in another currency. | The questions on the form "Opgaaf werkelijk rendement" count that result, a loss with a minus sign. |
+
+## History lists (Sales and Income)
+
+GitHub issue #66.
+
+| # | Decision | Why |
+|---|---|---|
+| 233 | Beyond 10 rows, "Ventes" and "Dividendes" group their list by year; the last year that has rows starts open. What is open is in the `ui` store, like "Plus de chiffres": a filter or a deletion keeps it, a page load forgets it. "Ventes" and "Revenus" of the page of an Asset follow the same rule. | GitHub issues #66 and #68. The dashboard has no list any more (239). |
+| 234 | Above 860 px, a list is a table whose headers stay under the top bar. Up to 1240 px, the Envelope goes under the name of the Asset. Up to 860 px, a row takes two lines, as on a phone. | Headers need columns. Beside the sidebar, a list at 800 px is hardly wider than on a phone. |
+| 235 | On two lines, the name of the Asset is between the date and the amount, cut with "…". The amount of a Sale is what it brought, after fees, in EUR; that of an Income is its net, in its currency, as in the table. | The issue names the date and the amount only: on a list of several Assets, one could not tell the rows apart. Quantity and unit price are one tap away. |
+| 236 | "Ventes" (`/ventes`) marks "Portefeuille" in the navigation. Its forms go back there with the same filters: they carry ids (`from_sales=1&envelope=2`), not an address. | Same rule as the page of an Asset: nobody can make a form lead to another site. |
+| 237 | A filter without any row left stays, and a sentence says that nothing matches. Only an Envelope or an Asset that does not exist, or what is not a year, is ignored. | After deleting the last row of a filter, the whole list would appear under an address that says otherwise. |
+| 238 | After a deletion on "Dividendes", the whole page is redrawn. A refused one scrolls to its message, on every page. | An Income changes the key figures, the plan and the chart. The message is at the top, far from a row at the end of a list. |
+| 256 | Up to 860 px, "En attente" and the detail of the plan have the two lines of 234: the Ex-dividend date, the name and the gross amount, then the Envelope and the status. Payment date, amount per share (and whether it is estimated) and quantity are one tap away. | On a phone, each Expected dividend was a card of eight figures. The status stays visible: it says what to do. |
+
+## A lighter dashboard
+
+GitHub issue #67.
+
+| # | Decision | Why |
+|---|---|---|
+| 239 | The dashboard ends with "Répartition", then "Ventes et revenus": one line for the Sales, one for the Income. No history is listed there. Both links open the page with the same Envelope and Asset. The origin filter does not reduce them (#71), and is not in the links. | The list of the Income was two thirds of the page, above "Répartition". The figures of a line must be the totals of the page it opens, which has no filter by origin. |
+| 240 | "Importer" is not on the dashboard any more, nor are the deletion of an Income and the edition and deletion of a Sale. They are on "Dividendes" and "Ventes", one click away. | An action goes with the row it is about. Replaces a part of 128. |
+| 241 | "Cette année" is the calendar year, whatever the Period of the chart, and shows 0,00 € when nothing was received. | Same meaning as the key figure of "Dividendes". |
+| 242 | The column headers of "Positions" stay under the top bar down to 761 px, not 861 px as in the history lists (#234). | This table keeps its columns down to that width; below, each Position is a card, without headers. |
+
+## A compact page of an Asset
+
+GitHub issue #68.
+
+| # | Decision | Why |
+|---|---|---|
+| 243 | The heading of the page is the name of the Asset, on one line, cut with "…". "Ajouter un achat" and "Vendre" are at the top, on the line of "‹ Portefeuille"; with several Envelopes, "Vendre" is a menu with the quantity held in each, like #77. On a phone, "Ajouter un achat" loses its icon. | "Fiche" did not say which Asset it was. Without its icon, everything fits on one line at 390 px. |
+| 244 | A Lot is a row of six columns that opens, at every width, on the rest of its figures: cost, FX rate, Market price, local performance, FX effect, Discount gain. A figure that does not apply to the Lot is left out. Down to 861 px it is a table, whose headers stay under the top bar; below, two lines like #234: the date and the value, then the Envelope and the P/L. | GitHub issue #68. The remaining quantity is one tap away on a phone, as that of a Sale (#235). |
+| 245 | Per Origin, the 10 most recent open Lots, then "Voir les N autres". The Lots sold in full are together at the bottom, whatever their Origin, which is then among their figures. | The headings of the Origins are about what is left. |
+| 246 | A subtotal always covers every Lot of its Origin. Its cost is under its value, and its FX split stays visible. An Origin sold in full has no heading and no subtotal: it would be 0. | Nothing of a subtotal may depend on what is folded. The cost no longer has a column. |
+| 247 | A link to a row of a list opens the year it is in. | The purchase of a Reinvested dividend links to its Income, which may be in a folded year. |
+
+## A faster purchase form, and confirmations
+
+GitHub issue #69.
+
+| # | Decision | Why |
+|---|---|---|
+| 248 | "Ajouter un achat" asks "Quel actif ?" and shows nothing else until an Asset is chosen. The list holds 8 Assets at most, those held first, each with its ticker, exchange, currency and ISIN; the others are marked "non détenu". Enter chooses the only Asset found; with several, it goes to the list. | Two listings of one ISIN must never be mixed up by a key pressed too fast. "Non détenu" is also true of an Asset whose purchases were all deleted. |
+| 249 | "Nouvel actif" empties the fields and keeps an ISIN typed in the search. "Choisir un actif connu" goes back to the search. "Changer" keeps what was typed about the purchase. | Nothing should be typed twice. |
+| 250 | "Modifier les infos" opens the same fields as before, ISIN, exchange and currency included for a new purchase: typing another exchange there still creates another Asset. The line shows what the fields hold. | The issue only locks them on an existing purchase. |
+| 251 | The last purchase of an Asset, whose Envelope is suggested, is the latest by date, not the last one typed in. An Envelope chosen by hand stays when the Asset changes, even after a refused form. | An old purchase may be typed in afterwards. The last Envelope used, for a new Asset, is still that of the last purchase typed in. |
+| 252 | A new purchase of a known foreign Asset gets the FX rate of the day as soon as the form opens. | It was left empty until the date changed: the form must only ask for the purchase. |
+| 253 | A refused purchase puts the focus on its first field in error. Editing a purchase moves no focus. | The field may be far below the message on a phone. An edit may be about any field. |
+| 254 | The confirmation travels in a cookie of 60 seconds, set by the answer to the change; the script shows it, then deletes it. It is never in a page, and leaving the page removes it. | In the page or its address, a reload or the Back button would show it again. The same way serves the forms and the deletions, even one that leads to another page. |
+| 255 | The confirmation of an Income gives its title, that of an Envelope its name, that of a price the Asset. A refusal removes a confirmation still on screen. | An Income may belong to no Asset. The old confirmation would seem to be about what was refused. |

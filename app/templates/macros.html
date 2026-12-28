@@ -177,3 +177,44 @@
   {{ field_error(errors, "fees") }}
 </div>
 {%- endmacro %}
+
+{# Why something was refused, above what it changed. #}
+{% macro flash_error_message(message) -%}
+{% if message %}<p class="flash flash-error" role="alert">{{ icon("alert") }}{{ message }}</p>{% endif %}
+{%- endmacro %}
+
+{# The menus above a history list, kept in the address of the page (`path`). A choice only
+   replaces the list and its count (their ids), so that the menus keep the focus.
+   autocomplete: a browser that puts the last choices back would show other ones than the page. #}
+{% macro filter_form(path, list_id, count_id) -%}
+<form class="filters" method="get" action="{{ path }}" autocomplete="off" aria-label="{{ t("Filtrer l'historique") }}"
+      hx-get="{{ path }}" hx-trigger="change" hx-sync="this:replace" hx-replace-url="true"
+      hx-select="#{{ list_id }}" hx-select-oob="#{{ count_id }}:innerHTML"
+      hx-target="#{{ list_id }}" hx-swap="outerHTML">
+  {{ caller() }}
+  <noscript><button class="btn" type="submit">{{ t("Filtrer") }}</button></noscript>
+</form>
+{%- endmacro %}
+
+{# `filter`: a history_lists.Filter. #}
+{% macro filter_menu(name, label, all, filter) -%}
+<div class="field">
+  <label for="filter-{{ name }}">{{ label }}</label>
+  <select id="filter-{{ name }}" name="{{ name }}">
+    <option value="">{{ all }}</option>
+    {% for value, text in filter.choices %}<option value="{{ value }}"{% if value == filter.chosen %} selected{% endif %}>{{ text }}</option>
+    {% endfor %}
+  </select>
+</div>
+{%- endmacro %}
+
+{# Content folded behind "Afficher le détail". Native: it works from the keyboard, without
+   Alpine, and stays as it was left until the page is loaded again. A part that HTMX replaces
+   needs the `ui` store as well (see plan-detail). `title`: what it opens, for a screen reader.
+   {% call folded(title) %}...{% endcall %} #}
+{% macro folded(title) -%}
+<details class="fold">
+<summary class="btn btn-quiet"><span class="when-closed">{{ t("Afficher le détail") }}</span><span class="when-open">{{ t("Masquer le détail") }}</span><span class="sr-only"> – {{ title }}</span>{{ icon("chevron") }}</summary>
+{{ caller() }}
+</details>
+{%- endmacro %}

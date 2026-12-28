@@ -11,7 +11,7 @@
      `tradeForm`), `envelopeForm` the new-envelope form.
    - The Private mode is saved in a cookie, which the server reads.
    - The menus ("⋯", "Filtrer") are native popovers, placed here.
-   - Column sorting and error toasts are plain DOM code.
+   - Column sorting and toasts (confirmations and errors) are plain DOM code.
    - Texts, formats and typed numbers follow the Interface language: they come from
      format.js (`pecule`), loaded before.
 
@@ -38,7 +38,7 @@
   }
 
   const {
-    language, locale, t, formatMoney, formatSignedMoney, formatPercent, formatSignedPercent,
+    language, locale, t, N_, formatMoney, formatSignedMoney, formatPercent, formatSignedPercent,
     formatDate, dayFormat, axisMoney, axisPercent, parseNumber, formatInputNumber,
   } = window.pecule;
   // For a value shown in a field with the decimals it has.
@@ -69,7 +69,7 @@
   }
 
   // The pages whose amounts are written by the server: loaded again when what they show changes.
-  const FIGURES = "#portfolio-content, #dividends-content, #tax-content";
+  const FIGURES = "#portfolio-content, #sales-content, #dividends-content, #tax-content";
 
   // Shows the page as saved. One with figures is loaded again, hidden meanwhile; a form has
   // none to hide, and must keep what was typed.
@@ -130,6 +130,23 @@
   function frenchToIsoDate(text) {
     const match = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(text);
     return match ? match[3] + "-" + match[2] + "-" + match[1] : "";
+  }
+
+  /* ---- Search of a known asset ---- */
+
+  const MAX_CHOICES = 8;
+
+  // Without capitals nor accents, as `name_key` in app/i18n.py.
+  const searchable = (text) =>
+    text.toLowerCase().replace(/œ/g, "oe").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+
+  // Every word typed is in the name, the ticker or the ISIN; an ISIN may be typed with spaces.
+  function findAssets(assets, query) {
+    const words = searchable(query).split(/\s+/).filter((word) => word !== "");
+    return assets.filter(function (asset) {
+      const text = searchable([asset.name, asset.ticker, asset.isin].join(" "));
+      return words.every((word) => text.includes(word)) || asset.isin.toLowerCase().includes(words.join(""));
+    });
   }
 
   /* ---- Time axis of the value chart ---- */
@@ -225,14 +242,17 @@
   /* ---- Selection: Tous › Compte › Actif ---- */
 
   // The whole row works like its chevron, except for what already reacts to a click there
-  // (menu, tooltip) and for a text being selected.
+  // (menu, tooltip) and for a text being selected. The rows of a history list, and the expected dividends, only have one
+  // where they take two lines, but a Lot has one at every width.
   document.addEventListener("click", function (event) {
-    const row = event.target.closest("#positions-table .position-row");
+    const row = event.target.closest(":is(#positions-table, .history-list, .expected) .position-row");
     if (!row) return;
+    const chevron = row.querySelector(".chevron");
+    if (!chevron.offsetParent) return;
     const control = event.target.closest("button, a, .menu, [tabindex]");
     if (control && row.contains(control)) return; // not <main>, which has a tabindex too
     if (String(window.getSelection()) !== "") return;
-    row.querySelector(".chevron").click();
+    chevron.click();
   });
 
   // Every redraw replaces the whole dashboard (or page of an Asset). What was clicked must stay under the
@@ -309,6 +329,13 @@
     });
   });
 
+  // A refused deletion says why at the top of the page, far from a row at the end of a list.
+  document.addEventListener("htmx:afterSettle", function (event) {
+    if (event.detail.requestConfig?.verb !== "delete") return;
+    const refusal = document.querySelector(".flash-error");
+    if (refusal) refusal.scrollIntoView({ block: "center", behavior: "instant" });
+  });
+
   /* ---- Menus ("⋯", "Filtrer") ---- */
 
   // A menu is placed under its button, or above it when there is no room below. It starts
@@ -326,18 +353,69 @@
     menu.style.left = Math.max(8, left) + "px";
   }, true);
 
-  /* ---- Error toast for failed HTMX requests ---- */
+  /* ---- Links to a folded part of the page ---- */
+
+  let openedKeys = {}; // `opened` of the `ui` store, which starts with it
+
+  // A link leads to a card whose content is folded (Fiscalité), or to a row among folded ones,
+  // such as the Income of a Reinvested dividend. Unfolded before the browser goes there, so
+  // that it measures the page as it will be.
+  function unfoldTarget(hash) {
+    const target = hash.length > 1 && document.getElementById(hash.slice(1));
+    if (!target) return;
+    const fold = target.querySelector(":scope > details.fold");
+    if (fold) fold.open = true;
+    const rows = target.closest(".history-rows[hidden]");
+    if (rows) {
+      rows.hidden = false;
+      openedKeys[rows.id] = true;
+    }
+  }
+
+  document.addEventListener("click", function (event) {
+    const link = event.target.closest('a[href^="#"]');
+    if (link) unfoldTarget(link.hash);
+  });
+  // The address may also name one from the start.
+  unfoldTarget(location.hash);
+
+  /* ---- Toast: what was just done, and failed HTMX requests ---- */
 
   let toastTimer = null;
 
+  // Empty, it is not seen but stays in the page: a screen reader only announces what changes
+  // in a region it already knows.
   function showToast(message) {
-    const toast = document.getElementById("toast");
-    if (!toast) return;
-    toast.textContent = message;
-    toast.hidden = false;
+    document.getElementById("toast").textContent = message;
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => { toast.hidden = true; }, 6000);
+    toastTimer = setTimeout(hideToast, 6000);
   }
+
+  function hideToast() {
+    clearTimeout(toastTimer);
+    document.getElementById("toast").textContent = "";
+  }
+
+  // The server leaves the confirmation in a cookie (`confirm` in web.py). Read once, then
+  // deleted: neither a reload nor the Back button finds it again.
+  function takeConfirmation() {
+    const found = /(?:^|; )pecule_done=([^;]+)/.exec(document.cookie);
+    if (!found) return null;
+    document.cookie = "pecule_done=; path=/; samesite=lax; max-age=0";
+    return decodeURIComponent(found[1]);
+  }
+
+  // After a form, a new page; after a deletion or a typed price, the same one, redrawn.
+  const confirmation = takeConfirmation();
+  if (confirmation) setTimeout(() => showToast(confirmation), 200); // once the region is known
+  document.addEventListener("htmx:afterSettle", function () {
+    const message = takeConfirmation();
+    if (message) showToast(message);
+    // Refused: what was confirmed just before must not seem to be about it.
+    else if (document.querySelector(".flash-error")) hideToast();
+  });
+  // "Back" and "Forward" may show a page exactly as it was left.
+  window.addEventListener("pagehide", hideToast);
 
   document.addEventListener("htmx:responseError", function () {
     showToast(t("Le serveur a renvoyé une erreur. Réessayez dans un instant."));
@@ -356,9 +434,9 @@
   document.addEventListener("alpine:init", function () {
     Alpine.store("ui", {
       theme: root.dataset.theme || "dark",
-      // What is expanded ("more-figures", "plan-detail"). In memory only: it survives a redraw
-      // of the page, not a page load.
-      opened: {},
+      // What is expanded ("more-figures", "plan-detail", "sales-year-2025", "sale-12", "lot-7",
+      // "asset-fields"). In memory only: it survives a redraw of the page, not a page load.
+      opened: openedKeys,
       // The row opened by "Modifier le prix actuel" (Asset id), until the next selection.
       // Otherwise, the expanded row is the selected one, as rendered by the server.
       pricedRow: null,
@@ -399,14 +477,16 @@
         applyPrivateMode();
       },
 
-      isOpen(key) {
-        return this.opened[key] === true;
+      // `byDefault`: for what starts open, until one closes it (the last year of a list).
+      isOpen(key, byDefault = false) {
+        return this.opened[key] ?? byDefault;
       },
 
-      toggle(key) {
-        this.opened[key] = !this.isOpen(key);
+      toggle(key, byDefault = false) {
+        this.opened[key] = !this.isOpen(key, byDefault);
       },
     });
+    openedKeys = Alpine.store("ui").opened; // from now on, the page follows its changes
 
     Alpine.data("valueChart", function () {
       // Not reactive, for the same reason as in `allocation` below.
@@ -1255,8 +1335,22 @@
         marketPriceSuggested: false,
         knownAssets: initial.knownAssets,
         envelopeId: initial.envelopeId,
+        envelopeTyped: initial.envelopeTyped,
+        // The step: choosing an asset, then the line of a known one or the fields of a new one.
+        isSearching: initial.isSearching,
+        isKnown: initial.isKnown,
+        opensFields: initial.opensFields, // an error is in there
+        assetQuery: "",
+        assetStatus: "", // for screen readers
 
         init() {
+          // A field in error first: it may be far down the form.
+          this.$nextTick(() => {
+            const wrong = this.$root.querySelector('[aria-invalid="true"]');
+            if (wrong) wrong.focus();
+            else if (initial.focus) this.focusOn(initial.focus);
+          });
+          this.$watch("assetQuery", () => { this.assetStatus = this.foundText; });
           // A rate belongs to one currency: always fetch a new one when it changes.
           this.$watch("currency", () => {
             if (this.isForeign) this.reloadFxRate();
@@ -1280,6 +1374,95 @@
           const price = applies ? Number((paid / (1 - discount / 100)).toFixed(4)) : null;
           this.marketPrice = applies ? String(price).replace(".", decimalSeparator) : "";
           this.marketPriceSuggested = applies;
+        },
+
+        focusOn(id) {
+          this.$nextTick(() => document.getElementById(id).focus());
+        },
+
+        get showsFields() {
+          if (this.isSearching) return false;
+          return !this.isKnown || this.$store.ui.isOpen("asset-fields", this.opensFields);
+        },
+
+        // "Vanguard FTSE All-World Dist · VWRL.AS · AMS · EUR", as typed in the fields.
+        get assetLine() {
+          return [this.name, this.ticker, this.exchange, this.currency].filter(Boolean).join(" · ");
+        },
+
+        get foundAssets() {
+          return findAssets(this.knownAssets, this.assetQuery);
+        },
+
+        get shownAssets() {
+          return this.foundAssets.slice(0, MAX_CHOICES);
+        },
+
+        // Under the list: what it does not show.
+        get searchNote() {
+          const others = this.foundAssets.length - this.shownAssets.length;
+          if (this.foundAssets.length === 0) return t("Aucun actif connu ne correspond : ajoutez-le avec « Nouvel actif ».");
+          if (others === 0) return "";
+          const text = others === 1
+            ? N_("{count} autre actif : précisez la recherche.")
+            : N_("{count} autres actifs : précisez la recherche.");
+          return t(text, { count: others });
+        },
+
+        get foundText() {
+          const count = this.foundAssets.length;
+          if (count === 0) return this.searchNote;
+          return t(count === 1 ? N_("{count} actif trouvé") : N_("{count} actifs trouvés"), { count });
+        },
+
+        // "Changer": what was typed about the purchase stays.
+        searchAsset() {
+          this.isSearching = true;
+          this.assetQuery = "";
+          this.focusOn("asset-query");
+        },
+
+        // Enter in the search. Several assets, maybe one ISIN on two exchanges: one must choose.
+        chooseFound() {
+          if (this.foundAssets.length === 1) this.pickAsset(this.foundAssets[0]);
+          else if (this.foundAssets.length > 1) this.focusChoice(document.getElementById("asset-query"), 1);
+        },
+
+        // The arrow keys, from the search to its list and inside a list of assets.
+        focusChoice(from, step) {
+          const list = from.closest("ul") || document.querySelector("#asset-search ul");
+          const choices = Array.from(list.querySelectorAll(".candidate"));
+          const next = choices.indexOf(from) + step;
+          if (choices[next]) choices[next].focus();
+          else if (next < 0 && this.isSearching) document.getElementById("asset-query").focus();
+        },
+
+        // "Nouvel actif": empty fields, unless they were being filled in. An ISIN searched for
+        // is not typed twice.
+        startNewAsset() {
+          const searched = this.assetQuery.replace(/\s/g, "").toUpperCase();
+          const isin = /^[A-Z]{2}[A-Z0-9]{9}\d$/.test(searched) ? searched : "";
+          if (this.isKnown || isin !== "") {
+            this.isin = isin;
+            this.name = this.ticker = this.exchange = this.ongoingCharges = this.esppDiscount = "";
+            this.assetType = "etf";
+            this.currency = "EUR";
+            this.manualPrice = false;
+            document.getElementById("listing-candidates").replaceChildren();
+            this.suggestEnvelope(initial.lastEnvelopeId);
+          }
+          this.isKnown = false;
+          this.isSearching = false;
+          this.assetStatus = "";
+          this.focusOn("isin");
+        },
+
+        suggestEnvelope(id) {
+          if (!this.envelopeTyped) this.envelopeId = id;
+        },
+
+        isPicked(asset) {
+          return this.isin === asset.isin && this.exchange === asset.exchange;
         },
 
         // Assets already known for the ISIN being typed (same ISIN, any exchange).
@@ -1330,8 +1513,9 @@
           if (listing.currency) this.currency = listing.currency;
         },
 
-        // Reuse an asset that is already in the portfolio.
+        // Reuse an asset that is already in the portfolio: only the purchase is left to type.
         pickAsset(asset) {
+          this.isin = asset.isin;
           this.name = asset.name;
           this.assetType = asset.asset_type;
           this.ticker = asset.ticker;
@@ -1340,6 +1524,13 @@
           this.manualPrice = asset.manual_price === "on";
           this.ongoingCharges = asset.ongoing_charges_pct;
           this.esppDiscount = asset.espp_discount_pct;
+          this.suggestEnvelope(asset.envelope_id);
+          this.isKnown = true;
+          this.isSearching = false;
+          this.opensFields = false;
+          this.$store.ui.opened["asset-fields"] = false;
+          this.assetStatus = t("Actif choisi : {name}", { name: this.assetLine });
+          this.focusOn("quantity");
         },
 
         formatMoney: formatMoney,

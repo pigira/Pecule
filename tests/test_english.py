@@ -45,7 +45,7 @@ def pressed(markup: str) -> list[str]:
 def test_choosing_a_language_applies_at_once_and_everywhere(client: TestClient) -> None:
     page = client.get("/settings").text
     assert pressed(page) == ["fr"]
-    assert page.index("Affichage") < page.index("Sources de données")
+    assert page.index("Affichage") < page.index("Informations techniques")
 
     english = choose(client, "en").text
     assert '<html lang="en"' in english
@@ -159,7 +159,8 @@ def preview(client: TestClient, content: str):
 PAGES = [
     "/", "/?envelope=1", "/?asset=1", "/?asset=2", "/?origin=espp", "/?origin=drip", "/assets/1",
     "/assets/2", "/assets/3", "/assets/999", "/dividendes", "/dividendes?year=2024",
-    "/dividendes?year=1999", "/fiscalite?country=fr&year=2025", "/fiscalite?country=nl&year=2025",
+    "/dividendes?year=1999", "/ventes", "/ventes?envelope=999", "/ventes?asset=1",
+    "/fiscalite?country=fr&year=2025", "/fiscalite?country=nl&year=2025",
     "/fiscalite/imprimer?country=fr&year=2025", "/fiscalite/details?country=fr&year=2025",
     "/fiscalite?country=nl&year=2026", "/fiscalite/imprimer?country=nl&year=2026",
     "/fiscalite/details?country=nl&year=2026",
@@ -194,6 +195,7 @@ def test_no_french_is_left_on_the_empty_pages(client: TestClient) -> None:
     choose(client, "en")
     for url in (
         "/",
+        "/ventes",
         "/dividendes",
         "/fiscalite",
         "/fiscalite?country=fr&year=2025",

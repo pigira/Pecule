@@ -2,6 +2,7 @@
 
 import json
 import re
+from datetime import date
 from html import unescape
 
 import pytest
@@ -11,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.config import Settings
 from app.formatting import NBSP, NNBSP
-from app.models import Envelope
+from app.models import Envelope, Income
 from app.services import backfill, pricing
 from app.services.portfolio import build_asset_page, build_portfolio
 from tests.conftest import (
@@ -166,6 +167,47 @@ def test_an_asset_sold_in_one_envelope_only_still_shows_it(
     assert asset_page.view.totals == build_portfolio(session, settings, asset_id=MSFT).totals
 
 
+# ---- its heading and its actions -----------------------------------------------------
+
+
+def actions(html: str) -> str:
+    return html.split('class="asset-actions"')[1].split("</header>")[0]
+
+
+def test_the_heading_is_the_name_of_the_asset(three_assets: None, client: TestClient) -> None:
+    html = page(client, f"/assets/{MSFT}")
+    heading = re.search(r"<h1.*?>(.*?)</h1>", html, re.S)[1]
+    assert 'title="Microsoft Corporation"' in heading  # it may be cut
+    assert "Microsoft Corporation" in re.sub(r"<.*?>", "", heading)
+    header = html.split('class="asset-header"')[1].split("</header>")[0]
+    assert re.search(r'<a class="back-link" href="/">.*?Portefeuille</a>', header)
+    assert 'class="breadcrumb"' not in html
+
+
+def test_buying_and_selling_start_from_the_top_of_the_page(
+    three_assets: None, client: TestClient
+) -> None:
+    html = page(client, f"/assets/{MSFT}")
+    buy = f'href="/lots/new?asset_id={MSFT}&from_asset={MSFT}"'
+    assert buy in actions(html)
+    assert buy not in section(html, "lots-title")
+    # Held in two Envelopes: a menu asks which one.
+    assert "Vendre depuis quel compte ?" in actions(html)
+    for envelope, left in ((DEFAULT, "8"), (PEA, "5")):
+        sell_url = f'href="/sales/new?asset_id={MSFT}&envelope_id={envelope}&from_asset={MSFT}"'
+        entry = actions(html).split(sell_url)[1].split("</a>")[0]
+        assert f'<span class="menu-note">{left}</span>' in entry
+        assert sell_url in section(html, "envelopes-title")
+
+    # In one Envelope: straight to its form.
+    alone = actions(page(client, f"/assets/{FUND}"))
+    assert f'href="/sales/new?asset_id={FUND}&envelope_id={DEFAULT}&from_asset={FUND}"' in alone
+    assert "popover" not in alone
+
+    sold = actions(page(client, f"/assets/{SOLD}"))
+    assert "Ajouter un achat" in sold and "Vendre" not in sold
+
+
 # ---- what else the page says ---------------------------------------------------------
 
 
@@ -216,9 +258,9 @@ def test_the_page_is_reached_from_the_menu_the_expanded_row_and_the_sales(
     details = row.split('class="details-row"')[1]
     for place in (menu, details):
         assert re.search(rf'<a[^>]*href="/assets/{MSFT}"[^>]*>\s*Ouvrir la fiche', place)
-    # The only way to an Asset sold in full.
-    assert f'href="/assets/{SOLD}"' not in rows
-    assert section(html, "sales-title").count(f'href="/assets/{SOLD}"') == 2
+    # "Ventes" is the only way to an Asset sold in full.
+    assert f'href="/assets/{SOLD}"' not in html
+    assert page(client, "/ventes").count(f'href="/assets/{SOLD}"') == 2
 
 
 def test_a_refresh_and_a_new_price_stay_on_the_page(three_assets: None, client: TestClient) -> None:
@@ -250,34 +292,45 @@ def test_the_chart_is_asked_for_again_on_the_same_page(
 
 
 def lots_of(html: str) -> list[str]:
-    """The rows of the "Achats" table: headings, Lots and subtotals by Origin."""
-    return re.findall(r"<tr.*?</tr>", section(html, "lots-title").split("<tbody>")[1], re.S)
+    """The rows of the "Achats" table: headings, Lots, their details and subtotals by Origin."""
+    return re.findall(r"<tr.*?</tr>", section(html, "lots-title").split("</thead>")[1], re.S)
+
+
+def text_of(markup: str) -> str:
+    # Not str.split(): it would also replace the no-break spaces of the numbers.
+    return re.sub(r"[ \n]+", " ", re.sub(r"<.*?>", " ", markup)).strip(" \n")
 
 
 def cells(row: str) -> dict[str, str]:
     """The text of each labelled cell."""
-    found = re.findall(r'<td data-label="(.*?)"[^>]*>(.*?)</td>', row, re.S)
-    # Not str.split(): it would also replace the no-break spaces of the numbers.
+    found = re.findall(r'<td[^>]* data-label="(.*?)"[^>]*>(.*?)</td>', row, re.S)
+    return {label: text_of(cell) for label, cell in found}
+
+
+def details_of(row: str) -> dict[str, str]:
+    """What a Lot shows once opened."""
     return {
-        label: re.sub(r"[ \n]+", " ", re.sub(r"<.*?>", " ", cell)).strip(" \n")
-        for label, cell in found
+        text_of(label): text_of(value)
+        for label, value in re.findall(r"<dt.*?>(.*?)</dt>\s*<dd.*?>(.*?)</dd>", row, re.S)
     }
 
 
 def test_the_lots_of_every_envelope_are_there_by_origin_with_subtotals(
     three_assets: None, client: TestClient, session: Session, settings: Settings
 ) -> None:
-    standard, first, standard_total, rsu, second, rsu_total = lots_of(
+    standard, first, first_details, standard_total, rsu, second, _, rsu_total = lots_of(
         page(client, f"/assets/{MSFT}")
     )
     assert "Standard" in standard and "RSU" in rsu
     assert "Sous-total : Standard" in standard_total and "Sous-total : RSU" in rsu_total
     assert "Compte par défaut" in first and "PEA" in second
     # 10 bought, 2 sold since.
-    assert cells(first)["Quantité achetée"] == "10"
-    assert cells(first)["Restante"] == cells(standard_total)["Restante"] == "8"
-    assert cells(second)["Restante"] == "5"
+    assert cells(first)["Restante"] == "8 sur 10"
+    assert cells(standard_total)["Restante"] == "8"
+    assert cells(second)["Restante"] == "5 sur 5"
     assert cells(first)["Valeur (EUR)"] == f"3{NNBSP}636,36{NBSP}€"
+    cost = details_of(first_details)["Coût (EUR)"]
+    assert cost and cost in standard_total
 
     # The subtotals add up to the key figures.
     asset_page = build_asset_page(session, settings, MSFT)
@@ -287,25 +340,99 @@ def test_the_lots_of_every_envelope_are_there_by_origin_with_subtotals(
         )
 
 
-def test_lots_sold_in_full_are_there_too(
+def test_a_lot_opens_on_the_rest_of_its_figures(
+    client: TestClient, session: Session, settings: Settings
+) -> None:
+    espp = {**MSFT_LOT_A, "origin": "espp", "market_price": "440,00"}
+    add_lot(session, settings, espp)
+    add_lot(session, settings, MANUAL_FUND_LOT)
+    _, row, details = lots_of(page(client, "/assets/1"))
+    # The button says what it opens, and whether it is open.
+    button = re.search(r'<button[^>]*class="chevron".*?>', row, re.S)[0]
+    assert 'aria-controls="lot-1-details"' in button and 'aria-expanded="false"' in button
+    assert "Détails : achat du 15/03/2024 (Microsoft Corporation)" in button
+    assert 'id="lot-1-details"' in details and " hidden>" in details.split("<td")[0]
+    assert list(details_of(details)) == [
+        "Coût (EUR)",
+        "Taux à l'achat",
+        "Cours du marché",
+        "Perf. devise locale",
+        "Effet de change",
+        "Gain de décote",
+    ]
+    assert details_of(details)["Cours du marché"] == f"440,00{NBSP}$"
+    assert "Effet de change" not in row and "décote" not in row
+
+    # In EUR and without a discount, there is only its cost.
+    _, details = lots_of(page(client, "/assets/2"))
+    assert details_of(details) == {"Coût (EUR)": f"1{NNBSP}205,00{NBSP}€"}
+
+
+def buy_etf(session: Session, settings: Settings, day: str, **values: str) -> int:
+    lot = {**EUR_ETF_LOT, "trade_date": day, "quantity": "1", "fees": "0", **values}
+    return add_lot(session, settings, lot)
+
+
+def dates(html: str) -> list[str]:
+    return re.findall(r'class="lot-date">(.*?)<', html)
+
+
+@pytest.mark.parametrize("count", [10, 11, 13])
+def test_ten_lots_per_origin_then_a_button_for_the_others(
+    client: TestClient, session: Session, settings: Settings, count: int
+) -> None:
+    for day in range(1, count + 1):
+        buy_etf(session, settings, f"{day:02}/02/2024")
+    buy_etf(session, settings, "01/03/2024", origin="drip")
+    lots = section(page(client, "/assets/1"), "lots-title")
+    standard, drip = lots.split("Sous-total : Standard")
+    newest_first = [f"{day:02}/02/2024" for day in range(count, 0, -1)]
+    assert dates(standard) == newest_first
+    assert "Voir" not in drip
+    # The subtotal covers them all.
+    assert f'data-label="Restante" class="col-quantity">{count}</td>' in drip
+
+    if count == 10:
+        assert "Voir" not in standard
+        return
+    shown, others = standard.split('<tbody class="history-rows" id="lots-more-standard"')
+    assert dates(shown) == newest_first[:10]
+    assert others.split(">")[0].endswith(" hidden")
+    button = shown.split('id="lots-more-standard-button"')[1].split("<svg")[0]
+    attributes, button = button.split('aria-expanded="false">')
+    assert 'aria-controls="lots-more-standard"' in attributes
+    label = "Voir 1 autre" if count == 11 else "Voir les 3 autres"
+    assert text_of(button) == f"{label} – Standard"
+
+
+def test_lots_sold_in_full_are_folded_at_the_bottom(
     three_assets: None, client: TestClient, session: Session
 ) -> None:
-    sold = lots_of(page(client, f"/assets/{SOLD}"))
-    assert len(sold) == 2
-    for row, lot_id in zip(sold, (3, 4), strict=True):
-        assert cells(row)["Quantité achetée"] == "10"
-        assert cells(row)["Restante"] == "0 vendu"
+    html = page(client, f"/assets/{SOLD}")
+    lots = section(html, "lots-title")
+    toggle, *sold = lots_of(html)
+    assert "2 achats vendus en totalité" in toggle and 'aria-expanded="false"' in toggle
+    assert re.search(r'<tbody class="history-rows" id="lots-sold"[^>]* hidden>', lots)
+    rows = sold[::2]
+    assert len(rows) == 2
+    for row, lot_id in zip(rows, (4, 3), strict=True):
+        assert cells(row)["Restante"] == "0 sur 10"
         assert "12/09/2023" in row and f'href="/lots/{lot_id}/edit?from_asset={SOLD}"' in row
+        assert f'hx-delete="/lots/{lot_id}"' in row
 
-    # Also when the Position is still open: 10 + 5 bought, 12 sold.
+    # Also when the Position is still open: 10 + 5 bought, 12 sold. After every subtotal.
     add_lot_b = {**MSFT_LOT_B, "envelope_id": str(DEFAULT)}
     client.post("/lots", data=add_lot_b)
     client.post(
         f"/sales?asset_id={MSFT}&envelope_id={DEFAULT}",
         data={**MSFT_SALE, "trade_date": "02/09/2025", "quantity": "10"},
     )
-    remaining = [cells(row).get("Restante") for row in lots_of(page(client, f"/assets/{MSFT}"))]
-    assert "0 vendu" in remaining and "3" in remaining
+    lots = section(page(client, f"/assets/{MSFT}"), "lots-title")
+    still_open, sold = lots.split("1 achat vendu en totalité")
+    assert "3 sur 5" in still_open and "0 sur" not in still_open
+    assert "0 sur 10" in sold and "Sous-total" not in sold
+    # No heading tells its Origin there.
+    assert "Standard" in details_of(sold)["Origine"]
 
 
 def test_the_sales_are_there_with_their_realized_pl(three_assets: None, client: TestClient) -> None:
@@ -315,6 +442,44 @@ def test_the_sales_are_there_with_their_realized_pl(three_assets: None, client: 
     assert sales.count("hx-delete=") == 2
     fund = page(client, f"/assets/{FUND}")
     assert 'id="sales-title"' not in fund
+
+
+def test_long_sales_and_income_are_grouped_by_year(
+    client: TestClient, session: Session, settings: Settings
+) -> None:
+    lot_id = buy_etf(session, settings, "12/09/2023", quantity="100")
+
+    def grow(rows: int) -> tuple[str, str]:
+        for number in range(1, rows + 1):
+            year = 2024 + number % 2
+            sell(session, lot_id, {**ETF_SALE, "trade_date": f"{number:02}/03/{year}"})
+            day = date(year, 4, number)
+            session.add(
+                Income(
+                    envelope_id=DEFAULT,
+                    asset_id=1,
+                    title="Dividende",
+                    source="test",
+                    type="dividende",
+                    pay_date=day,
+                    currency="EUR",
+                    gross=2,
+                    withholding=0,
+                    net=2,
+                )
+            )
+        session.commit()
+        html = page(client, "/assets/1")
+        return section(html, "sales-title"), section(html, "income-title")
+
+    for kind, short in zip(("sales", "income"), grow(10), strict=True):
+        assert short.count('<tr class="position-row"') == 10, kind
+        assert "year-row" not in short, kind
+    for kind, long in zip(("sales", "income"), grow(1), strict=True):
+        assert long.count('<tr class="position-row"') == 11, kind
+        for year, hidden in ((2025, False), (2024, True)):
+            rows = re.search(rf'<tbody class="history-rows" id="{kind}-year-{year}".*?>', long)[0]
+            assert rows.endswith(" hidden>") is hidden, (kind, year)
 
 
 # ---- actions, and coming back ------------------------------------------------------------
@@ -364,7 +529,7 @@ def test_a_deletion_stays_on_the_page(three_assets: None, client: TestClient) ->
     # A Lot behind a Sale cannot go: the page says why, and changes nothing.
     refused = unescape(client.delete("/lots/3", headers=headers).text)
     assert "Modification refusée" in refused and f'data-url="/assets/{SOLD}"' in refused
-    assert len(lots_of(refused)) == 2
+    assert "2 achats vendus en totalité" in refused
 
     deleted = unescape(client.delete("/sales/7", headers=headers).text)
     assert f'data-url="/assets/{SOLD}"' in deleted

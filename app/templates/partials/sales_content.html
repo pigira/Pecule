@@ -1,0 +1,30 @@
+{# The whole "Ventes" page, also returned as a fragment after a deletion. A filter only
+   replaces #sales-list, so that the menus keep the focus. #}
+{% from "macros.html" import filter_form, filter_menu, flash_error_message %}
+{% from "portfolio_macros.html" import sales_summary, sales_table with context %}
+<div class="portfolio" id="sales-content">
+  {{ flash_error_message(flash_error) }}
+  <section class="card positions-card" aria-labelledby="sales-title">
+    <header class="card-header">
+      <h2 id="sales-title" class="card-title">{{ t("Historique des ventes") }}</h2>
+      <p class="card-note" id="sales-count" role="status">
+        {%- if view.sales %}{{ sales_summary(view) }}{% endif -%}
+      </p>
+    </header>
+    {% if view.is_empty %}
+    <p class="filter-empty">{{ t("Aucune vente enregistrée.") }}</p>
+    {% else %}
+    {% call filter_form("/ventes", "sales-list", "sales-count") %}
+    {{ filter_menu("envelope", t("Compte"), t("Tous"), view.envelopes) }}
+    {{ filter_menu("asset", t("Actif"), t("Tous"), view.assets) }}
+    {% endcall %}
+    <div id="sales-list">
+      {% if view.sales %}
+      {{ sales_table(view.sales, view.years, opened_from=SalesPage(view.envelopes.chosen, view.assets.chosen)) }}
+      {% else %}
+      <p class="filter-empty">{{ t("Aucune vente pour ces filtres.") }}</p>
+      {% endif %}
+    </div>
+    {% endif %}
+  </section>
+</div>
