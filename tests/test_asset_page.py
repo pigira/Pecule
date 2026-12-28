@@ -389,7 +389,8 @@ def test_ten_lots_per_origin_then_a_button_for_the_others(
     newest_first = [f"{day:02}/02/2024" for day in range(count, 0, -1)]
     assert dates(standard) == newest_first
     assert "Voir" not in drip
-    assert f'data-label="Restante" class="col-quantity">{count}</td>' in drip  # the subtotal covers them all
+    # The subtotal covers them all.
+    assert f'data-label="Restante" class="col-quantity">{count}</td>' in drip
 
     if count == 10:
         assert "Voir" not in standard
@@ -459,7 +460,7 @@ def test_long_sales_and_income_are_grouped_by_year(
                     asset_id=1,
                     title="Dividende",
                     source="test",
-                    type="dividend",
+                    type="dividende",
                     pay_date=day,
                     currency="EUR",
                     gross=2,

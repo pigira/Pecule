@@ -2,7 +2,7 @@
    with the Asset selected from "Tous". Like the dashboard, it is the #portfolio-content that
    the HTMX endpoints answer with when something changes. #}
 {% from "macros.html" import icon, pl, pl_cell, gain_label, period_gain, local_perf_title, fx_effect_title %}
-{% from "portfolio_macros.html" import annual_cost_figure, exit_cost_figure, discount_tip, discount_note, income_section, position_summary, row_actions, row_toggle, sales_table with context %}
+{% from "portfolio_macros.html" import annual_cost_figure, exit_cost_figure, discount_tip, discount_note, income_table, position_summary, row_actions, row_toggle, sales_table with context %}
 {% set asset = page.asset %}
 {% set position = page.position %}
 {% set page_url = asset_url(asset) %}
@@ -222,7 +222,16 @@
 </section>
 {% endif %}
 
-{{ income_section(view, income_years, names_asset=false) }}
+{% if view.income %}
+<section class="card positions-card" aria-labelledby="income-title">
+  <header class="card-header">
+    <h2 id="income-title" class="card-title">{{ t("Revenus") }}</h2>
+    <p class="card-note">{{ t("{amount} nets reçus, compris dans le gain total", amount=view.income_eur | money) }}</p>
+    <a class="btn btn-quiet" href="/income/import">{{ icon("plus") }}{{ t("Importer") }}<span class="sr-only"> {{ t("des revenus") }}</span></a>
+  </header>
+  {{ income_table(view.income, income_years, names_asset=false) }}
+</section>
+{% endif %}
 
 <section class="card" aria-labelledby="facts-title"{% if position %} x-data="{ editing: false }"{% endif %}>
   <header class="card-header">

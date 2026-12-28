@@ -226,7 +226,7 @@
 
   // The whole row works like its chevron, except for what already reacts to a click there
   // (menu, tooltip) and for a text being selected. The rows of a history list only have one
-  // where they take two lines.
+  // where they take two lines, but a Lot has one at every width.
   document.addEventListener("click", function (event) {
     const row = event.target.closest(":is(#positions-table, .history-list) .position-row");
     if (!row) return;
@@ -352,6 +352,16 @@
   // The address may also name one from the start.
   openTarget(location.hash);
 
+  // The address may name a row of a history list in a year that starts folded, such as the
+  // Income of a Reinvested dividend. Open from the start: the browser then goes to it.
+  function yearOfTarget() {
+    const target = document.getElementById(location.hash.slice(1));
+    const year = target && target.closest(".history-rows[hidden]");
+    if (!year) return {};
+    year.hidden = false;
+    return { [year.id]: true };
+  }
+
   /* ---- Error toast for failed HTMX requests ---- */
 
   let toastTimer = null;
@@ -382,9 +392,9 @@
   document.addEventListener("alpine:init", function () {
     Alpine.store("ui", {
       theme: root.dataset.theme || "dark",
-      // What is expanded ("more-figures", "plan-detail", "sales-year-2025", "sale-12"). In memory only: it survives a redraw
+      // What is expanded ("more-figures", "plan-detail", "sales-year-2025", "sale-12", "lot-7"). In memory only: it survives a redraw
       // of the page, not a page load.
-      opened: {},
+      opened: yearOfTarget(),
       // The row opened by "Modifier le prix actuel" (Asset id), until the next selection.
       // Otherwise, the expanded row is the selected one, as rendered by the server.
       pricedRow: null,
