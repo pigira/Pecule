@@ -514,8 +514,77 @@ def test_v5_migration_only_adds_a_table(tmp_path: Path) -> None:
     assert {table: (columns_of(backup, table), rows(backup, table)) for table in tables} == before
 
 
+# ---- version 9: the table of the recorded Share splits ----------------------------
+
+V8_DATABASE = (
+    V5_DATABASE.replace(
+        "INSERT INTO schema_version VALUES (5,", "INSERT INTO schema_version VALUES (8,"
+    )
+    + """
+CREATE TABLE dividend_events (
+    asset_id INTEGER NOT NULL,
+    ex_date DATE NOT NULL,
+    pay_date DATE,
+    amount_per_share FLOAT,
+    currency VARCHAR(3) NOT NULL,
+    fetched_at DATETIME NOT NULL,
+    PRIMARY KEY (asset_id, ex_date),
+    FOREIGN KEY(asset_id) REFERENCES assets (id)
+);
+CREATE TABLE share_splits (
+    asset_id INTEGER NOT NULL,
+    ex_date DATE NOT NULL,
+    ratio FLOAT NOT NULL,
+    PRIMARY KEY (asset_id, ex_date),
+    FOREIGN KEY(asset_id) REFERENCES assets (id)
+);
+CREATE TABLE tax_details (
+    country VARCHAR(2) NOT NULL,
+    year INTEGER NOT NULL,
+    name VARCHAR(40) NOT NULL,
+    amount_eur FLOAT NOT NULL,
+    PRIMARY KEY (country, year, name)
+);
+"""
+    + "".join(
+        f"ALTER TABLE {table} ADD COLUMN {name} {sql_type};\n"
+        for table, columns in db.V8_COLUMNS.items()
+        for name, sql_type in columns.items()
+    )
+    + """
+UPDATE envelopes SET country = 'FR';
+INSERT INTO dividend_events VALUES
+    (1, '2026-05-14', '2026-05-16', 0.05, 'EUR', '2026-11-20 10:00:00');
+INSERT INTO share_splits VALUES (1, '2026-06-08', 60.0);
+INSERT INTO tax_details VALUES ('fr', 2025, 'prior_losses', 120.5);
+"""
+)
+
+
+def test_v8_migration_only_adds_a_table(tmp_path: Path) -> None:
+    path = old_database(tmp_path, V8_DATABASE)
+    with closing(sqlite3.connect(path)) as connection:
+        found = connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+        tables = sorted(name for (name,) in found if name != "schema_version")
+    assert len(tables) == 9
+    before = {table: (columns_of(path, table), rows(path, table)) for table in tables}
+    assert all(kept for _, kept in before.values())
+
+    engine = make_engine(f"sqlite:///{path}")
+    init_db(engine)
+    init_db(engine)  # up to date: no second backup
+
+    assert {table: (columns_of(path, table), rows(path, table)) for table in tables} == before
+    assert rows(path, "recorded_splits") == []  # what the provider published is not recorded
+    assert rows(path, "schema_version", "version") == [(SCHEMA_VERSION,)]
+    (backup,) = (tmp_path / "backups").iterdir()
+    assert backup.name.startswith("old-v8-")
+    assert {table: (columns_of(backup, table), rows(backup, table)) for table in tables} == before
+
+
 @pytest.mark.parametrize(
-    "table", ["cash_movements", "dividend_events", "share_splits", "tax_details"]
+    "table",
+    ["cash_movements", "dividend_events", "share_splits", "tax_details", "recorded_splits"],
 )
 @pytest.mark.parametrize(
     "script", ["", V1_SCHEMA + V1_PURCHASES, V2_DATABASE, V3_DATABASE, V4_DATABASE]

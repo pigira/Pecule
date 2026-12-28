@@ -1,4 +1,5 @@
-"""The history of a Position: its Lots and Sales, as calc.py replays them.
+"""The history of a Position: its Lots, its Sales and the Share splits of its Asset, as calc.py
+replays them.
 
 Everything about Sales is derived from it on every read (see docs/adr/0001): which Lots
 are still open, and whether a change would leave a Sale without enough shares to sell.
@@ -15,7 +16,8 @@ from app import calc
 from app.calc import EUR
 from app.formatting import format_date, format_quantity
 from app.i18n import t
-from app.models import Asset, Envelope, Transaction
+from app.models import Asset, Envelope, RecordedSplit, Transaction
+from app.providers.base import ShareSplit
 from app.schemas import LotForm, SaleForm
 from app.services.errors import FormError
 
@@ -68,11 +70,11 @@ def open_quantities(
 
 # ---- checking a change ------------------------------------------------------------
 #
-# Every change to a Lot or a Sale is first simulated: it is refused (FormError) if a Sale
-# would then exceed the Open quantity at its date. Call these before touching any object,
+# Every change to a Lot, a Sale or a Share split is first simulated: it is refused (FormError) if
+# a Sale would then exceed the Open quantity at its date. Call these before touching any object,
 # so that a refusal leaves nothing to undo.
 
-# The stored history of an Asset, in order of entry: id -> (Envelope id, movement).
+# The stored Lots and Sales of an Asset, in order of entry: id -> (Envelope id, movement).
 _Entries = dict[int | None, tuple[int, calc.Movement]]
 _NEW = None  # the key of a transaction that has no id yet
 
@@ -81,7 +83,7 @@ def check_add(session: Session, asset: Asset, envelope: Envelope, form: LotForm 
     """Before adding a Lot or a Sale of `asset` in `envelope`."""
     entries = _stored_entries(session, asset)
     entries[_NEW] = (envelope.id, _movement_of_form(_NEW, form))
-    _refuse_oversold(entries, {envelope.id}, changed=_NEW)
+    _refuse_oversold(entries, split_movements(asset), {envelope.id}, changed=_NEW)
 
 
 def check_edit(
@@ -93,7 +95,8 @@ def check_edit(
     touched = {transaction.envelope_id, envelope.id}
     # Same key, so it keeps its place in the order of entry.
     entries[transaction.id] = (envelope.id, _movement_of_form(transaction.id, form))
-    _refuse_oversold(entries, touched, changed=transaction.id)
+    splits = split_movements(transaction.asset)
+    _refuse_oversold(entries, splits, touched, changed=transaction.id)
 
 
 def check_quantity(session: Session, transaction: Transaction, quantity: float) -> None:
@@ -102,14 +105,24 @@ def check_quantity(session: Session, transaction: Transaction, quantity: float) 
     envelope_id, movement = entries[transaction.id]
     content = replace(movement.content, quantity=quantity)
     entries[transaction.id] = (envelope_id, replace(movement, content=content))
-    _refuse_oversold(entries, {envelope_id}, changed=transaction.id)
+    splits = split_movements(transaction.asset)
+    _refuse_oversold(entries, splits, {envelope_id}, changed=transaction.id)
 
 
 def check_delete(session: Session, transaction: Transaction) -> None:
     """Before deleting a Lot or a Sale."""
     entries = _stored_entries(session, transaction.asset)
     del entries[transaction.id]
-    _refuse_oversold(entries, {transaction.envelope_id}, changed=transaction.id)
+    splits = split_movements(transaction.asset)
+    _refuse_oversold(entries, splits, {transaction.envelope_id}, changed=transaction.id)
+
+
+def check_delete_split(session: Session, split: RecordedSplit) -> None:
+    """Before deleting a Share split, in every Envelope: a Sale of the new shares may need it."""
+    entries = _stored_entries(session, split.asset)
+    others = [move for move in split_movements(split.asset) if move.key != _split_key(split)]
+    envelope_ids = {envelope_id for envelope_id, _ in entries.values()}
+    _refuse_oversold(entries, others, envelope_ids, changed=_split_key(split))
 
 
 def _stored_entries(session: Session, asset: Asset) -> _Entries:
@@ -119,13 +132,15 @@ def _stored_entries(session: Session, asset: Asset) -> _Entries:
     return {row.id: (row.envelope_id, _movement(row)) for row in rows}
 
 
-def _refuse_oversold(entries: _Entries, envelope_ids: set[int], changed: int | None) -> None:
+def _refuse_oversold(
+    entries: _Entries, splits: list[calc.Movement], envelope_ids: set[int], changed: Hashable
+) -> None:
     """Replay these Envelopes. `changed`: the key of what the user is changing, whose own
     excess is an error of its quantity field."""
     oversold: list[calc.Movement] = []
     for envelope_id in envelope_ids:
         history = [movement for owner_id, movement in entries.values() if owner_id == envelope_id]
-        oversold += calc.allocate(history).oversold
+        oversold += calc.allocate(splits + history).oversold
     if not oversold:
         return
 
@@ -157,9 +172,41 @@ def oversold_error(oversold: list[calc.Movement], changed: Hashable) -> FormErro
 def movements(
     transactions: Iterable[Transaction], fallback_rate: float = 1.0
 ) -> list[calc.Movement]:
-    """In order of entry, as calc.py expects them."""
+    """The Lots and Sales of one Asset in one Envelope, in order of entry as calc.py expects
+    them, with the Share splits of the Asset."""
+    rows = list(transactions)
+    splits = split_movements(rows[0].asset) if rows else []
+    return splits + trade_movements(rows, fallback_rate)
+
+
+def trade_movements(
+    transactions: Iterable[Transaction], fallback_rate: float = 1.0
+) -> list[calc.Movement]:
+    """The Lots and Sales alone."""
     in_entry_order = sorted(transactions, key=lambda transaction: transaction.id)
     return [_movement(row, fallback_rate) for row in in_entry_order]
+
+
+def split_movements(asset: Asset) -> list[calc.Movement]:
+    """The recorded Share splits, which every Envelope that holds the Asset follows."""
+    return [
+        calc.Movement(_split_key(split), split.split_date, calc.Split(split.ratio))
+        for split in asset.recorded_splits
+    ]
+
+
+def _split_key(split: RecordedSplit) -> Hashable:
+    return "split", split.id  # an id alone is that of a transaction
+
+
+def split_ratios(asset: Asset) -> calc.Splits:
+    """The same splits, to convert a quantity or a price from one day to another."""
+    return [(split.split_date, split.ratio) for split in asset.recorded_splits]
+
+
+def recorded_splits(asset: Asset) -> list[ShareSplit]:
+    """The same, to compare them with those of the provider (app/splits.py)."""
+    return [ShareSplit(split.split_date, split.ratio) for split in asset.recorded_splits]
 
 
 def _movement(transaction: Transaction, fallback_rate: float = 1.0) -> calc.Movement:

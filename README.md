@@ -253,10 +253,17 @@ is missing. When one French text has two meanings, a `##` suffix, never shown, t
   nothing settles is pending, then "not received" after 60 days. An asset without Yahoo data
   expects nothing. Yahoo never creates income: only your imports do.
 
-**After a stock split, correct your purchases**: edit each one bought before it, with the new
-quantity and the new price per share (10 shares at 100 € become 20 at 50 €), and the sales made
-before it the same way. Yahoo rewrites its past dividends per share for the split; with the old
-quantity, the expected amounts would be wrong.
+**After a stock split**, do one of these two things, never both:
+
+- **Record it**: import a row of type `split` with its ratio
+  ([purchases and sales](#purchases-and-sales)). Every account that holds the asset follows. Your
+  purchases keep what you typed, and so do the past values. The page of the asset lists its splits,
+  and can delete them.
+- **Or correct your purchases**: edit each one bought before it, with the new quantity and the new
+  price per share (10 shares at 100 € become 20 at 50 €), and the sales made before it the same way.
+
+A split that only Yahoo knows never changes a quantity. Until you do one of the two, the current value
+and the expected dividends are wrong.
 
 **Bonus shares** ("attribution gratuite"): enter the shares received as a purchase at 0 € on the day of
 the allotment. When there are none, because you were paid in cash, there is nothing to enter but that
@@ -313,8 +320,9 @@ you never used or changed it, gives way to the accounts of the file.
 
 ### Purchases and sales
 
-- Required: `isin`, `name`, `asset_type`, `currency`, `type` (`buy` or `sell`), `trade_date`,
-  `quantity`, `unit_price`, `envelope`. The technical columns of the export are optional.
+- Required: `isin`, `name`, `asset_type`, `currency`, `type` (`buy`, `sell` or `split`),
+  `trade_date`, `quantity`, `unit_price`, `envelope`. The technical columns of the export are
+  optional.
 - `envelope` is the name of an existing account; otherwise the row is blocked until you create or
   import it.
 - Identical rows are counted: what the file has more of than your portfolio is imported. Two
@@ -330,6 +338,21 @@ you never used or changed it, gives way to the accounts of the file.
 - Without a `ticker`, the price of the asset is typed by hand (`manual_price` is 1). The prices
   typed so far are in `typed_prices`, on its first row (`2026-06-01=13.0 2026-11-16=14.1`).
 - An asset already known keeps its name, ticker and other properties.
+
+A row of type `split` records a share split, for every account that holds the asset:
+
+- `ratio`, the last column, is what one share becomes: `60` for 60 shares, `0.1` when ten become one.
+  It is required on such a row and refused on another. A file without a `split` row does not need the
+  column.
+- `isin`, `exchange` and `trade_date` say which asset, and when. `quantity`, `unit_price`, `fees` and
+  `envelope` are not used, and may be empty. A security held on two exchanges needs one row for each.
+- **Every row dated on the day of the split is in the new unit**, its price too: the split comes first
+  on its day.
+- The preview shows the quantity of each account before and after. Pécule does not guess whether you
+  already corrected your purchases: if you did, remove the row, or the split counts twice.
+- Refused: an asset that was not held the day before, another ratio on the same date, or a split that
+  would leave a sale without enough shares. The same split again is a duplicate, never imported.
+- The export holds the splits you recorded, not those of Yahoo.
 
 ### Dividends and other income
 
@@ -489,8 +512,8 @@ tax          = gains * (income tax + social charges on gains)
   the backup of the database holds them.
 - Private mode hides the amounts on the page, not in the printable page nor in the CSV.
 
-In the CSV, the rows `average_purchase` and `average_sale` with the `sale_id` of a `sale` are what
-its average price is made of. Each box is the sum of its rows: `box` for the gross amount or the
+In the CSV, the rows `average_purchase`, `average_split` and `average_sale` with the `sale_id` of a
+`sale` are what its average price is made of. Each box is the sum of its rows: `box` for the gross amount or the
 gain, `credit_box` for the credit, `net_box` for the net amount. The rows of a loss are
 negative; the box holds it without its sign. `to_check` is `asset_type` for a dividend from a security
 that Pécule does not know: it is counted as one from a share, and may be one from a fund.
@@ -525,7 +548,7 @@ app/
   calc.py            portfolio maths (pure)
   gains.py           Total gain, Period gains and points of the chart (pure)
   dividends.py       expected and pending dividends (pure)
-  splits.py          past closes around a share split (pure)
+  splits.py          prices around a share split, recorded or published (pure)
   taxation.py        weighted average price, losses, foreign tax credit (pure)
   box3.py            Dutch notional and actual returns (pure)
   tax_rules.py       tax rules per country and year, with their sources
@@ -540,7 +563,7 @@ app/
   web.py             helpers shared by the routers
   timeutil.py        dates and time zone
   services/          pricing.py (refresh), backfill.py (past prices), fetching.py, fx.py, portfolio.py, lots.py, sales.py,
-                     history.py (replays purchases and sales),
+                     history.py (replays purchases, sales and recorded splits), recorded_splits.py,
                      curves.py (value over time, its parts, period gains), envelopes.py, export.py,
                      csv_file.py (reading any CSV file), import_templates.py,
                      income.py, income_file.py (CSV format), income_import.py (preview, import),
@@ -550,7 +573,7 @@ app/
                      history_lists.py (their groups by year and filters), tax_report.py (the French
                      Tax report), dutch_report.py (the Dutch one), tax_report_file.py and
                      dutch_report_file.py (their CSV)
-  routers/           pages.py, lots.py, sales.py, income.py, imports.py, tax.py, settings.py (Paramètres, Comptes),
+  routers/           pages.py, lots.py, sales.py, splits.py, income.py, imports.py, tax.py, settings.py (Paramètres, Comptes),
                      fragments.py (HTMX)
   templates/, static/  static/js/format.js: texts and formats of the script
   refresh.py         python -m app.refresh
@@ -595,8 +618,11 @@ This report describes the first version, before Envelopes, origins and sales.
 
 ## Known limitations
 
-- Stock splits: until you correct your purchases, or enter the new shares, the current value is wrong.
+- Stock splits: until you record the split, correct your purchases or enter the new shares, the
+  current value is wrong.
   Past prices follow what you typed, by comparing your purchase prices with the closes of the day.
+  A recorded split needs no such comparison. Yahoo must know it for the expected dividends to be
+  right: its past amounts per share are taken as being in today's unit.
   Purchases corrected for a very small allotment (5 % or less) are not recognized: enter such
   shares at 0 €.
 - Beyond 3 months, one close per week is stored: "1A" and "5A" can start from a close a few days

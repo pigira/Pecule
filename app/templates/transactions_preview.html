@@ -32,6 +32,27 @@
     {% set entry = row.entry %}
     {% set form = entry.form %}
     {% set line = row.row.line %}
+    {% if row.is_split %}
+    <tbody class="position">
+      <tr class="position-row">
+        <td data-label="{{ t('Date') }}" class="col-date">{{ form.trade_date | date_fr }}<span class="cell-note">{{ t("ligne {line}", line=line) }}</span></td>
+        <td class="col-asset">
+          <span class="asset-name">{{ row.asset.name if row.asset else entry.name or form.isin }}</span>
+          <span class="cell-note">{{ t("Division de l'action") }} · {{ form.isin }}{% if form.exchange %} · {{ form.exchange }}{% endif %}</span>
+          {% for change in row.split_quantities %}
+          <span class="cell-note">{{ change.envelope_name }}{{ t(" : {details}", details=change.before | qty ~ " → " ~ change.after | qty) }}</span>
+          {% endfor %}
+          {% if row.status == names.NEW %}
+          <span class="income-warning">{{ icon("alert") }}{{ t("Si vous avez déjà corrigé vos achats pour cette division, retirez cette ligne du fichier : elle compterait deux fois.") }}</span>
+          {% endif %}
+        </td>
+        <td data-label="{{ t('Compte') }}" class="col-envelope">{{ t("Tous") }}</td>
+        <td data-label="{{ t('Quantité') }}">× {{ form.ratio | plain }}</td>
+        <td data-label="{{ t('Prix unitaire') }}">÷ {{ form.ratio | plain }}</td>
+        <td data-label="{{ t('Frais') }}"><span aria-hidden="true">—</span><span class="sr-only">{{ t("sans objet") }}</span></td>
+      </tr>
+    </tbody>
+    {% else %}
     <tbody class="position">
       <tr class="position-row">
         <td data-label="{{ t('Date') }}" class="col-date">{{ form.trade_date | date_fr }}<span class="cell-note">{{ t("ligne {line}", line=line) }}</span></td>
@@ -54,6 +75,7 @@
         <td data-label="{{ t('Frais') }}">{{ form.fees | money(form.currency) }}</td>
       </tr>
     </tbody>
+    {% endif %}
     {% endfor %}
   </table>
 </section>

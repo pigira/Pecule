@@ -63,7 +63,7 @@ class SaleRow:
     @property
     def averages_purchases(self) -> bool:
         """With a single purchase, the average and FIFO give the same cost."""
-        return sum(not step.is_sale for step in self.result.steps) > 1
+        return sum(step.kind == taxation.PURCHASE for step in self.result.steps) > 1
 
 
 @dataclass(frozen=True)
@@ -382,7 +382,8 @@ def _sales_of(session: Session, year: int) -> tuple[list[SaleRow], int]:
         sold = [t for t in transactions if t.is_sale and t.trade_date.year == year]
         if not sold:
             continue
-        results = taxation.taxable_sales([_pool_movement(t) for t in transactions])
+        movements = [_pool_movement(t) for t in transactions]
+        results = taxation.taxable_sales(movements + _pool_splits(transactions))
         realized = _realized_pl(transactions)
         for sale in sold:
             result = results[sale.id]
@@ -405,7 +406,19 @@ def _pool_movement(transaction: Transaction) -> taxation.PoolMovement:
         content = taxation.Disposal(transaction.quantity, (amount - transaction.fees) / rate)
     else:
         content = taxation.Purchase(transaction.quantity, (amount + transaction.fees) / rate)
-    return taxation.PoolMovement(transaction.id, transaction.trade_date, content)
+    return taxation.PoolMovement(
+        transaction.id, transaction.trade_date, content, listing=transaction.asset_id
+    )
+
+
+def _pool_splits(transactions: Iterable[Transaction]) -> list[taxation.PoolMovement]:
+    """The recorded Share splits of each listing, for its own shares."""
+    listings = {transaction.asset_id: transaction.asset for transaction in transactions}
+    return [
+        taxation.PoolMovement(move.key, move.trade_date, move.content, listing=asset_id)
+        for asset_id, asset in listings.items()
+        for move in history.split_movements(asset)
+    ]
 
 
 def _realized_pl(transactions: Iterable[Transaction]) -> dict[int, float]:

@@ -858,6 +858,7 @@ th[aria-sort="descending"] .sort::after { content: "↓"; opacity: 1; }
 .facts dt { color: var(--muted); font-size: 0.75rem; font-weight: 600; }
 .facts dd { overflow-wrap: anywhere; }
 .facts .cell-note { white-space: normal; }
+.facts dd:has(> .icon-btn) { display: flex; align-items: center; gap: 4px; } /* a Share split and its delete button */
 
 .lot-envelope { display: block; color: var(--muted); font-size: 0.6875rem; }
 

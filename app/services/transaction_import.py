@@ -1,7 +1,10 @@
-"""Importing purchases and Sales: what each row of the file would become (the plan, shown as a
-preview, which writes nothing), then saving it. Works like income_import.py.
+"""Importing purchases, Sales and Share splits: what each row of the file would become
+(the plan, shown as a preview, which writes nothing), then saving it. Works like income_import.py.
 
 An Asset already known keeps its properties: the file only describes the new ones.
+
+A Share split is about an Asset in every Envelope. Nothing says whether the purchases before it
+were already corrected by hand: the preview shows the quantities before and after.
 """
 
 import hashlib
@@ -9,7 +12,7 @@ from bisect import bisect_right
 from collections import Counter, defaultdict
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, timedelta
 from itertools import accumulate
 from threading import Lock
 
@@ -19,13 +22,14 @@ from sqlalchemy.orm import Session, joinedload
 from app import calc
 from app.calc import EUR
 from app.config import Settings
-from app.i18n import t
-from app.models import Asset, Envelope, PriceHistory, Transaction
+from app.formatting import format_quantity
+from app.i18n import name_key, t
+from app.models import Asset, Envelope, PriceHistory, RecordedSplit, Transaction
 from app.providers.base import FxProvider, FxQuote
 from app.services import history, income, lots, pricing, transaction_file
 from app.services.csv_file import FileRow
 from app.services.fx import rates_for_import
-from app.services.transaction_file import TransactionEntry
+from app.services.transaction_file import Entry, SplitEntry, TransactionEntry
 from app.timeutil import local_today, utc_now
 
 # What becomes of a row.
@@ -33,7 +37,7 @@ NEW = "new"
 DUPLICATE = "duplicate"  # another row of the file, id included, repeated: only if ticked
 KNOWN = "known"  # one of the copies already stored: imported only if ticked
 BLOCKED = "blocked"  # its Envelope does not exist
-REFUSED = "refused"  # invalid, or a Sale above the Open quantity
+REFUSED = "refused"  # invalid, a Sale above the Open quantity, a split of nothing
 
 ACCEPT_CHOICE = "accept:"  # + line, present when ticked: name of a choice in the preview page
 
@@ -41,9 +45,18 @@ Key = tuple[object, ...]
 Listing = tuple[str, str]  # ISIN and exchange
 
 
+@dataclass(frozen=True)
+class SplitQuantity:
+    """What a Share split makes of one Position."""
+
+    envelope_name: str
+    before: float
+    after: float
+
+
 @dataclass
 class PlannedRow:
-    row: FileRow[TransactionEntry]
+    row: FileRow[Entry]
     status: str
     envelope: Envelope | None = None
     asset: Asset | None = None  # None: created by the import
@@ -52,10 +65,16 @@ class PlannedRow:
     stored_copies: int = 0
     is_copy: bool = False  # it can be ticked, and still is one once refused for being in excess
     is_accepted: bool = False  # a copy that is ticked
+    # Of a new split, by name of Envelope.
+    split_quantities: list[SplitQuantity] = field(default_factory=list)
 
     @property
-    def entry(self) -> TransactionEntry | None:
+    def entry(self) -> Entry | None:
         return self.row.entry
+
+    @property
+    def is_split(self) -> bool:
+        return isinstance(self.entry, SplitEntry)
 
     @property
     def will_be_imported(self) -> bool:
@@ -77,7 +96,8 @@ class ImportPlan:
     def signature(self) -> str:
         """Changes with anything that was shown, except what is ticked: that needs no second
         look, unless it changes what becomes of another row. The copies already stored count,
-        so that the same confirmation sent twice does not add a ticked row twice."""
+        so that the same confirmation sent twice does not add a ticked row twice. So do the
+        quantities around a split, which ticking a purchase may change."""
         shown = [
             (
                 row.row.line,
@@ -85,6 +105,7 @@ class ImportPlan:
                 row.envelope and row.envelope.id,
                 row.asset and row.asset.id,
                 row.stored_copies,
+                row.split_quantities,
             )
             for row in self.rows
         ]
@@ -105,7 +126,7 @@ def plan_import(
     # The currency of each listing: as stored, or that of its first valid purchase in the file.
     currencies = {listing: asset.currency for listing, asset in assets.items()}
     for entry in (row.entry for row in file_rows):
-        if entry is None or entry.is_sale:
+        if not isinstance(entry, TransactionEntry) or entry.is_sale:
             continue
         envelope = envelopes.get(entry.envelope_name)
         if envelope is not None and not _is_before_opening(entry, envelope):
@@ -121,6 +142,9 @@ def plan_import(
         entry = row.entry
         if entry is None:
             planned.append(PlannedRow(row, REFUSED, reason=row.error))
+            continue
+        if isinstance(entry, SplitEntry):
+            planned.append(PlannedRow(row, NEW, asset=assets.get(entry.listing)))
             continue
         envelope = envelopes.get(entry.envelope_name)
         if envelope is None:
@@ -139,7 +163,12 @@ def plan_import(
         copies[_key(envelope.id, entry)].append(plan)
     for key, rows in copies.items():
         _count_copies(rows, stored[key])
-    _refuse_oversold(planned)
+    splits = [row for row in planned if row.is_split]
+    _recognise_splits(splits)
+    positions = _positions(planned)
+    _refuse_groupings(splits, positions)
+    _refuse_oversold(positions, splits)
+    _show_quantities(splits, positions)
     return ImportPlan(planned)
 
 
@@ -217,72 +246,190 @@ def _warnings(plan: PlannedRow, currencies: dict[Listing, str]) -> list[str]:
     return []
 
 
-def _refuse_oversold(planned: list[PlannedRow]) -> None:
+# ---- what the rows do to each Position ------------------------------------------
+
+
+@dataclass
+class _Position:
+    """One Asset in one Envelope: what is stored of it, and the rows of the file about it."""
+
+    envelope: Envelope
+    stored: list[calc.Movement]  # with the recorded splits of the Asset
+    rows: list[PlannedRow] = field(default_factory=list)  # purchases and Sales
+
+    def movements(
+        self, splits: list[PlannedRow], *, with_new_sales: bool = True
+    ) -> list[calc.Movement]:
+        """Once the rows that will be imported are. `splits`: those of the Asset."""
+        trades = [row for row in self.rows if with_new_sales or not row.entry.is_sale]
+        added = [_movement(row) for row in splits + trades if row.will_be_imported]
+        return self.stored + added
+
+
+_Positions = dict[Listing, dict[int, _Position]]  # by id of Envelope
+
+
+def _positions(planned: list[PlannedRow]) -> _Positions:
+    """Those of every Asset that the file is about, in every Envelope."""
+    positions: _Positions = defaultdict(dict)
+    listed = [row for row in planned if row.is_split or row.envelope is not None]
+    for listing, asset in {row.entry.listing: row.asset for row in listed if row.asset}.items():
+        splits = history.split_movements(asset)
+        by_envelope: dict[Envelope, list[Transaction]] = defaultdict(list)
+        for transaction in asset.transactions:
+            by_envelope[transaction.envelope].append(transaction)
+        for envelope in {**by_envelope, **{r.envelope: [] for r in listed if r.envelope}}:
+            trades = history.trade_movements(by_envelope.get(envelope, []))
+            positions[listing][envelope.id] = _Position(envelope, splits + trades)
+    for row in listed:
+        if row.envelope is not None:
+            new = _Position(row.envelope, [])
+            positions[row.entry.listing].setdefault(row.envelope.id, new).rows.append(row)
+    return positions
+
+
+def _recognise_splits(splits: list[PlannedRow]) -> None:
+    """An Asset has one split a day: the same one again is a duplicate, never imported, and
+    another ratio is refused."""
+    known: dict[tuple[Listing, date], tuple[float, str]] = {}  # ratio, and what a copy of it is
+    for row in splits:
+        for split in row.asset.recorded_splits if row.asset else []:
+            known[row.entry.listing, split.split_date] = split.ratio, KNOWN
+    for row in splits:
+        form = row.entry.form
+        key = row.entry.listing, form.trade_date
+        if key not in known:
+            known[key] = form.ratio, DUPLICATE
+            continue
+        ratio, status = known[key]
+        if round(ratio, 8) == round(form.ratio, 8):
+            row.status = status
+        else:
+            row.status = REFUSED
+            row.reason = t(
+                "Une division avec un autre ratio est déjà connue à cette date : {ratio}",
+                ratio=format_quantity(ratio),
+            )
+
+
+def _refuse_groupings(splits: list[PlannedRow], positions: _Positions) -> None:
+    """Refuse a split that would leave a stored Sale without enough shares, as one that groups
+    them can."""
+    accepted: dict[Listing, list[PlannedRow]] = defaultdict(list)
+    for row in _by_date(splits):
+        of_asset = accepted[row.entry.listing]
+        for position in positions[row.entry.listing].values():
+            movements = position.movements([*of_asset, row], with_new_sales=False)
+            oversold = calc.allocate(movements).oversold
+            if oversold:
+                row.status = REFUSED
+                error = history.oversold_error(oversold, _movement(row).key)
+                row.reason = error.private_message
+                break
+        else:
+            of_asset.append(row)
+
+
+def _show_quantities(splits: list[PlannedRow], positions: _Positions) -> None:
+    """What each new split makes of the shares held the day before, in each Envelope. Refuse one
+    that finds none: it changes nothing, so that no other row depended on it."""
+    for row in _by_date(splits):
+        form = row.entry.form
+        own = [other for other in splits if other.entry.listing == row.entry.listing]
+        for position in positions[row.entry.listing].values():
+            quantities = calc.open_quantities(position.movements(own))
+            before = calc.last_at(quantities, form.trade_date - timedelta(days=1))
+            if before:
+                after = before * form.ratio
+                shown = SplitQuantity(position.envelope.name, before, after)
+                row.split_quantities.append(shown)
+        row.split_quantities.sort(key=lambda quantity: name_key(quantity.envelope_name))
+        if not row.split_quantities:
+            row.status = REFUSED
+            row.reason = t("Aucune action de cet actif n'est détenue la veille de cette date")
+
+
+def _by_date(splits: list[PlannedRow]) -> list[PlannedRow]:
+    """Those that would be imported, the oldest first."""
+    new = [row for row in splits if row.will_be_imported]
+    return sorted(new, key=lambda row: row.entry.form.trade_date)
+
+
+def _refuse_oversold(positions: _Positions, splits: list[PlannedRow]) -> None:
     """Refuse the Sales that would exceed the Open quantity at their date, or make a stored one
     exceed it. The rows to import are judged together with what is stored."""
-    positions: dict[tuple[Listing, int], list[PlannedRow]] = defaultdict(list)
-    for row in planned:
-        if row.will_be_imported:
-            positions[row.entry.listing, row.envelope.id].append(row)
-    for (_, envelope_id), rows in positions.items():
-        sales = [row for row in rows if row.entry.is_sale]
-        if not sales:
-            continue
-        asset = rows[0].asset
-        stored = [
-            transaction
-            for transaction in (asset.transactions if asset else [])
-            if transaction.envelope_id == envelope_id
-        ]
-        lots = [_movement(row) for row in rows if not row.entry.is_sale]
-        room = _Room(history.movements(stored) + lots)
-        # One by one, the oldest first: only those in excess are refused.
-        for row in sorted(sales, key=lambda row: row.entry.form.trade_date):
-            movement = _movement(row)
-            oversold = room.sell(movement)
-            if oversold is not None:
-                row.status = REFUSED
-                error = history.oversold_error([oversold], movement.key)
-                row.reason = error.private_message
+    for listing, by_envelope in positions.items():
+        own_splits = [row for row in splits if row.entry.listing == listing]
+        for position in by_envelope.values():
+            sales = [r for r in position.rows if r.entry.is_sale and r.will_be_imported]
+            if not sales:
+                continue
+            room = _Room(position.movements(own_splits, with_new_sales=False))
+            # One by one, the oldest first: only those in excess are refused.
+            for row in sorted(sales, key=lambda row: row.entry.form.trade_date):
+                movement = _movement(row)
+                oversold = room.sell(movement)
+                if oversold is not None:
+                    row.status = REFUSED
+                    error = history.oversold_error([oversold], movement.key)
+                    row.reason = error.private_message
 
 
 class _Room:
     """What can still be sold of a Position, whose Sales are added the oldest first. The same
-    answer as calc.allocate, without replaying the whole Position for each of them."""
+    answer as calc.allocate, without replaying the whole Position for each of them.
+
+    A Share split between two Sales changes the unit of their quantities. Everything here is in
+    the last unit, the one that every split leads to, so that they can be added up."""
 
     def __init__(self, movements: list[calc.Movement]) -> None:
         self._movements = calc.in_fifo_order(movements)
         self._days = [movement.trade_date for movement in self._movements]
-        self._held: list[float] = []  # after each movement
+        self._splits = [
+            (movement.trade_date, movement.content.ratio)
+            for movement in self._movements
+            if isinstance(movement.content, calc.Split)
+        ]
+        # After each movement: what is held, plus the tolerance of a quantity on its day.
+        self._held: list[float] = []
         held = 0.0
         for movement in self._movements:
-            quantity = movement.content.quantity
-            held += quantity if isinstance(movement.content, calc.Lot) else -quantity
-            if abs(held) <= calc.QUANTITY_TOLERANCE:
+            content, unit = movement.content, self._unit(movement.trade_date)
+            if isinstance(content, calc.Lot):
+                held += content.quantity * unit
+            elif isinstance(content, calc.Sale):
+                held -= content.quantity * unit
+            tolerance = calc.QUANTITY_TOLERANCE * unit
+            if abs(held) <= tolerance:
                 held = 0.0  # drops float residues
-            self._held.append(held)
+            self._held.append(held + tolerance)
         # The least that is held from each movement on.
         self._least = list(accumulate(reversed(self._held), min))[::-1]
         self._sold = 0.0  # by the Sales added so far: none is later than the next one
 
+    def _unit(self, day: date) -> float:
+        """What one share of `day` has become in the last unit."""
+        return calc.ratio_after(self._splits, day)
+
     def sell(self, sale: calc.Movement) -> calc.Movement | None:
         """Add this Sale; or, when there is not enough for it, the first Sale left without
         enough shares: this one, or a stored one that comes after it."""
-        needed = self._sold + sale.content.quantity - calc.QUANTITY_TOLERANCE
+        sold = self._sold + sale.content.quantity * self._unit(sale.trade_date)
         after = bisect_right(self._days, sale.trade_date)
-        held = self._held[after - 1] if after else 0.0
-        if held < needed:
+        if not after or self._held[after - 1] < sold:
             return sale
-        if after < len(self._least) and self._least[after] < needed:
+        if after < len(self._least) and self._least[after] < sold:
             later = range(after, len(self._held))
-            return self._movements[next(n for n in later if self._held[n] < needed)]
-        self._sold += sale.content.quantity
+            return self._movements[next(n for n in later if self._held[n] < sold)]
+        self._sold = sold
         return None
 
 
 def _movement(row: PlannedRow) -> calc.Movement:
-    kind = calc.Sale if row.entry.is_sale else calc.Lot
-    return history.movement_of_form(("line", row.row.line), row.entry.form, kind)
+    key, entry = ("line", row.row.line), row.entry
+    if isinstance(entry, SplitEntry):
+        return calc.Movement(key, entry.form.trade_date, calc.Split(entry.form.ratio))
+    return history.movement_of_form(key, entry.form, calc.Sale if entry.is_sale else calc.Lot)
 
 
 # ---- saving --------------------------------------------------------------------
@@ -310,7 +457,7 @@ def run_import(
         needed = {
             (row.entry.form.currency, row.entry.form.trade_date)
             for row in plan.to_import
-            if row.entry.needs_rate
+            if not row.is_split and row.entry.needs_rate
         }
         # First every rate: looking one up commits it to the cache.
         rates = rates_for_import(session, fx_provider, settings, needed)
@@ -328,13 +475,17 @@ def _save(
     plan: ImportPlan,
     rates: dict[tuple[str, date], FxQuote],
 ) -> None:
-    rows = plan.to_import
+    rows = [row for row in plan.to_import if not row.is_split]
     created = _create_assets(session, rows)
     _store_typed_prices(session, plan, created)
     # In the order of the file, which breaks the ties of a day.
     for row in rows:
         asset = row.asset or created[row.entry.listing]
         session.add(_transaction(row, asset, rates))
+    for row in plan.to_import:
+        if row.is_split:
+            asset, form = row.asset or created[row.entry.listing], row.entry.form
+            session.add(RecordedSplit(asset=asset, split_date=form.trade_date, ratio=form.ratio))
     positions = {
         (asset.id, row.envelope.id): (asset, row.envelope)
         for row in rows
@@ -382,7 +533,7 @@ def _store_typed_prices(session: Session, plan: ImportPlan, created: dict[Listin
     assets = created | {row.entry.listing: row.asset for row in plan.to_import if row.asset}
     typed: dict[Listing, dict[date, float]] = defaultdict(dict)
     for entry in (row.entry for row in plan.rows):
-        if entry is not None and entry.typed_prices:
+        if isinstance(entry, TransactionEntry) and entry.typed_prices:
             typed[entry.listing].update(entry.typed_prices)
     for listing, asset in assets.items():
         if not asset.manual_price or listing not in typed:

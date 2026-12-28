@@ -12,8 +12,7 @@ from app import calc, gains
 from app.calc import EUR
 from app.config import Settings
 from app.i18n import N_, t
-from app.models import Asset, FxRate, Income, PriceHistory, ShareSplitEvent, Transaction
-from app.providers.base import ShareSplit
+from app.models import Asset, FxRate, Income, PriceHistory, Transaction
 from app.services import backfill, history, pricing
 from app.splits import Close, Trade, match_quantities
 from app.timeutil import local_today
@@ -335,7 +334,7 @@ def stored_prices(
     session: Session, assets: Iterable[Asset]
 ) -> dict[int, list[tuple[date, float, bool]]]:
     """(day, price in the asset currency, whether it was typed) by Asset, oldest first. Around
-    a split, the prices are in the unit of the quantities (app/splits.py)."""
+    a split, the prices are in the unit of the quantities of their day (app/splits.py)."""
     by_id = {asset.id: asset for asset in assets}
     statement = (
         select(
@@ -356,23 +355,19 @@ def stored_prices(
         stored.setdefault(asset_id, []).append((day, price, is_typed))
         # A typed price is that of its day, whenever it was typed.
         read_on = day if is_typed else fetched_at.date()
-        closes.setdefault(asset_id, []).append(Close(day, price, read_on))
+        closes.setdefault(asset_id, []).append(Close(day, price, read_on, is_typed))
 
-    for asset_id, splits in _stored_splits(session).items():
+    for asset_id, published in pricing.published_splits(session).items():
         if asset_id in stored:
-            prices = match_quantities(closes[asset_id], splits, market_prices(by_id[asset_id]))
+            asset = by_id[asset_id]
+            prices = match_quantities(
+                closes[asset_id], published, market_prices(asset), history.recorded_splits(asset)
+            )
             stored[asset_id] = [
                 (day, price, is_typed)
                 for (day, _, is_typed), price in zip(stored[asset_id], prices, strict=True)
             ]
     return stored
-
-
-def _stored_splits(session: Session) -> dict[int, list[ShareSplit]]:
-    splits: dict[int, list[ShareSplit]] = {}
-    for row in session.scalars(select(ShareSplitEvent).order_by(ShareSplitEvent.ex_date)):
-        splits.setdefault(row.asset_id, []).append(ShareSplit(row.ex_date, row.ratio))
-    return splits
 
 
 def market_prices(asset: Asset) -> list[Trade]:
@@ -413,7 +408,8 @@ def _known_prices(
     others |= {day: price for day, price, is_typed in stored if is_typed and day < today}
     if now_worth is not None:
         (quoted if is_quoted else others)[today] = now_worth.price
-    return calc.KnownValues(sorted(quoted.items()), sorted(others.items()), is_quoted)
+    splits = history.split_ratios(asset)
+    return calc.KnownValues(sorted(quoted.items()), sorted(others.items()), is_quoted, splits)
 
 
 def _known_rates(

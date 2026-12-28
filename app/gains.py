@@ -20,7 +20,9 @@ from app.calc import (
     KnownValues,
     Lot,
     Movement,
+    Sale,
     Series,
+    Split,
     allocate,
     days_to_keep,
     in_fifo_order,
@@ -155,7 +157,13 @@ class Holdings:
 
     @cached_property
     def _trade_days(self) -> set[date]:
-        return {move.trade_date for position in self.positions for move in position.movements}
+        """Not those of the Share splits: they change neither the value nor what was paid in."""
+        return {
+            move.trade_date
+            for position in self.positions
+            for move in position.movements
+            if not isinstance(move.content, Split)
+        }
 
     @cached_property
     def _income_so_far(self) -> Series:
@@ -278,9 +286,11 @@ def _net_contributions(
         content = movement.content
         if isinstance(content, Lot):
             total += 0.0 if movement.key in linked_lots else content.cost_eur
-        else:
+        elif isinstance(content, Sale):
             # Not from the Sale itself: only the quantity that was held counts as sold.
             total -= realized[movement.key].proceeds_eur
+        else:
+            continue
         by_date[movement.trade_date] = total
     return list(by_date.items())
 

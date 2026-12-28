@@ -113,6 +113,20 @@ def is_in_future(value: date, info: ValidationInfo) -> bool:
     return value > ((info.context or {}).get("today") or date.today())
 
 
+def check_isin(value: Any) -> str:
+    isin = normalize_isin(str(value or ""))
+    if len(isin) != 12:
+        raise ValueError(t("Un ISIN compte 12 caractères"))
+    if not is_valid_isin(isin):
+        raise ValueError(t("ISIN invalide (clé de contrôle incorrecte)"))
+    return isin
+
+
+def clean_code(value: Any) -> str:
+    """A ticker or an exchange."""
+    return str(value or "").strip().upper()[:30]
+
+
 class LotForm(BaseModel):
     """A purchase as submitted by the form, after validation.
 
@@ -144,12 +158,7 @@ class LotForm(BaseModel):
     @field_validator("isin", mode="before")
     @classmethod
     def _check_isin(cls, value: Any) -> str:
-        isin = normalize_isin(str(value or ""))
-        if len(isin) != 12:
-            raise ValueError(t("Un ISIN compte 12 caractères"))
-        if not is_valid_isin(isin):
-            raise ValueError(t("ISIN invalide (clé de contrôle incorrecte)"))
-        return isin
+        return check_isin(value)
 
     @field_validator("name", mode="before")
     @classmethod
@@ -173,7 +182,7 @@ class LotForm(BaseModel):
     @field_validator("ticker", "exchange", mode="before")
     @classmethod
     def _upper(cls, value: Any) -> str:
-        return str(value or "").strip().upper()[:30]
+        return clean_code(value)
 
     @field_validator("ticker")
     @classmethod
@@ -297,6 +306,29 @@ class SaleForm(BaseModel):
     @classmethod
     def _not_negative(cls, value: float) -> float:
         return check_not_negative(value)
+
+
+class SplitForm(BaseModel):
+    """A Share split, as a row of a file gives it: of a listing, whatever the Envelopes."""
+
+    isin: Annotated[str, BeforeValidator(check_isin)]
+    exchange: Annotated[str, BeforeValidator(clean_code)] = ""
+    trade_date: DateInput
+    ratio: RequiredDecimal  # shares after for one before
+
+    @field_validator("trade_date")
+    @classmethod
+    def _not_in_future(cls, value: date, info: ValidationInfo) -> date:
+        if is_in_future(value, info):
+            raise ValueError(t("La date d'une division ne peut pas être dans le futur"))
+        return value
+
+    @field_validator("ratio")
+    @classmethod
+    def _changes_something(cls, value: float) -> float:
+        if value == 1:
+            raise ValueError(t("Doit être différent de 1"))
+        return check_positive(value)
 
 
 class EnvelopeForm(BaseModel):

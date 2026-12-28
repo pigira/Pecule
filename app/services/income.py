@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.i18n import N_
 from app.models import Asset, Envelope, Income, Transaction
-from app.services import history
+from app.services import history, recorded_splits
 
 TYPE_LABELS = {
     "dividende": N_("Dividende"),
@@ -31,6 +31,7 @@ def delete_income(session: Session, income: Income) -> None:
     lot = income.lot if income.lot_created else None
     if lot is not None:
         history.check_delete(session, lot)
+        recorded_splits.forget_without(session, lot)
     session.delete(income)
     session.flush()  # the Lot is referenced until then
     if lot is not None:

@@ -121,6 +121,11 @@ class Asset(Base):
         cascade="all, delete-orphan",
         order_by="Transaction.trade_date, Transaction.id",
     )
+    recorded_splits: Mapped[list["RecordedSplit"]] = relationship(
+        back_populates="asset",
+        cascade="all, delete-orphan",
+        order_by="RecordedSplit.split_date",
+    )
 
 
 class Transaction(Base):
@@ -266,6 +271,26 @@ class FxRate(Base):
     @hybrid_property
     def is_backfilled(self) -> bool:
         return self.source.endswith(BACKFILL_SUFFIX)
+
+
+class RecordedSplit(Base):
+    """A Share split of an Asset, in every Envelope that holds it, as recorded by the owner. The
+    Lots keep what was typed: it is applied when their history is replayed (docs/adr/0005). Not to
+    be confused with ShareSplitEvent, which the provider publishes and which changes no quantity."""
+
+    __tablename__ = "recorded_splits"
+    __table_args__ = (
+        UniqueConstraint("asset_id", "split_date", name="uq_recorded_splits_asset_date"),
+        CheckConstraint("ratio > 0 and ratio != 1", name="ck_recorded_splits_ratio"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    asset_id: Mapped[int] = mapped_column(ForeignKey("assets.id"))
+    split_date: Mapped[date] = mapped_column(Date)  # from this day on, its rows included
+    ratio: Mapped[float] = mapped_column(Float)  # shares after for one before
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)
+
+    asset: Mapped[Asset] = relationship(back_populates="recorded_splits")
 
 
 class ShareSplitEvent(Base):

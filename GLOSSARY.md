@@ -121,7 +121,7 @@ A dividend received as shares instead of cash. It is Income, and it also creates
 _Avoid_: Scrip, capitalized dividend
 
 **Share split**:
-More shares for the same value, a split or an allotment of bonus shares: from one day on, each share becomes `ratio` shares. It is no gain, and the total cost of the Lots does not change. The fraction of a share paid in cash is a Compensation.
+More shares for the same value, a split or an allotment of bonus shares: from one day on, each share becomes `ratio` shares. It is no gain, and the total cost of the Lots does not change. The fraction of a share paid in cash is a Compensation. Once recorded, it applies to every Envelope that holds the Asset, first of all on its day, and the Lots keep what was typed; one that only the price provider publishes changes no quantity. Called "Division de l'action" in the interface.
 _Avoid_: Division, free shares
 
 **Fee in units**:

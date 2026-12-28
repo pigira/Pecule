@@ -13,7 +13,7 @@ from app import APP_NAME
 from app.config import Settings, get_settings
 from app.db import init_db, make_engine, make_session_factory
 from app.providers import build_fx_provider, build_price_provider
-from app.routers import fragments, imports, income, lots, pages, sales, tax
+from app.routers import fragments, imports, income, lots, pages, sales, splits, tax
 from app.routers import settings as settings_pages  # `settings` is the configuration below
 from app.security import SameOriginMiddleware
 from app.services import backfill, expected, pricing
@@ -53,6 +53,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(pages.router)
     app.include_router(lots.router)
     app.include_router(sales.router)
+    app.include_router(splits.router)
     app.include_router(income.router)
     app.include_router(imports.router)
     app.include_router(tax.router)

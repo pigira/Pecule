@@ -33,7 +33,8 @@ SETTLES_WITHIN = timedelta(days=120)
 NOT_RECEIVED_AFTER = timedelta(days=60)
 SMALLEST_PAYMENT = 0.005  # below: zero, but for the float residues of a cancellation
 
-# What a Position held from each date on which it changed, oldest first (calc.open_quantities).
+# What a Position held from each date on which it changed, oldest first (calc.open_quantities),
+# all in the unit of the amounts per share: that of today (calc.in_last_unit).
 Quantities = Sequence[tuple[date, float]]
 
 

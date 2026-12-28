@@ -7,7 +7,7 @@ from app.config import Settings
 from app.i18n import name_key, t
 from app.models import Asset, Envelope, Transaction
 from app.schemas import LotForm
-from app.services import backfill, expected, history, income, pricing
+from app.services import backfill, expected, history, income, pricing, recorded_splits
 from app.services.errors import FormError
 
 
@@ -100,6 +100,7 @@ def delete_lot(session: Session, transaction: Transaction) -> None:
     it simply disappears from the positions and stays available for autocomplete."""
     _check_not_linked(transaction)
     history.check_delete(session, transaction)
+    recorded_splits.forget_without(session, transaction)
     session.delete(transaction)
     session.commit()
 
@@ -184,7 +185,11 @@ def _apply_asset_fields(
         # Manual prices are typed in the major unit. Re-express the last quote
         # (e.g. 8250 pence) in that unit (82.50 pounds), as today's price.
         last_price = pricing.latest_prices(session).get(asset.id)
-        scaled_price = last_price.price * asset.price_scale if last_price else None
+        scaled_price = None
+        if last_price is not None:
+            published = pricing.published_splits(session).get(asset.id, [])
+            raw_price = pricing.raw_price_today(last_price, asset, published)
+            scaled_price = raw_price * asset.price_scale
         pricing.set_price_scale(session, asset, 1.0)
         if scaled_price is not None:
             pricing.set_manual_price(session, asset, scaled_price, settings)

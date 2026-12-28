@@ -17,6 +17,7 @@ from app.config import Settings
 from app.formatting import format_date, format_datetime
 from app.i18n import N_, name_key, t
 from app.models import ORIGINS, Asset, Envelope, FxRate, Income, PriceHistory, Transaction
+from app.providers.base import ShareSplit
 from app.services import curves, envelopes, history, pricing
 from app.services.fx import rate_reference_time
 from app.services.income import all_income
@@ -41,6 +42,28 @@ class LotView:
     transaction: Transaction  # as entered: its quantity is the original one
     # On the remaining quantity. None: sold in full (only the page of an Asset shows it).
     result: calc.LotResult | None
+    # What one share bought has become, through the Share splits recorded since. 1 for a Lot sold
+    # in full, shown as it was bought.
+    split_ratio: float = 1.0
+
+    @property
+    def is_split(self) -> bool:
+        return self.split_ratio != 1.0
+
+    # In the unit of what is left of it:
+
+    @property
+    def quantity_bought(self) -> float:
+        return self.transaction.quantity * self.split_ratio
+
+    @property
+    def unit_price(self) -> float:
+        return self.transaction.unit_price / self.split_ratio
+
+    @property
+    def market_price(self) -> float | None:
+        price = self.transaction.market_price
+        return None if price is None else price / self.split_ratio
 
 
 @dataclass(frozen=True)
@@ -352,6 +375,7 @@ def build_portfolio(
     positions table to the lots of that origin."""
     now = now or utc_now()
     prices = pricing.latest_prices(session)
+    published_splits = pricing.published_splits(session)
     rates = pricing.latest_fx_rates(session)
 
     assets = pricing.held_assets(session)
@@ -361,6 +385,7 @@ def build_portfolio(
             asset,
             distinct_label(asset, assets),
             prices.get(asset.id),
+            published_splits.get(asset.id, []),
             rates.get(asset.currency),
             settings,
             now,
@@ -482,6 +507,7 @@ def _build_position(
     asset: Asset,
     label: str,
     price_row: PriceHistory | None,
+    published_splits: list[ShareSplit],
     fx_row: FxRate | None,
     settings: Settings,
     now: datetime,
@@ -494,7 +520,7 @@ def _build_position(
     )
 
     raw_price = _current_raw_price(
-        asset, price_row, latest_lot, settings, now, stale_after, warnings
+        asset, price_row, published_splits, latest_lot, settings, now, stale_after, warnings
     )
     fx_rate_now = _current_fx_rate(asset, fx_row, latest_lot, settings, now, stale_after, warnings)
     market = calc.Market(
@@ -503,7 +529,7 @@ def _build_position(
 
     # Should a purchase rate be missing, today's rate shows a neutral FX effect.
     lots = [
-        LotView(transaction, calc.compute_lot(remaining, market))
+        LotView(transaction, calc.compute_lot(remaining, market), _ratio_since(transaction))
         for transaction, remaining in history.open_lots(asset, fallback_rate=fx_rate_now)
     ]
     quantities: dict[Envelope, float] = {}
@@ -523,23 +549,31 @@ def _build_position(
     )
 
 
+def _ratio_since(lot: Transaction) -> float:
+    """What one share of this Lot has become since it was bought."""
+    return calc.ratio_after(history.split_ratios(lot.asset), lot.trade_date)
+
+
 def _current_raw_price(
     asset: Asset,
     price_row: PriceHistory | None,
+    published_splits: list[ShareSplit],
     latest_lot: Transaction,
     settings: Settings,
     now: datetime,
     stale_after: timedelta,
     warnings: list[str],
 ) -> float:
-    """Latest cached quote; when there is none at all, the last purchase price."""
+    """Latest cached quote; when there is none at all, the last purchase price. In the unit of
+    today's quantities, even when it dates from before a recorded Share split."""
     if price_row is None:
         if not asset.manual_price:
             warnings.append(t("Aucun cours disponible : valorisé au dernier prix d'achat"))
         # unit_price is in the asset currency; a raw price is in the quoted unit.
-        raw_price = latest_lot.unit_price / asset.price_scale
+        price = latest_lot.unit_price / _ratio_since(latest_lot)
+        raw_price = price / asset.price_scale
     else:
-        raw_price = price_row.price
+        raw_price = pricing.raw_price_today(price_row, asset, published_splits)
         # A manual price is as fresh as its owner wants it to be: never flagged.
         if not asset.manual_price and now - price_row.fetched_at > stale_after:
             when = format_datetime(price_row.fetched_at, settings.display_timezone)

@@ -1,5 +1,6 @@
-"""One row of the CSV file of purchases and Sales, in the format of the export (export.py).
-Nothing here knows the database; what a row becomes is decided in transaction_import.py."""
+"""One row of the CSV file of purchases, Sales and Share splits, in the format of the export
+(export.py). Nothing here knows the database; what a row becomes is decided in
+transaction_import.py."""
 
 from dataclasses import dataclass
 from datetime import date
@@ -9,7 +10,7 @@ from pydantic import ValidationError
 from app.calc import EUR
 from app.i18n import t
 from app.providers.base import parse_currency_input, quoted_currency_code
-from app.schemas import LotForm, SaleForm
+from app.schemas import LotForm, SaleForm, SplitForm
 from app.services.csv_file import Cells, FileRow, read_rows, why_invalid
 
 # The others may be missing: a template has no technical column, an older export fewer columns.
@@ -28,7 +29,7 @@ REQUIRED_COLUMNS = [
 
 @dataclass(frozen=True)
 class TransactionEntry:
-    """A valid row."""
+    """A valid row about a purchase or a Sale."""
 
     is_sale: bool
     envelope_name: str
@@ -47,18 +48,37 @@ class TransactionEntry:
         return self.form.isin, self.form.exchange
 
 
-def read(text: str, today: date) -> list[FileRow[TransactionEntry]]:
+@dataclass(frozen=True)
+class SplitEntry:
+    """A valid row about a Share split. It names an Asset, and no Envelope: it is about them all."""
+
+    form: SplitForm
+    name: str  # as in the file
+
+    @property
+    def listing(self) -> tuple[str, str]:
+        return self.form.isin, self.form.exchange
+
+
+Entry = TransactionEntry | SplitEntry
+
+
+def read(text: str, today: date) -> list[FileRow[Entry]]:
     """Every row, valid or not. Raises FormError when it is not such a file."""
     return read_rows(text, REQUIRED_COLUMNS, "envelope", lambda cells: _entry(cells, today))
 
 
-def _entry(cells: Cells, today: date) -> TransactionEntry:
+def _entry(cells: Cells, today: date) -> Entry:
     """Raises ValueError, with a message to show, when the row is invalid."""
     kind = cells.text("type").lower()
+    if kind == "split":
+        return _split_entry(cells, today)
     if kind not in ("buy", "sell"):
         raise ValueError(t("Type inconnu : « {type} »", type=cells.text("type")))
     if not cells.text("envelope"):
         raise ValueError(t("Compte manquant"))
+    if cells.text("ratio"):
+        raise ValueError(t("« ratio » ne vaut que pour une ligne de type « split »"))
     currency = _quoted_currency(cells)
     rate = cells.real("fx_rate")
     needs_rate = rate is None and parse_currency_input(currency)[0] != EUR
@@ -107,6 +127,22 @@ def _entry(cells: Cells, today: date) -> TransactionEntry:
         espp_discount_pct=discount,
         typed_prices=_typed_prices(cells, today),
     )
+
+
+def _split_entry(cells: Cells, today: date) -> SplitEntry:
+    if not cells.text("ratio"):
+        raise ValueError(t("« ratio » manquant : le nombre d'actions que devient chaque action"))
+    values = {
+        "isin": cells.text("isin"),
+        "exchange": cells.text("exchange"),
+        "trade_date": cells.day("trade_date"),
+        "ratio": cells.real("ratio"),
+    }
+    try:
+        form = SplitForm.model_validate(values, context={"today": today})
+    except ValidationError as exc:
+        raise ValueError(why_invalid(exc)) from None
+    return SplitEntry(form, cells.text("name"))
 
 
 def _quoted_currency(cells: Cells) -> str:

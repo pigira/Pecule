@@ -32,6 +32,9 @@ allocation is derived from the whole history by `allocate`, never stored. A Lot 
 part is cut in proportion to quantity, purchase fees included; the fees of a Sale are
 shared the same way between the Lots it consumes, and lower its proceeds.
 
+A Share split multiplies the quantity of every open Lot and divides its prices, at an unchanged
+total cost (docs/adr/0005). It comes first on its day: the rows of that day are in the new unit.
+
 Realized P/L is the P/L above with the proceeds in place of today's value and the rate of
 the Sale in place of today's rate, so its FX split is the same.
 
@@ -70,9 +73,12 @@ recorded Reinvested dividend (a "linked" Lot) is left out of the Net contributio
 the part of the Income that was reinvested (docs/adr/0002).
 
 Purchases and Sales count from their own day on. A published price or rate holds until the
-next one; where none is published, the known prices are joined by straight lines.
+next one; where none is published, the known prices are joined by straight lines. A price is in
+the unit of its day, like the quantities: it is converted when a recorded Share split lies between
+the day it is of and the day it stands for.
 """
 
+import math
 from bisect import bisect_right
 from collections.abc import Collection, Hashable, Iterable, Sequence
 from dataclasses import dataclass, replace
@@ -114,12 +120,19 @@ class Sale:
 
 
 @dataclass(frozen=True)
+class Split:
+    """A Share split: from its day on, each share held is `ratio` shares."""
+
+    ratio: float
+
+
+@dataclass(frozen=True)
 class Movement:
-    """A Lot or a Sale in the history of one Position."""
+    """A Lot, a Sale or a Share split in the history of one Position."""
 
     key: Hashable  # how the caller recognises it in an Allocation
     trade_date: date
-    content: Lot | Sale
+    content: Lot | Sale | Split
 
 
 @dataclass(frozen=True)
@@ -336,17 +349,17 @@ def compute_portfolio(assets: Sequence[AssetResult]) -> PortfolioResult:
 def allocate(history: Sequence[Movement]) -> Allocation:
     """Allocate the Sales of one Position (one Asset in one Envelope) to its Lots, FIFO.
 
-    `history` is given in order of entry, which breaks ties: Lots and Sales are taken by
-    date and, on the same day, Lots before Sales.
+    `history` is given in order of entry, which breaks ties: everything is taken by date and,
+    on the same day, in the order of `in_fifo_order`.
     """
     open_lots: dict[Hashable, Lot] = {}
     realized: dict[Hashable, SaleResult] = {}
     oversold: list[Movement] = []
     for movement in in_fifo_order(history):
-        if isinstance(movement.content, Lot):
-            open_lots[movement.key] = movement.content
-            continue
         sale = movement.content
+        if not isinstance(sale, Sale):
+            _change_lots(open_lots, movement)
+            continue
         sold, missing = _consume(open_lots, sale.quantity)
         if missing:
             oversold.append(movement)
@@ -356,22 +369,48 @@ def allocate(history: Sequence[Movement]) -> Allocation:
 
 def open_quantities(history: Sequence[Movement]) -> list[tuple[date, float]]:
     """The Open quantity of a Position at the end of each day on which it changed, oldest
-    first. Same `history` and same rules as `allocate`: it is what the Lots have left."""
+    first. Same `history` and same rules as `allocate`: it is what the Lots have left. A Share
+    split changes nothing while nothing is held."""
     open_lots: dict[Hashable, Lot] = {}
     by_date: dict[date, float] = {}
     for movement in in_fifo_order(history):
-        if isinstance(movement.content, Lot):
-            open_lots[movement.key] = movement.content
-        else:
+        if isinstance(movement.content, Sale):
             _consume(open_lots, movement.content.quantity)
+        elif isinstance(movement.content, Lot) or open_lots:
+            _change_lots(open_lots, movement)
+        else:
+            continue
         held = sum((lot.quantity for lot in open_lots.values()), 0.0)
         by_date[movement.trade_date] = round(held, QUANTITY_DECIMALS)  # drops float residues
     return list(by_date.items())
 
 
 def in_fifo_order(history: Sequence[Movement]) -> list[Movement]:
-    """By date, Lots before Sales on the same day, then in the order given."""
-    return sorted(history, key=lambda m: (m.trade_date, isinstance(m.content, Sale)))
+    """By date; on the same day Share splits, Lots, then Sales; then in the order given."""
+    return sorted(history, key=lambda m: (m.trade_date, _SAME_DAY_ORDER.index(type(m.content))))
+
+
+_SAME_DAY_ORDER = (Split, Lot, Sale)
+
+
+def _change_lots(open_lots: dict[Hashable, Lot], movement: Movement) -> None:
+    """What anything but a Sale does to the open Lots: add one, or change them all alike."""
+    content = movement.content
+    if isinstance(content, Lot):
+        open_lots[movement.key] = content
+    else:
+        _multiply(open_lots, content.ratio)
+
+
+def _multiply(open_lots: dict[Hashable, Lot], factor: float) -> None:
+    """Every open Lot has `factor` times its shares, for the same total cost."""
+    for key, lot in open_lots.items():
+        open_lots[key] = replace(
+            lot,
+            quantity=lot.quantity * factor,
+            unit_price=lot.unit_price / factor,
+            market_price=None if lot.market_price is None else lot.market_price / factor,
+        )
 
 
 def _consume(open_lots: dict[Hashable, Lot], quantity: float) -> tuple[list[Lot], float]:
@@ -484,6 +523,20 @@ def last_at(series: Series, day: date) -> float | None:
     return series[index - 1][1] if index else None
 
 
+# (day, ratio) of the recorded Share splits of an Asset.
+Splits = Sequence[tuple[date, float]]
+
+
+def ratio_after(splits: Splits, day: date, until: date = date.max) -> float:
+    """What one share of `day` has become by `until`: the day of a split is in the new unit."""
+    return math.prod(ratio for split_day, ratio in splits if day < split_day <= until)
+
+
+def in_last_unit(quantities: Series, splits: Splits) -> list[tuple[date, float]]:
+    """Quantities of their day, in the unit that every recorded Share split leads to."""
+    return [(day, quantity * ratio_after(splits, day)) for day, quantity in quantities]
+
+
 @dataclass(frozen=True)
 class KnownValues:
     """What is known over time of a price (in the asset currency) or of an FX rate."""
@@ -494,18 +547,35 @@ class KnownValues:
     others: Series = ()
     # False: no longer quoted, `others` take over after the last quote too.
     is_quoted: bool = True
+    # Of a price: each value is in the unit of its day.
+    splits: Splits = ()
 
     def on(self, day: date) -> float | None:
-        """None only when nothing is known at all."""
+        """In the unit of `day`. None only when nothing is known at all."""
+        value = self._in_last_unit_on(day)
+        return None if value is None else value * ratio_after(self.splits, day)
+
+    def _in_last_unit_on(self, day: date) -> float | None:
         if self.published and self.published[0][0] <= day:
             last_day = self.published[-1][0]
             if self.is_quoted or day <= last_day:
-                return last_at(self.published, day)
+                return last_at(self._published, day)
         return self._on_straight_lines(day)
+
+    # All in one unit, the last one: a line between two of them may cross a split.
+
+    @cached_property
+    def _published(self) -> Series:
+        return self._in_last_unit(self.published)
 
     @cached_property
     def _all(self) -> Series:
-        return sorted((dict(self.others) | dict(self.published)).items())
+        return self._in_last_unit(sorted((dict(self.others) | dict(self.published)).items()))
+
+    def _in_last_unit(self, values: Series) -> Series:
+        if not self.splits:
+            return values
+        return [(day, value / ratio_after(self.splits, day)) for day, value in values]
 
     def _on_straight_lines(self, day: date) -> float | None:
         """Flat before the first known value and after the last one."""

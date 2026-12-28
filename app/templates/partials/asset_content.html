@@ -62,8 +62,8 @@
 {% set key = "lot-%d" | format(transaction.id) %}
     <tr class="position-row" id="{{ key }}">
       <td data-label="{{ t("Date d'achat") }}" class="col-date">{{ row_toggle(key, t("Détails : achat du {date} ({name})", date=transaction.trade_date | date_fr, name=page.label), controls=key ~ "-details") }}<span class="lot-date">{{ transaction.trade_date | date_fr }}</span><span class="lot-envelope">{{ transaction.envelope.name }}</span></td>
-      <td class="row-more" data-label="{{ t("Restante") }}">{{ t("{left} sur {bought}", left=(result.quantity if result else 0) | qty, bought=transaction.quantity | qty) }}</td>
-      <td class="row-more" data-label="{{ t("Prix unitaire") }}">{{ transaction.unit_price | price(asset.currency) }}</td>
+      <td class="row-more" data-label="{{ t("Restante") }}">{{ t("{left} sur {bought}", left=(result.quantity if result else 0) | qty, bought=lot.quantity_bought | qty) }}</td>
+      <td class="row-more" data-label="{{ t("Prix unitaire") }}">{{ lot.unit_price | price(asset.currency) }}</td>
       <td data-label="{{ t("Valeur (EUR)") }}" class="col-net">{% if result %}<span class="net">{{ result.value_eur | money }}</span>{% else %}<span class="net">{{ nothing_left }}</span>{% endif %}</td>
       <td data-label="{{ t("Plus-value latente") }}" class="col-pl">{% if result %}{{ pl(result.pl_eur, result.pl_pct) }}{% else %}<span class="pl">{{ nothing_left }}</span>{% endif %}</td>
       <td class="col-actions row-more"><div class="actions">{{ row_actions(transaction, asset, opened_from=this_page, is_last=page.has_single_transaction) }}</div></td>
@@ -73,11 +73,14 @@
         <dl class="facts">
           {% if names_origin %}<div><dt>{{ t("Origine") }}</dt><dd>{{ t(origin_labels[transaction.origin]) }}</dd></div>{% endif %}
           <div><dt title="{{ t("De la quantité restante, frais d'achat inclus") }}">{{ t("Coût (EUR)") }}</dt><dd>{% if result %}{{ result.cost_eur | money }}{% else %}{{ nothing_left }}{% endif %}</dd></div>
+          {% if lot.is_split %}
+          <div><dt title="{{ t("Avant division de l'action, tel que vous l'avez saisi") }}">{{ t("Saisi") }}</dt><dd>{{ t("{quantity} parts à {price}", quantity=transaction.quantity | qty, price=transaction.unit_price | price(asset.currency)) }}</dd></div>
+          {% endif %}
           {% if is_foreign and transaction.fx_rate %}
           <div><dt title="{{ t("Unités de devise pour 1 EUR, au moment de l'achat") }}">{{ t("Taux à l'achat") }}</dt><dd title="1 EUR = {{ transaction.fx_rate | rate }} {{ asset.currency }}">{{ transaction.fx_rate | rate }}{% if transaction.fx_source == 'manual' %} {{ t('(taux saisi)') }}{% endif %}</dd></div>
           {% endif %}
-          {% if transaction.market_price is not none and transaction.market_price != transaction.unit_price %}
-          <div><dt title="{{ t("Cours du marché à la date d'achat") }}">{{ t("Cours du marché") }}</dt><dd>{{ transaction.market_price | price(asset.currency) }}</dd></div>
+          {% if lot.market_price is not none and lot.market_price != lot.unit_price %}
+          <div><dt title="{{ t("Cours du marché à la date d'achat") }}">{{ t("Cours du marché") }}</dt><dd>{{ lot.market_price | price(asset.currency) }}</dd></div>
           {% endif %}
           {% if result and is_foreign %}
           <div><dt title="{{ local_perf_title() }}">{{ t("Perf. devise locale") }}</dt><dd>{{ pl(result.pl_local_eur, result.local_perf) }}</dd></div>
@@ -201,6 +204,29 @@
     {% endif %}
   </table>
 </section>
+
+{% if asset.recorded_splits %}
+<section class="card" aria-labelledby="splits-title">
+  <header class="card-header">
+    <h2 id="splits-title" class="card-title">{{ t("Divisions de l'action") }}</h2>
+    <p class="card-note">{{ t("Enregistrées pour tous les comptes. Vos achats gardent ce que vous avez saisi.") }}</p>
+  </header>
+  <dl class="facts">
+    {% for split in asset.recorded_splits | reverse %}
+    {% set day = split.split_date | date_fr %}
+    <div id="split-{{ split.id }}">
+      <dt>{{ day }}</dt>
+      <dd>{{ t("1 action en devient {ratio}", ratio=split.ratio | plain) }}
+        <button type="button" class="icon-btn icon-btn-danger" title="{{ t("Supprimer cette division") }}"
+                aria-label="{{ t("Supprimer la division du {date} ({name})", date=day, name=asset.name) }}"
+                hx-delete="/splits/{{ split.id }}"
+                hx-target="#portfolio-content" hx-swap="outerHTML"
+                hx-confirm="{{ t("Supprimer la division du {date} ({name}) ? Les quantités reviennent à ce que vous avez saisi, dans tous les comptes.", date=day, name=asset.name) }}">{{ icon("trash") }}</button></dd>
+    </div>
+    {% endfor %}
+  </dl>
+</section>
+{% endif %}
 
 {% if view.sales %}
 <section class="card sales-card positions-card" aria-labelledby="sales-title">

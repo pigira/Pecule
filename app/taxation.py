@@ -8,7 +8,7 @@ from collections.abc import Hashable, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import date
 
-from app.calc import QUANTITY_TOLERANCE, safe_ratio
+from app.calc import QUANTITY_TOLERANCE, Split, safe_ratio
 
 HALF_A_CENT = 0.005  # below, an amount in EUR is shown as zero
 
@@ -27,15 +27,22 @@ class Disposal:
 
 @dataclass(frozen=True)
 class PoolMovement:
-    """A purchase or a Sale of one security, among those that share one average price."""
+    """A purchase or a Sale of one security, or a Share split of one of its listings, among those
+    that share one average price."""
 
     key: Hashable  # how the caller recognises it
     day: date
-    content: Purchase | Disposal
+    content: Purchase | Disposal | Split
+    # A split recorded on a listing is that of its own shares, not of those bought on another.
+    listing: Hashable = None
 
     @property
-    def is_sale(self) -> bool:
-        return isinstance(self.content, Disposal)
+    def kind(self) -> str:
+        return _KINDS[type(self.content)]
+
+
+PURCHASE, SALE, SPLIT = "purchase", "sale", "split"
+_KINDS = {Split: SPLIT, Purchase: PURCHASE, Disposal: SALE}  # in the order of a day
 
 
 @dataclass(frozen=True)
@@ -44,9 +51,9 @@ class PoolStep:
 
     key: Hashable
     day: date
-    is_sale: bool
-    quantity: float
-    amount_eur: float  # cost of a purchase, net proceeds of a Sale
+    kind: str  # PURCHASE, SALE or SPLIT
+    quantity: float  # of a split: the shares it added, negative when it groups them
+    amount_eur: float  # cost of a purchase, net proceeds of a Sale; 0 for a split
     held: float
     average_eur: float
 
@@ -66,18 +73,29 @@ class TaxableSale:
 
 def taxable_sales(history: Sequence[PoolMovement]) -> dict[Hashable, TaxableSale]:
     """The Sales of `history` at the weighted average acquisition price, by key. A Sale leaves
-    the average as it was. As for FIFO, purchases count before the Sales of the same day, other
-    ties follow the order given, and only what was held counts as sold."""
-    held = cost_eur = 0.0
+    the average as it was; a Share split divides it, the cost being unchanged. As for FIFO, splits
+    then purchases count before the Sales of the same day, other ties follow the order given, and
+    only what was held counts as sold."""
+    held_on: dict[Hashable, float] = {}  # by listing
+    held = cost_eur = 0.0  # over all of them
+    in_a_day = list(_KINDS.values())
     steps: list[PoolStep] = []
     sales: dict[Hashable, TaxableSale] = {}
-    for movement in sorted(history, key=lambda m: (m.day, m.is_sale)):
+    for movement in sorted(history, key=lambda m: (m.day, in_a_day.index(m.kind))):
         content = movement.content
         average_eur = safe_ratio(cost_eur, held)
         if isinstance(content, Purchase):
             quantity, amount_eur = content.quantity, content.cost_eur
             held += quantity
             cost_eur += amount_eur
+            held_on[movement.listing] = held_on.get(movement.listing, 0.0) + quantity
+            average_eur = safe_ratio(cost_eur, held)
+        elif isinstance(content, Split):
+            quantity, amount_eur = held_on.get(movement.listing, 0.0) * (content.ratio - 1), 0.0
+            if not quantity:
+                continue
+            held += quantity
+            held_on[movement.listing] += quantity
             average_eur = safe_ratio(cost_eur, held)
         else:
             quantity = min(content.quantity, held)
@@ -85,21 +103,23 @@ def taxable_sales(history: Sequence[PoolMovement]) -> dict[Hashable, TaxableSale
             share = safe_ratio(quantity, content.quantity) if is_oversold else 1.0
             amount_eur = content.proceeds_eur * share
             held -= quantity
+            held_on[movement.listing] = max(held_on.get(movement.listing, 0.0) - quantity, 0.0)
             if held <= QUANTITY_TOLERANCE:  # a float residue is not a share
                 held = 0.0
+                held_on.clear()
             cost_eur = held * average_eur
         steps.append(
             PoolStep(
                 movement.key,
                 movement.day,
-                movement.is_sale,
+                movement.kind,
                 quantity,
                 amount_eur,
                 held,
                 average_eur,
             )
         )
-        if movement.is_sale:
+        if movement.kind == SALE:
             sales[movement.key] = TaxableSale(
                 quantity, average_eur, quantity * average_eur, amount_eur, list(steps)
             )

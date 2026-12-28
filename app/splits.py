@@ -10,11 +10,16 @@ in the same unit as them:
 
 The prices typed with the purchases and Sales tell which: one of the two is close to them. When
 they do not tell clearly, the quantities are taken as left as they were.
+
+A split that was recorded (docs/adr/0005) is certain, and needs no such comparison: the quantities
+are in the old unit before its date and in the new one from it on. The provider may date the same
+split a few days earlier or later: the date recorded wins, and the closes between the two are
+converted. A recorded split that the provider does not know leaves the closes as received.
 """
 
 import math
 from bisect import bisect_right
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
 from itertools import combinations
@@ -29,6 +34,10 @@ SMALLEST_RATIO_TOLD_DESPITE_A_DISCOUNT = 2.0  # told
 CLEARLY_CORRECTED = 0.75
 # The close of a Friday stands for the weekend, and for the holidays around it.
 OLDEST_CLOSE = timedelta(days=7)
+# A recorded split and a published one are the same: dates this close, and the same ratio but for
+# its rounding (1.33 for four shares for three).
+SAME_SPLIT_WITHIN = timedelta(days=30)
+SAME_RATIO = 0.005
 
 
 @dataclass(frozen=True)
@@ -36,6 +45,7 @@ class Close:
     day: date
     price: float
     read_on: date  # it is divided by the splits known by then, not by the later ones
+    is_typed: bool = False  # by the owner: in the unit of the quantities of its day
 
 
 @dataclass(frozen=True)
@@ -57,29 +67,80 @@ class Trade:
 
 
 def match_quantities(
-    closes: Sequence[Close], splits: Iterable[ShareSplit], trades: Iterable[Trade]
+    closes: Sequence[Close],
+    published: Iterable[ShareSplit],
+    trades: Iterable[Trade],
+    recorded: Iterable[ShareSplit] = (),
 ) -> list[float]:
-    """The price of each of `closes` (oldest first), in the unit of the quantities as typed."""
-    splits = list(splits)
+    """The price of each of `closes` (oldest first), in the unit of the quantities of its day.
+    `published`: the splits the provider knows; `recorded`: those the quantities follow."""
+    published, recorded = list(published), list(recorded)
+    same = _same_splits(published, recorded)
+    unrecorded = [split for split in published if split not in same]
     days = [close.day for close in closes]
-    quoted = [
-        close.price * _ratio(s for s in splits if close.day < s.ex_date <= close.read_on)
-        for close in closes
-    ]
+    quoted = [_as_recorded(close, published, same) for close in closes]
 
     def quoted_for(trade: Trade) -> float | None:
         """The last close by the day of `trade`, in the unit of that day."""
         last = bisect_right(days, trade.day) - 1
         if last < 0 or trade.day - days[last] > OLDEST_CLOSE:
             return None
-        return quoted[last] / _ratio(s for s in splits if days[last] < s.ex_date <= trade.day)
+        since = (s for s in [*unrecorded, *recorded] if days[last] < s.ex_date <= trade.day)
+        return quoted[last] / _ratio(since)
 
     known = [(t, quote) for t in trades if t.price > 0 and (quote := quoted_for(t))]
-    corrected = _corrected(splits, known)
+    corrected = _corrected(unrecorded, known)
     return [
         price / _ratio(split for split in corrected if day < split.ex_date)
         for day, price in zip(days, quoted, strict=True)
     ]
+
+
+def price_today(
+    close: Close, published: Iterable[ShareSplit], recorded: Iterable[ShareSplit]
+) -> float:
+    """The last known price, `close`, in the unit of today's quantities."""
+    published, recorded = list(published), list(recorded)
+    price = _as_recorded(close, published, _same_splits(published, recorded))
+    return price / _ratio(split for split in recorded if close.day < split.ex_date)
+
+
+def _as_recorded(
+    close: Close, published: Sequence[ShareSplit], same: Mapping[ShareSplit, ShareSplit]
+) -> float:
+    """What was really quoted on its day, but for the splits of `same`, which count from the day
+    they were recorded on."""
+    if close.is_typed:
+        return close.price
+    price = close.price * _ratio(s for s in published if close.day < s.ex_date <= close.read_on)
+    for split, own in same.items():
+        if own.ex_date <= close.day < split.ex_date:
+            price /= split.ratio
+        elif split.ex_date <= close.day < own.ex_date:
+            price *= split.ratio
+    return price
+
+
+def _same_splits(
+    published: Sequence[ShareSplit], recorded: Sequence[ShareSplit]
+) -> dict[ShareSplit, ShareSplit]:
+    """The recorded split that each published one is, for those that were recorded. The closest
+    dates go together first."""
+    pairs = sorted(
+        (
+            (abs(split.ex_date - own.ex_date), split, own)
+            for split in published
+            for own in recorded
+            if abs(split.ex_date - own.ex_date) <= SAME_SPLIT_WITHIN
+            and math.isclose(split.ratio, own.ratio, rel_tol=SAME_RATIO)
+        ),
+        key=lambda pair: (pair[0], pair[1].ex_date, pair[2].ex_date),
+    )
+    same: dict[ShareSplit, ShareSplit] = {}
+    for _, split, own in pairs:
+        if split not in same and own not in same.values():
+            same[split] = own
+    return same
 
 
 def _corrected(

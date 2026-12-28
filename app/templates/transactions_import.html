@@ -9,7 +9,9 @@
 
 {% block rules %}
 <li>{{ t("Colonnes obligatoires :") }} <code>isin</code>, <code>name</code>, <code>asset_type</code>, <code>currency</code>, <code>type</code>, <code>trade_date</code>, <code>quantity</code>, <code>unit_price</code>, <code>envelope</code>.</li>
-<li>{{ t("<strong>type</strong> : <code>buy</code> pour un achat, <code>sell</code> pour une vente. <strong>asset_type</strong> : <code>etf</code>, <code>stock</code> ou <code>fund</code>.") }}</li>
+<li>{{ t("<strong>type</strong> : <code>buy</code> pour un achat, <code>sell</code> pour une vente, <code>split</code> pour une division de l'action. <strong>asset_type</strong> : <code>etf</code>, <code>stock</code> ou <code>fund</code>.") }}</li>
+<li>{{ t("<strong>ratio</strong> : pour une ligne <code>split</code> seulement, le nombre d'actions que devient chaque action (60, ou 0.1 pour un regroupement). Quantité, prix et frais ne servent pas, et <strong>envelope</strong> peut rester vide : la division vaut pour tous vos comptes.") }}</li>
+<li>{{ t("Toute opération datée du jour d'une division est dans la nouvelle unité : sa quantité et son prix sont ceux d'après. N'ajoutez pas de division si vous avez déjà corrigé vos achats.") }}</li>
 <li>{{ t("<strong>envelope</strong> : le nom exact d'un de vos comptes.") }}</li>
 <li>{{ t("<strong>ticker</strong> : celui de Yahoo Finance. Sans ticker, le cours se saisit à la main (<strong>manual_price</strong> vaut alors 1).") }}</li>
 <li>{{ t("<strong>unit_price</strong> et <strong>fees</strong> : dans la devise de l'actif. Pour un titre coté en pence, indiquez la devise <code>GBX</code> et des prix en livres.") }}</li>

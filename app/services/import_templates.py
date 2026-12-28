@@ -10,8 +10,8 @@ from app.services.csv_file import EXAMPLE
 
 
 def transactions_template() -> str:
-    """A purchase and a Sale in EUR, an ESPP purchase in USD whose FX rate is left to the import,
-    a fund without quotes."""
+    """A purchase and a Sale in EUR, a Share split of the same Asset, an ESPP purchase in USD whose
+    FX rate is left to the import, a fund without quotes."""
     purchase = {
         "isin": "ZZ000PECULE5",
         "name": "Exemple ETF",
@@ -31,12 +31,22 @@ def transactions_template() -> str:
         "market_price": "",
         "espp_discount_pct": "",
         "manual_price": "0",
+        "ratio": "",
     }
     sale = {
         "type": "sell",
         "trade_date": "2025-06-02",
         "quantity": "4",
         "unit_price": "95",
+        "origin": "",
+    }
+    split = {
+        "type": "split",
+        "trade_date": "2025-09-01",
+        "ratio": "2",
+        "quantity": "",
+        "unit_price": "",
+        "fees": "",
         "origin": "",
     }
     espp = {
@@ -59,7 +69,8 @@ def transactions_template() -> str:
         "exchange": "",
         "manual_price": "1",
     }
-    return _csv(",", [purchase, {**purchase, **sale}, {**purchase, **espp}, {**purchase, **fund}])
+    changes: list[dict[str, str]] = [{}, sale, split, espp, fund]
+    return _csv(",", [{**purchase, **change} for change in changes])
 
 
 def envelopes_template() -> str:

@@ -1,6 +1,6 @@
-"""CSV exports of the transactions, the envelopes and the Income (a plain-text backup of what the
-owner typed or imported). Each can be imported again (transaction_import.py,
-envelope_import.py, income_import.py)."""
+"""CSV exports of the transactions (with the recorded Share splits), the envelopes and the Income:
+a plain-text backup of what the owner typed or imported. Each can be imported again
+(transaction_import.py, envelope_import.py, income_import.py)."""
 
 import csv
 import io
@@ -8,7 +8,7 @@ import io
 from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
-from app.models import Asset, Envelope, PriceHistory, Transaction
+from app.models import Asset, Envelope, PriceHistory, RecordedSplit, Transaction
 from app.services import income, income_file
 from app.services.csv_file import plain_number
 from app.services.envelopes import COST_FIELDS
@@ -40,51 +40,80 @@ CSV_COLUMNS = [
     # On the first row of an Asset without quotes, the prices typed for it, by date
     # ("2026-06-01=13.0 2026-11-16=14.1"): no provider can give them back.
     "typed_prices",
+    "ratio",  # of a Share split, whose other figures are empty
 ]
 
 
 def transactions_csv(session: Session) -> str:
     """Machine-readable CSV: comma separated, ISO dates, "." as decimal separator."""
-    statement = (
+    transactions = (
         select(Transaction)
         .options(joinedload(Transaction.asset), joinedload(Transaction.envelope))
         .order_by(Transaction.trade_date, Transaction.id)
     )
-    buffer = io.StringIO()
-    writer = csv.writer(buffer, lineterminator="\n")
-    writer.writerow(CSV_COLUMNS)
+    splits = (
+        select(RecordedSplit)
+        .options(joinedload(RecordedSplit.asset))
+        .order_by(RecordedSplit.split_date, RecordedSplit.id)
+    )
     typed_prices = _typed_prices(session)
-    for transaction in session.scalars(statement):
-        asset = transaction.asset
-        writer.writerow(
-            [
-                transaction.id,
-                asset.isin,
-                asset.name,
-                asset.asset_type,
-                asset.ticker or "",
-                asset.exchange,
-                asset.currency,
-                transaction.type,
-                transaction.trade_date.isoformat(),
-                plain_number(transaction.quantity),
-                plain_number(transaction.unit_price),
-                plain_number(transaction.fees),
-                plain_number(transaction.fx_rate),
-                transaction.fx_source or "",
-                transaction.envelope.name,
-                transaction.created_at.isoformat(timespec="seconds"),
-                plain_number(asset.ongoing_charges_pct),
-                # How a Lot was acquired: a Sale has none (the column holds its default).
-                "" if transaction.is_sale else transaction.origin,
-                plain_number(transaction.market_price),
-                plain_number(asset.espp_discount_pct),
-                int(asset.manual_price),
-                plain_number(asset.price_scale),
-                typed_prices.pop(asset.id, ""),
-            ]
-        )
+    rows = [(row.split_date, _split_cells(row)) for row in session.scalars(splits)]
+    for row in session.scalars(transactions):
+        cells = {**_transaction_cells(row), "typed_prices": typed_prices.pop(row.asset_id, "")}
+        rows.append((row.trade_date, cells))
+    rows.sort(key=lambda row: row[0])  # stable: a split comes before the rows of its day
+
+    buffer = io.StringIO()
+    writer = csv.DictWriter(buffer, CSV_COLUMNS, restval="", lineterminator="\n")
+    writer.writeheader()
+    writer.writerows(cells for _, cells in rows)
     return buffer.getvalue()
+
+
+def _transaction_cells(transaction: Transaction) -> dict[str, object]:
+    return {
+        **_asset_cells(transaction.asset),
+        "transaction_id": transaction.id,
+        "type": transaction.type,
+        "trade_date": transaction.trade_date.isoformat(),
+        "quantity": plain_number(transaction.quantity),
+        "unit_price": plain_number(transaction.unit_price),
+        "fees": plain_number(transaction.fees),
+        "fx_rate": plain_number(transaction.fx_rate),
+        "fx_source": transaction.fx_source or "",
+        "envelope": transaction.envelope.name,
+        "created_at": transaction.created_at.isoformat(timespec="seconds"),
+        # How a Lot was acquired: a Sale has none (the column holds its default).
+        "origin": "" if transaction.is_sale else transaction.origin,
+        "market_price": plain_number(transaction.market_price),
+    }
+
+
+def _split_cells(split: RecordedSplit) -> dict[str, object]:
+    """Without an Envelope: it is about them all. Without an id, which would look like that of a
+    transaction."""
+    return {
+        **_asset_cells(split.asset),
+        "type": "split",
+        "trade_date": split.split_date.isoformat(),
+        "ratio": plain_number(split.ratio),
+        "created_at": split.created_at.isoformat(timespec="seconds"),
+    }
+
+
+def _asset_cells(asset: Asset) -> dict[str, object]:
+    return {
+        "isin": asset.isin,
+        "name": asset.name,
+        "asset_type": asset.asset_type,
+        "ticker": asset.ticker or "",
+        "exchange": asset.exchange,
+        "currency": asset.currency,
+        "ongoing_charges_pct": plain_number(asset.ongoing_charges_pct),
+        "espp_discount_pct": plain_number(asset.espp_discount_pct),
+        "manual_price": int(asset.manual_price),
+        "price_scale": plain_number(asset.price_scale),
+    }
 
 
 def _typed_prices(session: Session) -> dict[int, str]:

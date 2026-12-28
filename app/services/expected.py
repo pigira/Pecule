@@ -4,6 +4,9 @@ Rules
 -----
 * `dividend_events` holds what was published, nothing else. It is rewritten at each refresh:
   the past amounts change after a split, and an announcement can be withdrawn.
+* The provider gives past amounts per share in the unit of today, so the quantities of before a
+  recorded Share split are put in that unit too (the opposite of the past prices, which are put
+  back in the unit of the quantities: app/splits.py).
 * What is expected or pending is derived on every read (app/dividends.py). Income only comes
   from an import: nothing here creates any.
 * A failed request is tried a second time at once (fetching.py). A failure never raises out of
@@ -20,7 +23,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from app import dividends
-from app.calc import EUR, months_before
+from app.calc import EUR, in_last_unit, months_before
 from app.config import Settings
 from app.i18n import name_key, t
 from app.models import REINVESTED, Asset, DividendEvent, Envelope, Income
@@ -129,7 +132,9 @@ def build(session: Session, settings: Settings, now: datetime | None = None) -> 
     for asset in _followed_assets(session, today):
         events = published[asset.id]
         for envelope in {row.envelope for row in asset.transactions}:
-            quantities = history.open_quantities(asset, envelope)
+            quantities = in_last_unit(
+                history.open_quantities(asset, envelope), history.split_ratios(asset)
+            )
             planned = dividends.plan(events, quantities, today)
             unpaid = dividends.pending(
                 events,
