@@ -109,6 +109,20 @@ def test_each_split_is_judged_on_its_own() -> None:
     assert match_quantities(closes, [bonus, split], trades) == pytest.approx([27.5, 30])
 
 
+@pytest.mark.parametrize(("quantity", "price"), [(2, 300), (120, 5)], ids=["kept", "corrected"])
+def test_a_split_leaves_the_past_value_unchanged(quantity: float, price: float) -> None:
+    """The divided closes and the past quantities must be in the same unit: only one of the two is
+    ever adjusted, whether the purchase was kept as it was or corrected."""
+    split, bought = ShareSplit(BONUS.ex_date, 60.0), date(2026, 1, 5)
+    # Quoted 300 then 306, and 5.1 from the split on.
+    days = [bought, split.ex_date - timedelta(days=3), split.ex_date]
+    closes = [Close(day, close, TODAY) for day, close in zip(days, [5, 5.1, 5.1], strict=True)]
+    prices = match_quantities(closes, [split], [Trade(bought, price)])
+    before = [quantity * price for price in prices[:2]]
+    assert before == pytest.approx([600, 612])
+    assert 120 * prices[2] == pytest.approx(612)
+
+
 def test_a_close_read_before_the_split_was_not_divided() -> None:
     day = date(2026, 6, 1)
     closes = [Close(day, 110, day), Close(date(2026, 6, 2), 100, TODAY)]
