@@ -1,4 +1,4 @@
-"""Selling from the interface: the Sale form, "Vendre", the "Ventes" section, Closed positions."""
+"""Selling from the interface: the Sale form, "Vendre", the Sales it lists, Closed positions."""
 
 import csv
 import json
@@ -296,27 +296,29 @@ def test_the_origin_filter_does_not_reduce_what_can_be_sold(
     assert re.findall(r'<span class="menu-note">(.*?)</span>', menu) == ["15", "10"]
 
 
-# ---- the "Ventes" section ----------------------------------------------------------
+# ---- the Sales, on "Ventes" and in the summary of the dashboard --------------------
 
 
-def sales_section(html: str) -> str:
-    return html.split('class="card sales-card')[1] if 'class="card sales-card' in html else ""
+def summary(html: str) -> str:
+    """What the dashboard says of the Sales and of the Income."""
+    return html.split('id="history-summary"')[1] if 'id="history-summary"' in html else ""
 
 
-def test_the_sales_section_lists_the_sales_of_the_selection(
+def test_the_list_of_the_sales(
     client: TestClient, session: Session, settings: Settings, pea: Envelope
 ) -> None:
     lot_a = add_lot(session, settings, MSFT_LOT_A)
     add_lot(session, settings, MSFT_LOT_B)
-    assert "Ventes" not in client.get("/").text
+    assert not summary(client.get("/").text)
 
     closed = add_lot(session, settings, {**EUR_ETF_LOT, "envelope_id": str(pea.id)})
     msft_sale = sell(session, lot_a, MSFT_SALE)
     sell(session, closed, FULL_ETF_SALE)
 
-    flat = sales_section(client.get("/").text)
-    default = sales_section(client.get("/?envelope=1").text)
-    emptied = sales_section(client.get(f"/?envelope={pea.id}").text)
+    flat, default, emptied = (
+        client.get(f"/ventes{query}").text.split('id="sales-list"')[1]
+        for query in ("", "?envelope=1", f"?envelope={pea.id}")
+    )
     for text in ("01/09/2025", "Microsoft", "Compte par défaut", f"500,00{NBSP}$"):
         assert text in flat
     # Figures of test_fifo.py, with their FX split.
@@ -324,12 +326,11 @@ def test_the_sales_section_lists_the_sales_of_the_selection(
         assert text in flat and text in default and text not in emptied
     assert f"+147,00{NBSP}€" in flat and f"+18,33{NBSP}%" in flat
     assert flat.index("Microsoft") < flat.index("iShares")
-    assert f'href="/sales/{msft_sale.id}/edit"' in flat
+    assert f'href="/sales/{msft_sale.id}/edit?from_sales=1"' in flat
     assert f'hx-delete="/sales/{msft_sale.id}"' in flat
 
-    # The PEA holds no open Position any more. The Envelope is named only from "Tous".
+    # The PEA holds no open Position any more.
     assert "iShares" in emptied and "iShares" not in default
-    assert ">Compte</th>" in flat and ">Compte</th>" not in default
 
 
 def test_the_origin_filter_leaves_the_sales_alone(
@@ -338,7 +339,7 @@ def test_the_origin_filter_leaves_the_sales_alone(
     sell(session, etf_lot, ETF_SALE)
     html = client.get("/?origin=espp").text
     assert "Aucun achat d'origine ESPP" in unescape(html)
-    assert "10/01/2024" in sales_section(html)
+    assert "10/01/2024" in summary(html)
 
 
 def test_delete_a_sale_redraws_the_dashboard_with_its_filter(
@@ -351,7 +352,7 @@ def test_delete_a_sale_redraws_the_dashboard_with_its_filter(
     assert response.text.lstrip().startswith('<div id="portfolio-content"')
     assert "iShares" in response.text  # the Position is open again
     assert "Total filtré : Standard" in response.text
-    assert not sales_section(response.text)
+    assert not summary(response.text)
 
 
 def test_a_dashboard_with_only_closed_positions(
@@ -366,9 +367,8 @@ def test_a_dashboard_with_only_closed_positions(
         assert "Valeur totale" in html
         assert "Aucune position ouverte" in html
         assert "Répartition" not in html and "origin-filter" not in html
-        assert "Microsoft" in sales_section(html)
-        # The FX split of the Sale is there; the total is about open Positions.
-        assert "Perf. devise locale" in sales_section(html)
+        assert "1 vente," in summary(html)
+        # That total is about open Positions.
         assert "Effet de change total" not in html
 
 
@@ -377,12 +377,12 @@ def test_an_asset_leaves_the_dashboard_when_all_its_positions_are_closed(
 ) -> None:
     in_pea = add_lot(session, settings, {**EUR_ETF_LOT, "envelope_id": str(pea.id)})
     sell(session, etf_lot, FULL_ETF_SALE)
-    positions = client.get("/").text.split('class="card sales-card')[0]
+    positions = client.get("/").text
     assert "iShares" in positions
     assert "envelope_id=2" in positions and "envelope_id=1" not in positions
 
     sell(session, in_pea, FULL_ETF_SALE)
-    assert "iShares" not in client.get("/").text.split('class="card sales-card')[0]
+    assert "iShares" not in client.get("/").text
     # Bought again, it is the same Asset.
     add_lot(session, settings, {**EUR_ETF_LOT, "trade_date": "01/02/2026"})
     session.expire_all()

@@ -95,7 +95,7 @@ simplest option that seemed reasonable; the "why" is given so it can be revisite
 | 60 | The ESPP discount (%) belongs to the Asset and is shown only on an ESPP purchase. It suggests the Market price, price paid / (1 - discount), until the user types one. Each Lot stores its own Market price. | One employer, one plan; changing the percentage must not rewrite past Lots. |
 | 61 | The Discount gain is shown on the page of the Asset ("Gain de décote") and under the P/L of Lots, subtotals by origin and the "Plus-value latente" card ("dont décote"), in EUR at the purchase rate, and only when it is not zero. It is never added to the P/L. It covers the open quantity; the discount on the quantity sold is part of the Realized P/L, and is not shown apart. | The P/L is measured from the Purchase price: it already contains the discount. |
 | 62 | The Latent exit tax leaves out the (positive) Discount gain of ESPP Lots, on the open quantity. A standard or DRIP Lot bought under the market gets no such treatment. | The ESPP discount is taxed as income at the purchase; taxing it again would overstate the Exit cost. Still an estimate, not a tax computation. |
-| 63 | The origin filter (`/?origin=espp`) sits in the "Filtrer" menu, whose button names the active origin. It combines with the selection (#78): it reduces the positions table and adds a "Total filtré"; KPIs, donuts, "Vendre" and "Ventes" keep describing the whole selection (#71), and costs show "—". | Costs belong to a whole Position: sharing them by origin would look more precise than it is. |
+| 63 | The origin filter (`/?origin=espp`) sits in the "Filtrer" menu, whose button names the active origin. It combines with the selection (#78): it reduces the positions table and adds a "Total filtré"; KPIs, donuts, "Vendre" and "Ventes et revenus" keep describing the whole selection (#71), and costs show "—". | Costs belong to a whole Position: sharing them by origin would look more precise than it is. |
 
 ## Selling
 
@@ -108,7 +108,7 @@ simplest option that seemed reasonable; the "why" is given so it can be revisite
 | 68 | Should a Sale above the Open quantity exist anyway (inserted by hand), only the quantity held counts as sold, with its share of the proceeds. | The page must not crash, nor show a profit on shares never bought. |
 | 69 | The Asset and the Envelope of a Sale are read-only: to change them, delete it and enter it again. | It would be another Sale, on another history. |
 | 70 | A Closed position leaves the table, the donuts, the costs and the price refresh; its Sales stay listed and count in the KPIs. ~~A Lot sold in full cannot be reached in the interface.~~ Superseded by #116: it is on the page of its Asset. "Votre portefeuille est vide" means no transaction at all. | The dashboard is about what is held. |
-| 71 | "Vendre" and "Ventes" ignore the origin filter: the menu of Envelopes gives whole Open quantities, and every Sale stays listed. | FIFO ignores the Origin, so a Sale has none. |
+| 71 | "Vendre" and "Ventes et revenus" ignore the origin filter: the menu of Envelopes gives whole Open quantities, and every Sale stays counted. | FIFO ignores the Origin, so a Sale has none. |
 | 72 | "Ventes" lists the most recent Sale first. The Envelope bar shows the largest Envelope first, then those with only Closed positions or only Income, by name, at 0,00 €. | An emptied Envelope stays selectable, for its Sales and its Realized P/L. |
 | 73 | In the Sale form, "Position ouverte" and "Tout vendre" give the Open quantity at the date typed, leaving out the Sale being edited. The unit price starts empty. | That is the limit the Sale is checked against. The price is the one on the broker's statement, not today's quote. |
 | 74 | "Investi" covers the open quantity only. "Plus-value réalisée" and "Performance totale" appear with the first Sale. The realized % is measured on the cost of what was sold, the total % on the cost of everything ever bought, the realized FX % as in #31. With a foreign Sale, the card shows the FX part. | Before any Sale, the two cards would repeat the others or show zero. |
@@ -121,7 +121,7 @@ simplest option that seemed reasonable; the "why" is given so it can be revisite
 | # | Decision | Why |
 |---|---|---|
 | 78 | One selection drives the page, Tous › Compte › Actif, and lives in the address with the origin filter: `/?envelope=2&asset=1&origin=rsu`. Every redraw reads it from there. `/` is "Tous", and nothing is saved. An Envelope without transaction, or an Asset without open Position there, falls back one level. | Opening the app starts at "Tous", while a refresh, a deletion or a new manual price keeps the selection. |
-| 79 | With an Asset selected, the key figures and "Ventes" are about that Asset. The positions table and "Répartition" stay at the level above. | The table is where one switches to another Asset, and the allocation of a single Asset would always be 100 %. |
+| 79 | With an Asset selected, the key figures and "Ventes et revenus" are about that Asset. The positions table and "Répartition" stay at the level above. | The table is where one switches to another Asset, and the allocation of a single Asset would always be 100 %. |
 | 80 | From "Tous", the Sales of an Asset include those of its Closed positions in other Envelopes. | Otherwise its Total gain would miss what was realized there. For an Asset still held somewhere, "Tous" is then the sum of its Envelopes. |
 | 81 | A click anywhere on a row works like its chevron. A click on the selected row collapses it and goes back up one level. "Modifier le prix actuel" opens a row without selecting it, and it stays open once the price is saved. | Selected and expanded are one state; typing a price is not a reason to change what the page is about. |
 | 82 | A redraw keeps the clicked control at the same height on screen, and the Envelope bar scrolled where it was. When a refresh answers after something else was selected, or while that is still being asked for, its answer is dropped and the current selection is asked for again. | The row expanded before may collapse above the pointer. A refresh from Yahoo takes seconds: it would silently undo the selection. |
@@ -186,7 +186,7 @@ simplest option that seemed reasonable; the "why" is given so it can be revisite
 | # | Decision | Why |
 |---|---|---|
 | 114 | The page is `/assets/<id>`, "Fiche". Its key figures and its chart are those of `/?asset=<id>`: same computation, same templates. It always covers every Envelope, wherever it was opened from. | GitHub issue #17: the figures must be equal. One address per Asset; "Positions par compte" gives the part of each Envelope. |
-| 115 | An Asset sold in full has a page too, reached from its rows in "Ventes", but still cannot be selected on the dashboard (#78). Its value is 0,00 € and its key figures say "Position soldée". | The dashboard has no row to select it from. |
+| 115 | An Asset sold in full has a page too, reached from its rows on the "Ventes" page (#236), but still cannot be selected on the dashboard (#78). Its value is 0,00 € and its key figures say "Position soldée". | The dashboard has no row to select it from. |
 | 116 | "Achats" lists every Lot with its quantity bought and what is left. Cost, value and P/L are about what is left, "—" on a Lot sold in full; so are the subtotals by Origin, which add up to the key figures. What a Lot earned once sold is in the P/L of the Sales. | A Sale spans several Lots: showing its P/L twice would invite adding it up twice. |
 | 117 | "Positions par compte" also lists the Envelopes where the Position is closed, last, with their Period gain. | The Period gain from "Tous" includes them (#103): the column adds up to the key figure. |
 | 118 | The expanded row keeps the quantity, the PRU, the last price, the costs and a link to the page. The "⋯" menu keeps its entries, with "Ouvrir la fiche" first; typing a manual price still works in the row. | GitHub issue #17. Everything removed from the row was first checked to be on the page. One difference: with an Envelope selected, the row had subtotals by Origin of that Envelope; those of the page cover them all, and "Filtrer" gives the others, without their FX split. |
@@ -209,7 +209,7 @@ simplest option that seemed reasonable; the "why" is given so it can be revisite
 
 | # | Decision | Why |
 |---|---|---|
-| 128 | Income is imported from Paramètres, and from the "Revenus" section once it exists. The sidebar has no entry for it; "Dividendes" (#154) also leads to it. | Importing is rare; the section only exists when there is Income. |
+| 128 | Income is imported from Paramètres and from "Dividendes" (#154). The sidebar has no entry for it. ~~The "Revenus" section also leads to it once it exists.~~ Superseded by 240: the dashboard has no such section any more. | Importing is rare. |
 | 129 | The preview writes nothing and asks for no FX rate. The file travels in the page, and "Importer" works everything out again: if the result differs from what was shown, the new preview is shown instead. | Nothing to store or clean up on the server, and nobody imports rows they have not seen. |
 | 130 | An import is all or nothing for the rows it announces: one missing FX rate and nothing is saved. An invalid row, by contrast, is left out from the preview on. | A half-done import is hard to check. An invalid row is known beforehand. |
 | 131 | Two rows are the same Income with the same Envelope, date, type, ISIN (or title without one), currency and net. Those already in the database are counted, not just looked for: accepting a duplicate once is enough. | GitHub issue #28: importing the same file again must add nothing, accepted duplicates included. |
@@ -356,9 +356,20 @@ GitHub issue #66.
 
 | # | Decision | Why |
 |---|---|---|
-| 233 | Beyond 10 rows, "Ventes" and "Dividendes" group their list by year; the last year that has rows starts open. What is open is in the `ui` store, like "Plus de chiffres": a filter or a deletion keeps it, a page load forgets it. The lists of the dashboard and of the page of an Asset have the new rows, but no groups yet. | GitHub issue #66. The dashboard loses its lists with #67, and the page of an Asset gets the groups with #68. |
+| 233 | Beyond 10 rows, "Ventes" and "Dividendes" group their list by year; the last year that has rows starts open. What is open is in the `ui` store, like "Plus de chiffres": a filter or a deletion keeps it, a page load forgets it. The list of the page of an Asset has the new rows, but no groups yet. | GitHub issue #66. The dashboard has no list any more (239), and the page of an Asset gets the groups with #68. |
 | 234 | Above 860 px, a list is a table whose headers stay under the top bar. Up to 1240 px, the Envelope goes under the name of the Asset. Up to 860 px, a row takes two lines, as on a phone. | Headers need columns. Beside the sidebar, a list at 800 px is hardly wider than on a phone. |
 | 235 | On two lines, the name of the Asset is between the date and the amount, cut with "…". The amount of a Sale is what it brought, after fees, in EUR; that of an Income is its net, in its currency, as in the table. | The issue names the date and the amount only: on a list of several Assets, one could not tell the rows apart. Quantity and unit price are one tap away. |
 | 236 | "Ventes" (`/ventes`) marks "Portefeuille" in the navigation. Its forms go back there with the same filters: they carry ids (`from_sales=1&envelope=2`), not an address. | Same rule as the page of an Asset: nobody can make a form lead to another site. |
 | 237 | A filter without any row left stays, and a sentence says that nothing matches. Only an Envelope or an Asset that does not exist, or what is not a year, is ignored. | After deleting the last row of a filter, the whole list would appear under an address that says otherwise. |
 | 238 | After a deletion on "Dividendes", the whole page is redrawn. A refused one scrolls to its message, on every page. | An Income changes the key figures, the plan and the chart. The message is at the top, far from a row at the end of a list. |
+
+## A lighter dashboard
+
+GitHub issue #67.
+
+| # | Decision | Why |
+|---|---|---|
+| 239 | The dashboard ends with "Répartition", then "Ventes et revenus": one line for the Sales, one for the Income. No history is listed there. Both links open the page with the same Envelope and Asset. The origin filter does not reduce them (#71), and is not in the links. | The list of the Income was two thirds of the page, above "Répartition". The figures of a line must be the totals of the page it opens, which has no filter by origin. |
+| 240 | "Importer" is not on the dashboard any more, nor are the deletion of an Income and the edition and deletion of a Sale. They are on "Dividendes" and "Ventes", one click away. | An action goes with the row it is about. Replaces a part of 128. |
+| 241 | "Cette année" is the calendar year, whatever the Period of the chart, and shows 0,00 € when nothing was received. | Same meaning as the key figure of "Dividendes". |
+| 242 | The column headers of "Positions" stay under the top bar down to 761 px, not 861 px as in the history lists (#234). | This table keeps its columns down to that width; below, each Position is a card, without headers. |

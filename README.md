@@ -9,17 +9,16 @@ what it cost, what it is worth today and what selling has already earned, in EUR
   tax due on their gains if they were emptied today (defaults per type, editable).
 - **Sales** are entered from the position they reduce ("Vendre"). They consume the
   oldest purchases of the same asset in the same Envelope first (FIFO), and can
-  never exceed what was held on their date. The "Ventes" section lists them with
-  their realized P/L, including those of positions sold in full, which leave the
-  rest of the dashboard. The "Ventes" page (`/ventes`, not in the navigation) has all of them, by
-  Envelope and asset; they are edited and deleted there too.
+  never exceed what was held on their date. The "Ventes" page (`/ventes`, opened from the
+  dashboard, not in the navigation) lists them with their realized P/L, by Envelope and asset,
+  including those of positions sold in full; they are edited and deleted there.
 - **History lists** ("Ventes" and "Dividendes"): beyond 10 rows, one group per year with its total,
   the last one open. On a phone, a row takes two lines, and a tap opens the rest.
 - **Income** ("Revenus": dividends, reinvested dividends, interest, compensation) is imported from a
   CSV file ("Importer des dividendes", in Paramètres). A preview shows what each row will do before
   anything is written, and importing the same file twice adds nothing. A reinvested dividend
-  creates its DRIP purchase, or is attached to the one you already typed. Income is listed on the
-  dashboard and on the page of its asset. It counts in the total gain, the total performance and
+  creates its DRIP purchase, or is attached to the one you already typed. Income is listed in
+  "Dividendes" and on the page of its asset. It counts in the total gain, the total performance and
   the gain of each period, on its payment date; the unrealised and realized P/L stay without it.
 - **CSV imports** (Paramètres): purchases and sales, Envelopes and income, each with a template to
   download and the same preview. The three exports rebuild everything in an empty database.
@@ -41,7 +40,9 @@ what it cost, what it is worth today and what selling has already earned, in EUR
   Purchases and sales are edited and deleted there. It also exists for an asset sold in full.
 - **Dashboard**: the total value, the gain over the chosen period ("Gain YTD") and the total
   gain first, the other figures behind "Plus de chiffres". Then a short positions table: each row has its actions in a "⋯"
-  menu. Sales and allocation donuts (by asset, type, currency) close the page.
+  menu. Its column headers stay visible while scrolling, except on a phone. Then the allocation donuts
+  (by asset, type, currency), and one line each for the sales and the income of the selection, with
+  a link to the page that lists them.
 - **Value over time**: the value of the selection and its net contributions ("Versements":
   purchases minus sales, fees counted) on one chart, over 1 week to 5 years or since the first
   purchase. The gap between the two lines, plus the income that was not reinvested, is the total
