@@ -350,6 +350,52 @@ def test_the_page_says_what_failed_and_offers_to_retry(
     assert "n'ont pas pu être chargés" not in unescape(client.get("/").text)
 
 
+def test_the_page_names_an_asset_without_past_prices(
+    client: TestClient, etf_lot: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Not a failure: nothing to retry."""
+    monkeypatch.setattr(MockProvider, "get_history", lambda *_: PriceSeries([], "EUR", 1.0))
+    client.post("/refresh")
+    client.post("/history")
+    html = unescape(client.get("/").text)
+    assert (
+        "pas de cours passés pour : iShares Core MSCI World UCITS ETF USD (Acc), IWDA.AS." in html
+    )
+    assert "n'ont pas pu être chargés" not in html
+    assert "Réessayer" not in html
+    assert "Voir les chiffres" in html
+
+
+def test_only_a_holiday_missing_is_not_said(
+    fill, client: TestClient, session: Session, etf_lot: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fill()
+    backfill.clear_memory()  # a restart
+    monkeypatch.setattr(MockProvider, "get_history", lambda *_: PriceSeries([], "EUR", 1.0))
+    assert fill(NOON + timedelta(days=1)) == BackfillReport(fetched=1)
+    assert backfill.without_past(session) == set()
+    assert not backfill.failures
+
+
+def test_an_asset_without_past_prices_is_asked_only_for_the_new_days(
+    fill, session: Session, etf_lot: int, prices: Prices, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(MockProvider, "get_history", lambda *_: PriceSeries([], "EUR", 1.0))
+    fill()
+    fill(NOON + timedelta(days=1))
+    assert prices.asked[1:] == [("IWDA.AS", TODAY, TODAY)]
+    assert backfill.without_past(session) == {1}
+
+
+def test_a_recent_purchase_may_only_be_waiting_for_its_first_close(
+    fill, session: Session, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(MockProvider, "get_history", lambda *_: PriceSeries([], "EUR", 1.0))
+    add_lot(session, settings, {**EUR_ETF_LOT, "trade_date": "12/11/2026"})
+    fill()
+    assert backfill.without_past(session) == set()
+
+
 def test_a_history_in_another_currency_is_refused(
     fill, session: Session, etf_lot: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:

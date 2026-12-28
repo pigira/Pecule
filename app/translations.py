@@ -132,6 +132,8 @@ ENGLISH: dict[str, str] = {
     "L'écart entre les deux, plus les revenus non réinvestis, est le gain total.": "The gap between the two, plus the income not reinvested, is the total gain.",
     "L'écart entre les deux est le gain total.": "The gap between the two is the total gain.",
     "Certains cours passés n'ont pas pu être chargés ({names}) : la courbe est incomplète.": "Some past prices could not be loaded ({names}): the curve is incomplete.",
+    "Yahoo Finance ne fournit pas de cours passés pour : {names}.": "Yahoo Finance has no past prices for: {names}.",
+    "Masquer ce message": "Hide this message",
     "taux EUR/{currency}": "EUR/{currency} rate",
     "Historique estimé : faute de cours passés pour certains actifs, leurs prix connus (achats, ventes, prix saisis) sont reliés par des lignes droites.": "Estimated history: some assets have no past prices, so their known prices (purchases, sales, prices you typed) are joined by straight lines.",
     "Voir les chiffres": "Show the figures",

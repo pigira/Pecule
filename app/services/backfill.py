@@ -49,6 +49,10 @@ logger = logging.getLogger(__name__)
 # this soon after the first purchase is complete.
 LONGEST_CLOSURE = timedelta(days=4)
 
+# Without any close over more days than this, the provider has no past for the security. Over
+# fewer, it may only be late: a fund bought a few days ago, around a holiday.
+LONGEST_SILENCE = timedelta(days=14)
+
 # What a history belongs to: ("price", asset id), ("fx", currency) or ("split", asset id).
 Key = tuple[str, int | str]
 
@@ -163,7 +167,7 @@ def find_gaps(session: Session, settings: Settings, now: datetime | None = None)
             starts.append(missing)
         if starts:
             trade_days = frozenset(need.trade_days)
-            is_first = not days.backfilled
+            is_first = not days.backfilled and asked is None
             gaps.append(Gap(key, min(starts), need.end, trade_days, is_first, to_confirm))
     for asset in assets:
         key = ("split", asset.id)
@@ -172,6 +176,20 @@ def find_gaps(session: Session, settings: Settings, now: datetime | None = None)
         if pricing.has_api_price(asset) and not is_read and not has_just_failed(key):
             gaps.append(Gap(key, today, today, frozenset(), is_first=False))
     return gaps
+
+
+def without_past(session: Session) -> set[int]:
+    """The Assets, by id, whose past closes were asked for and do not exist at the provider.
+    Asking again would change nothing, unlike a failure."""
+    statement = select(PriceHistory.asset_id).where(PriceHistory.is_backfilled).distinct()
+    with_closes = set(session.scalars(statement))
+    return {
+        int(owner)
+        for (kind, owner), asked in _asked.items()
+        if kind == "price"
+        and owner not in with_closes
+        and asked.end - asked.start > LONGEST_SILENCE
+    }
 
 
 def traded_assets(session: Session) -> dict[int, Asset]:

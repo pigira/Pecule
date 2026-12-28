@@ -242,7 +242,9 @@ is missing. When one French text has two meanings, a `##` suffix, never shown, t
   cours" and the "périmé" badge ignore them. One exception: the last price or rate of a past year,
   when it was read on that very day, gives way to the close.
 - They are asked for after today's prices, not at the same time. When some cannot be fetched,
-  the chart names them and offers "Réessayer". Once stored, no request is needed to draw a curve.
+  the chart names them and offers "Réessayer". It also names the assets whose past Yahoo does not
+  have. Both messages can be hidden: the first until the next day, the second until another asset
+  is concerned. Once stored, no request is needed to draw a curve.
 
 ### Dividends published by Yahoo
 

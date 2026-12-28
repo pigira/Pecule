@@ -468,3 +468,10 @@ GitHub issues #74, #76 and #77.
 | # | Decision | Why |
 |---|---|---|
 | 283 | When the closes read after a published split still move by its ratio within 30 days of its date, they are taken as not divided: Pécule divides them when it reads them, and the split counts from the day they moved (completes 164). Only for a ratio of 2 or more, or of a half or less, and when the move is at least 75 % of the way. Nothing stored changes. | Yahoo published a split by 60 a week late and left the closes before it in the old unit: with corrected purchases, the past values were 60 times too high. A smaller ratio looks like the moves of a price. If Yahoo divides its closes later, those already stored stay right; an earlier purchase added after that could read divided closes, which would be divided twice. |
+
+## Past prices that do not exist
+
+| # | Decision | Why |
+|---|---|---|
+| 284 | When Yahoo knows a security but has no close on the days asked for, the answer is empty, not a failure. When it has none over more than 14 days, the chart names the Asset as without past prices, and does not offer "Réessayer". | After a restart on the Monday after Christmas, only the holiday and the weekend were missing: every Asset concerned was shown as failed, though its history was complete. Some funds in Frankfurt or Munich only have a price of the day: asking again changes nothing. |
+| 285 | The two messages under the chart have a "×", remembered by the browser for each Asset. A failure comes back the next day if it lasts; an Asset without past prices does not. "Historique estimé" has none. | A lasting limit of the source needs to be read once. A failure hidden for good would never be seen again. "Historique estimé" says how to read the figures displayed. |

@@ -81,6 +81,7 @@ class CurveView:
     estimated_until: date | None
     is_loading: bool  # some past price or rate is being fetched
     failed: list[str]  # the Assets and FX rates whose last fetch failed, by name
+    without_past: list[str]  # the Assets whose past closes the provider does not have, by name
     # False as long as a history has never been fetched: a curve would be all estimates,
     # and change a few seconds later.
     is_ready: bool
@@ -173,6 +174,7 @@ class Histories:
         self._prices = stored_prices(session, self._assets)
         self._rates = stored_rates(session, self._assets)
         self._gaps = backfill.find_gaps(session, settings, now)
+        self._without_past = backfill.without_past(session)
         # From all the purchases and Sales of the Asset, whatever is selected: a price
         # estimated from them must be the same in an Envelope and in the whole portfolio.
         self._known = {asset.id: self._known_values(asset) for asset in self._assets}
@@ -209,6 +211,11 @@ class Histories:
             estimated_until=selected.estimated_until,
             is_loading=bool(selected.gaps),
             failed=_failed(selected.assets),
+            without_past=[
+                _listing_name(asset)
+                for asset in selected.assets
+                if asset.id in self._without_past and ("price", asset.id) not in backfill.failures
+            ],
             is_ready=selected.is_ready,
             parts_base=self._group(split_holdings).base,
         )
@@ -311,9 +318,13 @@ class Histories:
         return prices, _known_rates(asset, rates, now_worth, self._today)
 
 
+def _listing_name(asset: Asset) -> str:
+    """With the ticker: the same security may be there under two listings."""
+    return f"{asset.name}, {asset.ticker}"
+
+
 def _failed(assets: Iterable[Asset]) -> list[str]:
-    # With the ticker: the same security may be there under two listings.
-    names = {("price", asset.id): f"{asset.name}, {asset.ticker}" for asset in assets}
+    names = {("price", asset.id): _listing_name(asset) for asset in assets}
     names |= {("split", asset.id): names["price", asset.id] for asset in assets}
     names |= {
         ("fx", asset.currency): t("taux EUR/{currency}", currency=asset.currency)
