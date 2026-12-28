@@ -64,7 +64,7 @@
 
     <div class="main">
       <header class="topbar">
-        <h1 class="page-title">{% block heading %}{% endblock %}</h1>
+        <h1 class="page-title{% block heading_class %}{% endblock %}">{% block heading %}{% endblock %}</h1>
         <div class="topbar-actions">
           {% include "partials/last_refresh.html" %}
           <button id="refresh-button" class="btn btn-quiet" type="button"
