@@ -186,7 +186,6 @@ def test_a_later_stored_sale_limits_an_earlier_one_across_the_split(
         (row("split", "2026-06-08", ratio="60", isin="ZZ"), 3, "ISIN"),
         (row("buy", "2026-06-09", "1", "5", ratio="60"), 3, "ratio"),
         (row("split", "2026-01-04", ratio="60"), 3, "détenu"),
-        (row("split", "2026-01-05", ratio="60"), 3, "détenu"),  # bought that day: already new
         (row("split", "2026-06-08", ratio="60", exchange="PAR"), 3, "détenu"),
         (row("sell", "2026-05-01", "2", "310") + SPLIT, 4, "détenu"),
         (SPLIT + row("split", "2026-06-08", ratio="50"), 4, "60"),
@@ -196,6 +195,45 @@ def test_refused_rows(importer: Importer, rows: str, line: int, reason: str) -> 
     refused = importer.refused(importer.preview(HEADER + BUY + rows))
     assert refused.keys() == {line}
     assert reason in refused[line]
+
+
+def test_a_split_on_the_day_of_the_first_purchase_multiplies_nothing(
+    importer: Importer, session: Session, settings: Settings
+) -> None:
+    text = HEADER + BUY + row("split", "2026-01-05", ratio="60")
+    page = importer.preview(text)
+    assert importer.refused(page) == {}
+    shown = text_of(page)
+    assert "Compte par défaut : 2, achat du jour déjà dans la nouvelle unité" in shown
+    assert "→" not in shown and "compterait deux fois" not in shown
+    assert importer.run(text) == 2
+    (position,) = figures_of(session, settings).positions
+    assert (position.result.quantity, position.result.cost_eur) == (2, 600)
+    assert recorded(session) == [(date(2026, 1, 5), 60)]
+
+
+def test_the_preview_tells_the_shares_of_the_day_from_those_held_before(
+    importer: Importer, pea: Envelope
+) -> None:
+    text = HEADER + BUY + row("buy", "2026-06-08", "5", "6") + SPLIT
+    text += row("buy", "2026-06-08", "7", "6", envelope="PEA")
+    page = importer.preview(text)
+    assert importer.refused(page) == {}
+    shown = text_of(page)
+    assert "Compte par défaut : 2 → 120" in shown
+    assert "Compte par défaut : 5, achat du jour déjà dans la nouvelle unité" in shown
+    assert "PEA : 7, achat du jour déjà dans la nouvelle unité" in shown
+    assert "compterait deux fois" in shown
+
+
+def test_a_sale_of_everything_before_a_split_may_leave_a_rounding_residue(
+    importer: Importer, pea: Envelope
+) -> None:
+    """In the last unit, the tolerance of the day of the Sale is 60 times that of the split. The
+    other account is there for the split to find shares."""
+    text = HEADER + BUY + row("sell", "2026-06-01", "2.000000005", "310")
+    text += row("buy", "2026-01-05", "1", "300", envelope="PEA") + SPLIT
+    assert importer.refused(importer.preview(text)) == {}
 
 
 def test_a_split_already_there_or_repeated_cannot_be_ticked(

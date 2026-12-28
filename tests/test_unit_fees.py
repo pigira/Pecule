@@ -96,8 +96,8 @@ def test_a_fee_raises_the_average_price_of_the_french_report() -> None:
     sales = taxation.taxable_sales(history)
     assert sales.keys() == {"sale"}
     assert sales["sale"].gain_eur == pytest.approx(100)
+    assert sales["sale"].average_eur == pytest.approx(101.0101, abs=1e-4)
     assert [(s.kind, s.quantity, s.held) for s in sales["sale"].steps] == [
         ("purchase", 10, 10),
-        ("fee", pytest.approx(-0.1), pytest.approx(9.9)),
         ("sale", 9.9, 0),
     ]

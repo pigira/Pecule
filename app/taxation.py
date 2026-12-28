@@ -36,26 +36,23 @@ class PoolMovement:
     # A split recorded on a listing is that of its own shares, not of those bought on another.
     listing: Hashable = None
 
-    @property
-    def kind(self) -> str:
-        return _KINDS[type(self.content)]
 
-
-PURCHASE, SALE, SPLIT, FEE = "purchase", "sale", "split", "fee"
-# In the order of a day.
-_KINDS = {Split: SPLIT, Purchase: PURCHASE, UnitFee: FEE, Disposal: SALE}
+PURCHASE, SALE, SPLIT = "purchase", "sale", "split"
+_KINDS = {Purchase: PURCHASE, Disposal: SALE, Split: SPLIT}
+_SAME_DAY_ORDER = (Split, Purchase, UnitFee, Disposal)
 
 
 @dataclass(frozen=True)
 class PoolStep:
-    """One movement, and what it left."""
+    """One movement, and what it left. A Fee in units has no step of its own: only what the next
+    one leaves shows it."""
 
     key: Hashable
     day: date
-    kind: str  # PURCHASE, SALE, SPLIT or FEE
-    # Of a split: the shares it added, negative when it groups them. Of a fee: negative.
+    kind: str  # PURCHASE, SALE or SPLIT
+    # Of a split: the shares it added, negative when it groups them.
     quantity: float
-    amount_eur: float  # cost of a purchase, net proceeds of a Sale; 0 for the others
+    amount_eur: float  # cost of a purchase, net proceeds of a Sale; 0 for a split
     held: float
     average_eur: float
 
@@ -81,10 +78,9 @@ def taxable_sales(history: Sequence[PoolMovement]) -> dict[Hashable, TaxableSale
     leave nothing takes nothing."""
     held_on: dict[Hashable, float] = {}  # by listing
     held = cost_eur = 0.0  # over all of them
-    in_a_day = list(_KINDS.values())
     steps: list[PoolStep] = []
     sales: dict[Hashable, TaxableSale] = {}
-    for movement in sorted(history, key=lambda m: (m.day, in_a_day.index(m.kind))):
+    for movement in sorted(history, key=_rank):
         content = movement.content
         average_eur = safe_ratio(cost_eur, held)
         if isinstance(content, Purchase):
@@ -106,6 +102,8 @@ def taxable_sales(history: Sequence[PoolMovement]) -> dict[Hashable, TaxableSale
             held += quantity
             held_on[movement.listing] += quantity
             average_eur = safe_ratio(cost_eur, held)
+            if isinstance(content, UnitFee):
+                continue
         else:
             quantity = min(content.quantity, held)
             is_oversold = content.quantity - held > QUANTITY_TOLERANCE
@@ -117,22 +115,19 @@ def taxable_sales(history: Sequence[PoolMovement]) -> dict[Hashable, TaxableSale
                 held = 0.0
                 held_on.clear()
             cost_eur = held * average_eur
+        kind = _KINDS[type(content)]
         steps.append(
-            PoolStep(
-                movement.key,
-                movement.day,
-                movement.kind,
-                quantity,
-                amount_eur,
-                held,
-                average_eur,
-            )
+            PoolStep(movement.key, movement.day, kind, quantity, amount_eur, held, average_eur)
         )
-        if movement.kind == SALE:
+        if kind == SALE:
             sales[movement.key] = TaxableSale(
                 quantity, average_eur, quantity * average_eur, amount_eur, list(steps)
             )
     return sales
+
+
+def _rank(movement: PoolMovement) -> tuple[date, int]:
+    return movement.day, _SAME_DAY_ORDER.index(type(movement.content))
 
 
 @dataclass(frozen=True)

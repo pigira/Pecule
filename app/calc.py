@@ -60,8 +60,9 @@ GLOSSARY.md). Percentages are given as typed (0.5 means 0.5 %), amounts in EUR.
                   (value - cost - discount already taxed - order fee)),
                   split over the Positions with a gain, in proportion to that gain
     exit tax    = rate x max(0, Total gain of the Envelope
-    (Exit-taxed   - sum of (discount already taxed + order fee)),
-     Envelope)    split over the open Positions, in proportion to their value
+    (Exit-taxed   - sum of (discount already taxed + order fee)
+     Envelope)    - discount already taxed of the shares sold),
+                  split over the open Positions, in proportion to their value
     exit cost   = order fee + its share of the exit tax
 
 An Envelope whose exit tax is not filled in has an unknown tax (None), never 0. A
@@ -193,6 +194,8 @@ class SaleResult:
     # Part of the P/L, not an addition to it.
     discount_gain_local: float
     discount_gain_eur: float
+    # The same by Lot consumed: one Sale may take Lots of several Origins.
+    discount_by_lot_eur: dict[Hashable, float]
 
 
 @dataclass(frozen=True)
@@ -373,21 +376,21 @@ def allocate(history: Sequence[Movement]) -> Allocation:
     oversold: list[Movement] = []
     fee_quantities: dict[Hashable, tuple[float, float]] = {}
     for movement in in_fifo_order(history):
-        sale = movement.content
-        if isinstance(sale, UnitFee):
+        content = movement.content
+        if isinstance(content, UnitFee):
             held = _held(open_lots)
             if _change_lots(open_lots, movement):
                 fee_quantities[movement.key] = held, _held(open_lots)
             else:
                 oversold.append(movement)
             continue
-        if not isinstance(sale, Sale):
+        if not isinstance(content, Sale):
             _change_lots(open_lots, movement)
             continue
-        sold, missing = _consume(open_lots, sale.quantity)
+        sold, missing = _consume(open_lots, content.quantity)
         if missing:
             oversold.append(movement)
-        realized[movement.key] = _compute_sale(sale, sold, missing)
+        realized[movement.key] = _compute_sale(content, sold, missing)
     return Allocation(open_lots, realized, oversold, fee_quantities)
 
 
@@ -454,19 +457,19 @@ def _multiply(open_lots: dict[Hashable, Lot], factor: float) -> None:
         )
 
 
-def _consume(open_lots: dict[Hashable, Lot], quantity: float) -> tuple[list[Lot], float]:
+def _consume(open_lots: dict[Hashable, Lot], quantity: float) -> tuple[dict[Hashable, Lot], float]:
     """Take `quantity` out of the oldest Lots, updating `open_lots`. Returns the parts
-    taken, and the quantity that could not be (0 when the Lots were enough)."""
-    sold: list[Lot] = []
+    taken, by key of Lot, and the quantity that could not be (0 when the Lots were enough)."""
+    sold: dict[Hashable, Lot] = {}
     missing = quantity
     for key, lot in list(open_lots.items()):
         if lot.quantity - missing <= QUANTITY_TOLERANCE:
-            sold.append(open_lots.pop(key))
+            sold[key] = open_lots.pop(key)
             missing -= lot.quantity
             if missing <= QUANTITY_TOLERANCE:
                 return sold, 0.0
         else:
-            sold.append(_part_of(lot, missing))
+            sold[key] = _part_of(lot, missing)
             open_lots[key] = _part_of(lot, lot.quantity - missing)
             return sold, 0.0
     return sold, missing
@@ -477,18 +480,17 @@ def _part_of(lot: Lot, quantity: float) -> Lot:
     return replace(lot, quantity=quantity, fees=lot.fees * quantity / lot.quantity)
 
 
-def _compute_sale(sale: Sale, sold: Sequence[Lot], missing: float) -> SaleResult:
+def _compute_sale(sale: Sale, sold: dict[Hashable, Lot], missing: float) -> SaleResult:
     """Realized P/L of a Sale, from the parts of Lots it consumed."""
     proceeds_local = sale.quantity * sale.unit_price - sale.fees
     # Not sale.quantity: the parts may differ from it by a float residue, and the
     # proceeds must be shared out exactly.
-    shared_over = sum(part.quantity for part in sold) + missing
-    total = compute_asset(
-        [
-            _value_lot(part, proceeds_local * part.quantity / shared_over, sale.fx_rate)
-            for part in sold
-        ]
-    )
+    shared_over = sum(part.quantity for part in sold.values()) + missing
+    parts = {
+        key: _value_lot(part, proceeds_local * part.quantity / shared_over, sale.fx_rate)
+        for key, part in sold.items()
+    }
+    total = compute_asset(list(parts.values()))
     return SaleResult(
         quantity=total.quantity,
         cost_local=total.cost_local,
@@ -503,6 +505,7 @@ def _compute_sale(sale: Sale, sold: Sequence[Lot], missing: float) -> SaleResult
         fx_effect_eur=total.fx_effect_eur,
         discount_gain_local=total.discount_gain_local,
         discount_gain_eur=total.discount_gain_eur,
+        discount_by_lot_eur={key: part.discount_gain_eur for key, part in parts.items()},
     )
 
 
@@ -713,9 +716,11 @@ def estimate_costs(
     today: date,
     *,
     total_gain_eur: float | None = None,
+    sold_discount_eur: float = 0.0,
 ) -> list[CostEstimate]:
     """Estimated costs of each open Position of one Envelope, in the order given.
-    `total_gain_eur`: for an Exit-taxed Envelope, its Total gain, which is what is taxed.
+    `total_gain_eur`: for an Exit-taxed Envelope, its Total gain, which is what is taxed, but for
+    the discounts already taxed: those of `positions`, and `sold_discount_eur` on the shares sold.
     None: the tax is on the gain of the open Positions."""
     envelope_value = sum(position.value_eur for position in positions)
     envelope_fees = [
@@ -732,7 +737,8 @@ def estimate_costs(
         exit_taxes: list[float | None] = [None] * len(positions)
     else:
         rate_pct = costs.exit_tax.rate_pct(opened_on, today)
-        exit_taxes = _exit_tax_shares(positions, order_fees, rate_pct, total_gain_eur)
+        taxed_gain_eur = None if total_gain_eur is None else total_gain_eur - sold_discount_eur
+        exit_taxes = _exit_tax_shares(positions, order_fees, rate_pct, taxed_gain_eur)
     return [
         CostEstimate(
             annual_envelope_fees_eur=envelope_fee,
@@ -751,12 +757,13 @@ def _exit_tax_shares(
     positions: Sequence[Position],
     order_fees: Sequence[float],
     rate_pct: float,
-    total_gain_eur: float | None,
+    envelope_gain_eur: float | None,
 ) -> list[float | None]:
-    """The tax of the Envelope, split over its Positions (see "Estimated costs" above)."""
-    if total_gain_eur is not None:
+    """The tax of the Envelope, split over its Positions (see "Estimated costs" above).
+    `envelope_gain_eur`: that of a whole Exit-taxed Envelope, else None."""
+    if envelope_gain_eur is not None:
         not_taxed = sum(position.taxed_discount_eur for position in positions) + sum(order_fees)
-        total_tax = rate_pct / 100 * max(0.0, total_gain_eur - not_taxed)
+        total_tax = rate_pct / 100 * max(0.0, envelope_gain_eur - not_taxed)
         # Part of the gain belongs to Closed positions: only the values can share it out.
         envelope_value = sum(position.value_eur for position in positions)
         return [total_tax * safe_ratio(p.value_eur, envelope_value) for p in positions]

@@ -716,11 +716,15 @@ def _build_envelope_groups(
                 )
             )
 
-    # Realized P/L and Income of each Envelope, Closed positions and interest included.
+    # Realized P/L and Income of each Envelope, Closed positions and interest included; and, of
+    # that P/L, the discount already taxed.
     earned_eur: dict[int, float] = {}
+    sold_discount_eur: dict[int, float] = {}
     for sale in sales:
         envelope_id = sale.transaction.envelope_id
         earned_eur[envelope_id] = earned_eur.get(envelope_id, 0.0) + sale.result.pl_eur
+        discount_eur = sold_discount_eur.get(envelope_id, 0.0) + _sold_discount_eur(sale)
+        sold_discount_eur[envelope_id] = discount_eur
     for row in income:
         earned_eur[row.envelope_id] = earned_eur.get(row.envelope_id, 0.0) + row.net_eur
 
@@ -735,7 +739,13 @@ def _build_envelope_groups(
                 envelope=envelope,
                 positions=positions,
                 totals=totals,
-                costs=_attach_costs(envelope, positions, total_gain_eur, today),
+                costs=_attach_costs(
+                    envelope,
+                    positions,
+                    total_gain_eur,
+                    sold_discount_eur.get(envelope_id, 0.0),
+                    today,
+                ),
             )
         )
     groups.sort(key=lambda group: group.totals.value_eur, reverse=True)
@@ -762,7 +772,11 @@ def _build_envelope_bar(
 
 
 def _attach_costs(
-    envelope: Envelope, positions: list[PositionView], total_gain_eur: float, today: date
+    envelope: Envelope,
+    positions: list[PositionView],
+    total_gain_eur: float,
+    sold_discount_eur: float,
+    today: date,
 ) -> calc.CostEstimate:
     """Give each Position of the Envelope its estimated costs (they depend on the whole
     Envelope: account fee, net gain or Total gain), and return the Envelope's total."""
@@ -782,6 +796,7 @@ def _attach_costs(
         opened_on,
         today,
         total_gain_eur=total_gain_eur if envelope.is_exit_taxed else None,
+        sold_discount_eur=sold_discount_eur,
     )
     for position, estimate in zip(positions, estimates, strict=True):
         position.costs = estimate
@@ -795,6 +810,16 @@ def _taxed_discount_eur(position: PositionView) -> float:
         max(0.0, lot.result.discount_gain_eur)
         for lot in position.lots
         if lot.transaction.origin == "espp"
+    )
+
+
+def _sold_discount_eur(sale: SaleView) -> float:
+    """The same discount, on the shares that a Sale took from the ESPP Lots."""
+    by_lot = sale.result.discount_by_lot_eur
+    return sum(
+        max(0.0, by_lot[row.id])
+        for row in sale.transaction.asset.transactions
+        if row.origin == "espp" and row.id in by_lot
     )
 
 

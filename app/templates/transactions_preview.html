@@ -45,7 +45,10 @@
           {% for change in row.quantities %}
           <span class="cell-note">{{ change.envelope_name }}{{ t(" : {details}", details=change.before | qty ~ " → " ~ change.after | qty) }}</span>
           {% endfor %}
-          {% if row.status == names.NEW %}
+          {% for purchase in row.bought_that_day %}
+          <span class="cell-note">{{ t("{envelope} : {quantity}, achat du jour déjà dans la nouvelle unité", envelope=purchase.envelope_name, quantity=purchase.quantity | qty) }}</span>
+          {% endfor %}
+          {% if row.status == names.NEW and row.quantities %}
           <span class="income-warning">{{ icon("alert") }}{{ t("Si vous avez déjà corrigé vos achats pour cette division, retirez cette ligne du fichier : elle compterait deux fois.") }}</span>
           {% endif %}
         </td>

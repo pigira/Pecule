@@ -358,7 +358,8 @@ A row of type `split` records a share split, for every account that holds the as
   on its day.
 - The preview shows the quantity of each account before and after. Pécule does not guess whether you
   already corrected your purchases: if you did, remove the row, or the split counts twice.
-- Refused: an asset that was not held the day before, another ratio on the same date, or a split that
+- Shares bought on the day of the split are not multiplied: the preview shows them apart.
+- Refused: an asset held neither the day before nor on that day, another ratio on the same date, or a split that
   would leave a sale or a fee in units without enough shares. The same split again is a duplicate, never imported.
 - The export holds the splits you recorded, not those of Yahoo.
 
@@ -550,8 +551,8 @@ tax          = gains * (income tax + social charges on gains)
   the backup of the database holds them.
 - Private mode hides the amounts on the page, not in the printable page nor in the CSV.
 
-In the CSV, the rows `average_purchase`, `average_split`, `average_fee` and `average_sale` with the
-`sale_id` of a `sale` are what its average price is made of. Each box is the sum of its rows: `box` for the gross amount or the
+In the CSV, the rows `average_purchase`, `average_split` and `average_sale` with the `sale_id` of a
+`sale` are what its average price is made of. A fee in units raises that average, without a row. Each box is the sum of its rows: `box` for the gross amount or the
 gain, `credit_box` for the credit, `net_box` for the net amount. The rows of a loss are
 negative; the box holds it without its sign. `to_check` is `asset_type` for a dividend from a security
 that Pécule does not know: it is counted as one from a share, and may be one from a fund.

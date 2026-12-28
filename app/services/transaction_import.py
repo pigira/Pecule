@@ -57,6 +57,14 @@ class QuantityChange:
     after: float
 
 
+@dataclass(frozen=True)
+class SameDayPurchase:
+    """What was bought in one Envelope on the day of a Share split: already in the new unit."""
+
+    envelope_name: str
+    quantity: float
+
+
 @dataclass
 class PlannedRow:
     row: FileRow[Entry]
@@ -70,6 +78,8 @@ class PlannedRow:
     is_accepted: bool = False  # a copy that is ticked
     # Of a split that will be imported, by name of Envelope; of such a Fee in units, only one.
     quantities: list[QuantityChange] = field(default_factory=list)
+    # Of a split: the shares bought on its day, which it does not multiply.
+    bought_that_day: list[SameDayPurchase] = field(default_factory=list)
 
     @property
     def entry(self) -> Entry | None:
@@ -123,6 +133,7 @@ class ImportPlan:
                 row.asset and row.asset.id,
                 row.stored_copies,
                 row.quantities,
+                row.bought_that_day,
             )
             for row in self.rows
         ]
@@ -366,21 +377,31 @@ def _refuse_groupings(splits: list[PlannedRow], positions: _Positions) -> None:
 
 
 def _show_quantities(splits: list[PlannedRow], positions: _Positions) -> None:
-    """What each new split makes of the shares held the day before, in each Envelope. Refuse one
-    that finds none: it changes nothing, so that no other row depended on it."""
+    """What each new split makes of the shares held the day before, in each Envelope, and those
+    bought on its day, which stay as they are. Refuse one that finds neither: it changes nothing,
+    so that no other row depended on it."""
     for row in _by_date(splits):
         form = row.entry.form
         own = [other for other in splits if other.entry.listing == row.entry.listing]
         for position in positions[row.entry.listing].values():
-            quantities = calc.open_quantities(position.movements(own))
+            name, movements = position.envelope.name, position.movements(own)
+            quantities = calc.open_quantities(movements)
             before = calc.last_at(quantities, form.trade_date - timedelta(days=1))
             if before:
                 after = before * form.ratio
-                row.quantities.append(QuantityChange(position.envelope.name, before, after))
+                row.quantities.append(QuantityChange(name, before, after))
+            bought = sum(
+                move.content.quantity
+                for move in movements
+                if isinstance(move.content, calc.Lot) and move.trade_date == form.trade_date
+            )
+            if bought:
+                row.bought_that_day.append(SameDayPurchase(name, bought))
         row.quantities.sort(key=lambda quantity: name_key(quantity.envelope_name))
-        if not row.quantities:
+        row.bought_that_day.sort(key=lambda purchase: name_key(purchase.envelope_name))
+        if not row.quantities and not row.bought_that_day:
             row.status = REFUSED
-            row.reason = t("Aucune action de cet actif n'est détenue la veille de cette date")
+            row.reason = t("Cet actif n'était détenu ni la veille ni le jour de cette division")
 
 
 def _show_fee_quantities(positions: _Positions, splits: list[PlannedRow]) -> None:
@@ -561,12 +582,20 @@ def _save(
         income.attach_to_asset(session, asset, envelope)
 
 
-def _unit_fee(row: PlannedRow, asset: Asset, rates: dict[tuple[str, date], FxQuote]) -> UnitFee:
+def _rate_of(
+    row: PlannedRow, rates: dict[tuple[str, date], FxQuote]
+) -> tuple[float | None, str | None]:
+    """The FX rate of a row and its source: as typed, or the one looked up for its date."""
     form = row.entry.form
-    rate, source = form.fx_rate, form.fx_source
     if row.entry.needs_rate:
         quote = rates[form.currency, form.trade_date]
-        rate, source = quote.rate, quote.source
+        return quote.rate, quote.source
+    return form.fx_rate, form.fx_source
+
+
+def _unit_fee(row: PlannedRow, asset: Asset, rates: dict[tuple[str, date], FxQuote]) -> UnitFee:
+    form = row.entry.form
+    rate, source = _rate_of(row, rates)
     return UnitFee(
         asset=asset,
         envelope=row.envelope,
@@ -637,10 +666,7 @@ def _transaction(
     row: PlannedRow, asset: Asset, rates: dict[tuple[str, date], FxQuote]
 ) -> Transaction:
     form = row.entry.form
-    rate, source = form.fx_rate, form.fx_source
-    if row.entry.needs_rate:
-        quote = rates[form.currency, form.trade_date]
-        rate, source = quote.rate, quote.source
+    rate, source = _rate_of(row, rates)
     return Transaction(
         asset=asset,
         envelope=row.envelope,

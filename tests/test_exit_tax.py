@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from app.config import Settings
-from app.models import Envelope, Income, Transaction
+from app.models import Envelope, Income, RecordedSplit, Transaction
 from app.schemas import EnvelopeForm
 from app.services import envelopes, pricing
 from app.services.portfolio import PortfolioView, build_portfolio
@@ -173,6 +173,69 @@ def test_without_an_open_position_there_is_no_tax_to_show(session: Session, buy,
     assert (view.envelope_groups, view.positions, view.costs.exit_tax_eur) == ([], [], 0)
 
 
+# ---- the discount of an ESPP, taxed as income when the shares are acquired ------------------
+
+
+def buy_espp(buy, reprice, envelope: Envelope) -> int:
+    """100 shares at 8, worth 10 on that day and today: the gain of 200 is all discount."""
+    lot = buy(envelope, "100", "8", origin="espp", market_price="10")
+    reprice(lot, 10)
+    return lot
+
+
+def test_the_discount_of_the_shares_sold_is_not_taxed_again(
+    session: Session, buy, reprice, portfolio
+) -> None:
+    lot = buy_espp(buy, reprice, new_envelope(session, "pea"))
+    assert portfolio().costs.exit_tax_eur == 0
+    sell_at(session, lot, "50", "10")
+    assert portfolio().costs.exit_tax_eur == pytest.approx(0)
+    sell_at(session, lot, "20", "15")
+    assert portfolio().costs.exit_tax_eur == pytest.approx(30)  # 30 % of 20 x 5
+
+
+def test_the_discount_of_a_closed_position_is_not_taxed_again(
+    session: Session, buy, reprice, portfolio
+) -> None:
+    pea = new_envelope(session, "pea")
+    sell_at(session, buy_espp(buy, reprice, pea), "100", "10")
+    buy(pea, "10", "20", **OTHER_FUND)
+    assert portfolio().costs.exit_tax_eur == pytest.approx(0)
+
+
+@pytest.mark.parametrize("split_day", [date(2026, 5, 4), date(2026, 6, 15)])
+def test_the_discount_sold_stays_the_same_around_a_split(
+    session: Session, buy, reprice, portfolio, split_day: date
+) -> None:
+    lot = buy_espp(buy, reprice, new_envelope(session, "pea"))
+    asset = session.get(Transaction, lot).asset
+    session.add(RecordedSplit(asset=asset, split_date=split_day, ratio=2))
+    session.commit()
+    quantity, price = ("100", "5") if split_day < date(2026, 6, 1) else ("50", "10")
+    sell_at(session, lot, quantity, price)
+    reprice(lot, 5)
+    view = portfolio()
+    assert view.totals.value_eur == pytest.approx(500)
+    assert view.costs.exit_tax_eur == pytest.approx(0)
+
+
+def test_only_the_espp_part_of_a_sale_has_a_discount_already_taxed(
+    session: Session, buy, reprice, portfolio
+) -> None:
+    """One Sale takes ordinary shares bought under the market, then ESPP ones; and an ESPP Lot
+    bought above the market takes nothing from the discount of another one."""
+    pea = new_envelope(session, "pea")
+    buy(pea, "50", "8", market_price="10")
+    espp = {"origin": "espp", "market_price": "10"}
+    buy(pea, "10", "12", trade_date="03/01/2026", **espp)
+    lot = buy(pea, "100", "8", trade_date="04/01/2026", **espp)
+    reprice(lot, 10)
+    # Gain: 100 on the ordinary shares, -20 on the dearer ones, and 200 that is all discount.
+    assert portfolio().costs.exit_tax_eur == pytest.approx(24)
+    sell_at(session, lot, "110", "10")
+    assert portfolio().costs.exit_tax_eur == pytest.approx(24)
+
+
 # ---- what the pages say --------------------------------------------------------------------
 
 
@@ -230,6 +293,7 @@ def test_the_texts_exist_in_english(session: Session, buy, client: TestClient) -
     exchange(session, buy, new_envelope(session, "pea"))
     client.post("/settings/language", data={"language": "en"})
     tip = exit_tips(client)[0]
-    assert "on the total gain of the account" in tip and "withdrawals" in tip
+    assert "Latent exit tax: €60.00, on the total gain of the account (unreal" in tip
+    assert "withdrawals" in tip
     form = unescape(client.get("/settings/envelopes/new").text)
     assert "on the total gain of a PEA" in form

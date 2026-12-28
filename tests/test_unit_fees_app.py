@@ -300,10 +300,12 @@ def test_a_fee_is_not_among_the_sales(
     assert sale.sale.quantity == 9.9
     assert sale.result.gain_eur == pytest.approx(9.9 * 110 - 1000)
     assert sale.realized_pl_eur == pytest.approx(9.9 * 110 - 1000)
-    # Only the calculation of the average price says why 9.9 shares cost 1,000 EUR.
+    # It raises the average price, without a line of its own: neither in the file nor on the page.
     text = client.get("/fiscalite/rapport.csv?country=fr&year=2025").text
     kinds = [line.split(",")[0] for line in text.splitlines()[1:]]
-    assert kinds == ["sale", "average_purchase", "average_fee"]
+    assert kinds == ["sale", "average_purchase"]
+    report = client.get("/fiscalite?country=fr&year=2025").text
+    assert "Calcul du prix moyen" in report and "Frais en parts" not in report
 
 
 def test_a_year_with_a_fee_alone_has_no_sale(
