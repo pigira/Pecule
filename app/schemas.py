@@ -331,6 +331,53 @@ class SplitForm(BaseModel):
         return check_positive(value)
 
 
+class UnitFeeForm(BaseModel):
+    """A Fee in units, as a row of a file gives it. Its price is optional, and so is its currency
+    without one: nothing else is in that currency."""
+
+    isin: Annotated[str, BeforeValidator(check_isin)]
+    exchange: Annotated[str, BeforeValidator(clean_code)] = ""
+    trade_date: DateInput
+    quantity: RequiredDecimal  # the shares taken
+    unit_price: OptionalDecimal = None
+    currency: str = ""
+    fx_rate: OptionalDecimal = None
+    fx_source: str | None = None
+
+    @field_validator("trade_date")
+    @classmethod
+    def _not_in_future(cls, value: date, info: ValidationInfo) -> date:
+        if is_in_future(value, info):
+            raise ValueError(t("La date de frais ne peut pas être dans le futur"))
+        return value
+
+    @field_validator("quantity")
+    @classmethod
+    def _strictly_positive(cls, value: float) -> float:
+        return check_positive(value)
+
+    @field_validator("unit_price")
+    @classmethod
+    def _positive_if_given(cls, value: float | None) -> float | None:
+        return None if value is None else check_positive(value)
+
+    @model_validator(mode="after")
+    def _only_what_the_price_needs(self) -> "UnitFeeForm":
+        if self.unit_price is None:
+            self.currency, self.fx_rate, self.fx_source = "", None, None
+            return self
+        self.currency, _scale = parse_currency_input(self.currency)
+        if not is_iso_currency(self.currency):
+            raise ValueError(t("Devise invalide (code ISO à 3 lettres, ex. EUR)"))
+        if self.currency == EUR:
+            self.fx_rate = self.fx_source = None
+        elif self.fx_rate is not None:
+            check_positive(self.fx_rate)
+            if self.fx_source not in PROVIDER_FX_SOURCES:
+                self.fx_source = "manual"
+        return self
+
+
 class EnvelopeForm(BaseModel):
     """An envelope ("compte") as submitted from Paramètres > Comptes."""
 

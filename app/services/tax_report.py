@@ -383,7 +383,7 @@ def _sales_of(session: Session, year: int) -> tuple[list[SaleRow], int]:
         if not sold:
             continue
         movements = [_pool_movement(t) for t in transactions]
-        results = taxation.taxable_sales(movements + _pool_splits(transactions))
+        results = taxation.taxable_sales(movements + _pool_events(transactions))
         realized = _realized_pl(transactions)
         for sale in sold:
             result = results[sale.id]
@@ -411,13 +411,14 @@ def _pool_movement(transaction: Transaction) -> taxation.PoolMovement:
     )
 
 
-def _pool_splits(transactions: Iterable[Transaction]) -> list[taxation.PoolMovement]:
-    """The recorded Share splits of each listing, for its own shares."""
+def _pool_events(transactions: Sequence[Transaction]) -> list[taxation.PoolMovement]:
+    """The recorded Share splits and the Fees in units of each listing, for its own shares."""
     listings = {transaction.asset_id: transaction.asset for transaction in transactions}
+    envelope_id = transactions[0].envelope_id  # that of them all
     return [
         taxation.PoolMovement(move.key, move.trade_date, move.content, listing=asset_id)
         for asset_id, asset in listings.items()
-        for move in history.split_movements(asset)
+        for move in history.split_movements(asset) + history.fee_movements(asset, envelope_id)
     ]
 
 

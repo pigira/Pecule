@@ -1,4 +1,5 @@
-"""CSV exports of the transactions (with the recorded Share splits), the envelopes and the Income:
+"""CSV exports of the transactions (with the recorded Share splits and the Fees in units), the
+envelopes and the Income:
 a plain-text backup of what the owner typed or imported. Each can be imported again
 (transaction_import.py, envelope_import.py, income_import.py)."""
 
@@ -8,7 +9,7 @@ import io
 from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
-from app.models import Asset, Envelope, PriceHistory, RecordedSplit, Transaction
+from app.models import Asset, Envelope, PriceHistory, RecordedSplit, Transaction, UnitFee
 from app.services import income, income_file
 from app.services.csv_file import plain_number
 from app.services.envelopes import COST_FIELDS
@@ -56,12 +57,18 @@ def transactions_csv(session: Session) -> str:
         .options(joinedload(RecordedSplit.asset))
         .order_by(RecordedSplit.split_date, RecordedSplit.id)
     )
+    fees = (
+        select(UnitFee)
+        .options(joinedload(UnitFee.asset), joinedload(UnitFee.envelope))
+        .order_by(UnitFee.fee_date, UnitFee.id)
+    )
     typed_prices = _typed_prices(session)
     rows = [(row.split_date, _split_cells(row)) for row in session.scalars(splits)]
     for row in session.scalars(transactions):
         cells = {**_transaction_cells(row), "typed_prices": typed_prices.pop(row.asset_id, "")}
         rows.append((row.trade_date, cells))
-    rows.sort(key=lambda row: row[0])  # stable: a split comes before the rows of its day
+    rows += [(row.fee_date, _fee_cells(row)) for row in session.scalars(fees)]
+    rows.sort(key=lambda row: row[0])  # stable: in a day, the splits, the transactions, the fees
 
     buffer = io.StringIO()
     writer = csv.DictWriter(buffer, CSV_COLUMNS, restval="", lineterminator="\n")
@@ -98,6 +105,22 @@ def _split_cells(split: RecordedSplit) -> dict[str, object]:
         "trade_date": split.split_date.isoformat(),
         "ratio": plain_number(split.ratio),
         "created_at": split.created_at.isoformat(timespec="seconds"),
+    }
+
+
+def _fee_cells(fee: UnitFee) -> dict[str, object]:
+    return {
+        **_asset_cells(fee.asset),
+        # Not the id alone, which is also that of a transaction. It tells identical fees apart.
+        "transaction_id": f"fee-{fee.id}",
+        "type": "fee_units",
+        "trade_date": fee.fee_date.isoformat(),
+        "quantity": plain_number(fee.quantity),
+        "unit_price": plain_number(fee.unit_price),
+        "fx_rate": plain_number(fee.fx_rate),
+        "fx_source": fee.fx_source or "",
+        "envelope": fee.envelope.name,
+        "created_at": fee.created_at.isoformat(timespec="seconds"),
     }
 
 

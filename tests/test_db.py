@@ -582,9 +582,64 @@ def test_v8_migration_only_adds_a_table(tmp_path: Path) -> None:
     assert {table: (columns_of(backup, table), rows(backup, table)) for table in tables} == before
 
 
+# ---- version 10: the table of the Fees in units ------------------------------------
+
+V9_DATABASE = (
+    V8_DATABASE.replace(
+        "INSERT INTO schema_version VALUES (8,", "INSERT INTO schema_version VALUES (9,"
+    )
+    + """
+CREATE TABLE recorded_splits (
+    id INTEGER NOT NULL,
+    asset_id INTEGER NOT NULL,
+    split_date DATE NOT NULL,
+    ratio FLOAT NOT NULL,
+    created_at DATETIME NOT NULL,
+    PRIMARY KEY (id),
+    CONSTRAINT uq_recorded_splits_asset_date UNIQUE (asset_id, split_date),
+    CONSTRAINT ck_recorded_splits_ratio CHECK (ratio > 0 and ratio != 1),
+    FOREIGN KEY(asset_id) REFERENCES assets (id)
+);
+INSERT INTO recorded_splits VALUES (1, 1, '2026-06-08', 60.0, '2026-12-20 10:00:00');
+"""
+)
+
+
+def test_v9_migration_keeps_every_row_and_the_lot_of_every_income(tmp_path: Path) -> None:
+    path = old_database(tmp_path, V9_DATABASE)
+    with closing(sqlite3.connect(path)) as connection:
+        found = connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+        tables = sorted(name for (name,) in found if name != "schema_version")
+    assert len(tables) == 10
+    before = {table: (columns_of(path, table), rows(path, table)) for table in tables}
+    assert all(kept for _, kept in before.values())
+    links = "SELECT m.id, t.id FROM cash_movements m JOIN transactions t ON t.id = m.lot_id"
+
+    engine = make_engine(f"sqlite:///{path}")
+    init_db(engine)
+    init_db(engine)  # up to date: no second backup
+
+    assert {table: (columns_of(path, table), rows(path, table)) for table in tables} == before
+    with closing(sqlite3.connect(path)) as connection:
+        assert connection.execute(links).fetchall() == [(1, 2)]
+        assert connection.execute("PRAGMA foreign_key_check").fetchall() == []
+    assert rows(path, "unit_fees") == []
+    assert rows(path, "schema_version", "version") == [(SCHEMA_VERSION,)] == [(10,)]
+    (backup,) = (tmp_path / "backups").iterdir()
+    assert backup.name.startswith("old-v9-")
+    assert {table: (columns_of(backup, table), rows(backup, table)) for table in tables} == before
+
+
 @pytest.mark.parametrize(
     "table",
-    ["cash_movements", "dividend_events", "share_splits", "tax_details", "recorded_splits"],
+    [
+        "cash_movements",
+        "dividend_events",
+        "share_splits",
+        "tax_details",
+        "recorded_splits",
+        "unit_fees",
+    ],
 )
 @pytest.mark.parametrize(
     "script", ["", V1_SCHEMA + V1_PURCHASES, V2_DATABASE, V3_DATABASE, V4_DATABASE]

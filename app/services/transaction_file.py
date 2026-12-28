@@ -1,5 +1,5 @@
-"""One row of the CSV file of purchases, Sales and Share splits, in the format of the export
-(export.py). Nothing here knows the database; what a row becomes is decided in
+"""One row of the CSV file of purchases, Sales, Share splits and Fees in units, in the format of the
+export (export.py). Nothing here knows the database; what a row becomes is decided in
 transaction_import.py."""
 
 from dataclasses import dataclass
@@ -10,7 +10,7 @@ from pydantic import ValidationError
 from app.calc import EUR
 from app.i18n import t
 from app.providers.base import parse_currency_input, quoted_currency_code
-from app.schemas import LotForm, SaleForm, SplitForm
+from app.schemas import LotForm, SaleForm, SplitForm, UnitFeeForm
 from app.services.csv_file import Cells, FileRow, read_rows, why_invalid
 
 # The others may be missing: a template has no technical column, an older export fewer columns.
@@ -60,7 +60,22 @@ class SplitEntry:
         return self.form.isin, self.form.exchange
 
 
-Entry = TransactionEntry | SplitEntry
+@dataclass(frozen=True)
+class FeeEntry:
+    """A valid row about a Fee in units: of an Asset, in one Envelope."""
+
+    envelope_name: str
+    form: UnitFeeForm
+    name: str  # as in the file
+    needs_rate: bool  # a price in a foreign currency, whose rate was left empty
+    transaction_id: str  # as for a TransactionEntry
+
+    @property
+    def listing(self) -> tuple[str, str]:
+        return self.form.isin, self.form.exchange
+
+
+Entry = TransactionEntry | SplitEntry | FeeEntry
 
 
 def read(text: str, today: date) -> list[FileRow[Entry]]:
@@ -73,12 +88,14 @@ def _entry(cells: Cells, today: date) -> Entry:
     kind = cells.text("type").lower()
     if kind == "split":
         return _split_entry(cells, today)
-    if kind not in ("buy", "sell"):
+    if kind not in ("buy", "sell", "fee_units"):
         raise ValueError(t("Type inconnu : « {type} »", type=cells.text("type")))
     if not cells.text("envelope"):
         raise ValueError(t("Compte manquant"))
     if cells.text("ratio"):
         raise ValueError(t("« ratio » ne vaut que pour une ligne de type « split »"))
+    if kind == "fee_units":
+        return _fee_entry(cells, today)
     currency = _quoted_currency(cells)
     rate = cells.real("fx_rate")
     needs_rate = rate is None and parse_currency_input(currency)[0] != EUR
@@ -143,6 +160,31 @@ def _split_entry(cells: Cells, today: date) -> SplitEntry:
     except ValidationError as exc:
         raise ValueError(why_invalid(exc)) from None
     return SplitEntry(form, cells.text("name"))
+
+
+def _fee_entry(cells: Cells, today: date) -> FeeEntry:
+    """Its `fees` are not read: the shares are the fee."""
+    values = {
+        "isin": cells.text("isin"),
+        "exchange": cells.text("exchange"),
+        "trade_date": cells.day("trade_date"),
+        "quantity": cells.real("quantity"),
+        "unit_price": cells.real("unit_price"),
+        "currency": cells.text("currency"),
+        "fx_rate": cells.real("fx_rate"),
+        "fx_source": cells.text("fx_source").lower(),
+    }
+    try:
+        form = UnitFeeForm.model_validate(values, context={"today": today})
+    except ValidationError as exc:
+        raise ValueError(why_invalid(exc)) from None
+    return FeeEntry(
+        envelope_name=cells.text("envelope"),
+        form=form,
+        name=cells.text("name"),
+        needs_rate=form.currency not in ("", EUR) and form.fx_rate is None,
+        transaction_id=cells.text("transaction_id"),
+    )
 
 
 def _quoted_currency(cells: Cells) -> str:

@@ -78,6 +78,7 @@ def held_assets(session: Session) -> list[Asset]:
         .options(
             selectinload(Asset.transactions).selectinload(Transaction.envelope),
             selectinload(Asset.recorded_splits),
+            selectinload(Asset.unit_fees),
         )
         .order_by(Asset.id)
     )

@@ -9,6 +9,9 @@
 {% set known = plan.of_status(names.KNOWN) %}
 {% set recalled = ["trade_date", "type", "name", "isin", "envelope"] %}
 
+{% set nothing %}<span aria-hidden="true">—</span><span class="sr-only">{{ t("sans objet") }}</span>{% endset %}
+{% set not_given %}<span aria-hidden="true">—</span><span class="sr-only">{{ t("non renseigné") }}</span>{% endset %}
+
 {% macro plan_section(id, title, note, rows) -%}
 {% if rows %}
 <section class="card positions-card" aria-labelledby="{{ id }}-title">
@@ -39,7 +42,7 @@
         <td class="col-asset">
           <span class="asset-name">{{ row.asset.name if row.asset else entry.name or form.isin }}</span>
           <span class="cell-note">{{ t("Division de l'action") }} · {{ form.isin }}{% if form.exchange %} · {{ form.exchange }}{% endif %}</span>
-          {% for change in row.split_quantities %}
+          {% for change in row.quantities %}
           <span class="cell-note">{{ change.envelope_name }}{{ t(" : {details}", details=change.before | qty ~ " → " ~ change.after | qty) }}</span>
           {% endfor %}
           {% if row.status == names.NEW %}
@@ -49,7 +52,33 @@
         <td data-label="{{ t('Compte') }}" class="col-envelope">{{ t("Tous") }}</td>
         <td data-label="{{ t('Quantité') }}">× {{ form.ratio | plain }}</td>
         <td data-label="{{ t('Prix unitaire') }}">÷ {{ form.ratio | plain }}</td>
-        <td data-label="{{ t('Frais') }}"><span aria-hidden="true">—</span><span class="sr-only">{{ t("sans objet") }}</span></td>
+        <td data-label="{{ t('Frais') }}">{{ nothing }}</td>
+      </tr>
+    </tbody>
+    {% elif row.is_fee %}
+    <tbody class="position">
+      <tr class="position-row">
+        <td data-label="{{ t('Date') }}" class="col-date">{{ form.trade_date | date_fr }}<span class="cell-note">{{ t("ligne {line}", line=line) }}</span></td>
+        <td class="col-asset">
+          <span class="asset-name">{{ row.asset.name if row.asset else entry.name or form.isin }}</span>
+          <span class="cell-note">{{ t("Frais en parts") }} · {{ form.isin }}{% if form.exchange %} · {{ form.exchange }}{% endif %}</span>
+          {% for change in row.quantities %}
+          <span class="cell-note">{{ t("Quantité") }}{{ t(" : {details}", details=change.before | qty ~ " → " ~ change.after | qty) }}</span>
+          {% endfor %}
+          {% if row.status in (names.DUPLICATE, names.KNOWN) %}
+          {{ accept_box(names.ACCEPT_CHOICE, line, row.is_accepted) }}
+          {% endif %}
+          {% for warning in row.warnings %}
+          <span class="income-warning">{{ icon("alert") }}{{ warning }}</span>
+          {% endfor %}
+        </td>
+        <td data-label="{{ t('Compte') }}" class="col-envelope">{{ row.envelope.name }}</td>
+        <td data-label="{{ t('Quantité') }}">−{{ form.quantity | qty }}</td>
+        <td data-label="{{ t('Prix unitaire') }}">{% if form.unit_price is none %}{{ not_given }}{% else %}{{ form.unit_price | price(form.currency) }}
+          {% if entry.needs_rate %}<span class="cell-note">{{ t("Taux EUR/{currency} cherché à cette date", currency=form.currency) }}</span>
+          {% elif form.fx_rate %}<span class="cell-note">1 EUR = {{ form.fx_rate | rate }} {{ form.currency }}</span>{% endif %}{% endif %}
+        </td>
+        <td data-label="{{ t('Frais') }}">{{ nothing }}</td>
       </tr>
     </tbody>
     {% else %}

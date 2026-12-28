@@ -7,6 +7,7 @@
 {% set position = page.position %}
 {% set page_url = asset_url(asset) %}
 {% set this_page = AssetPage(asset.id) %}
+{% set MAX_SHOWN_FEES = 10 %}
 
 {# A link, or a menu that asks which Envelope when several hold the Asset, like the "⋯" menu
    of the dashboard. #}
@@ -225,6 +226,39 @@
     </div>
     {% endfor %}
   </dl>
+</section>
+{% endif %}
+
+{% macro fee_row(fee) -%}
+{% set day = fee.fee_date | date_fr %}
+    <div id="unit-fee-{{ fee.id }}">
+      <dt>{{ day }}</dt>
+      <dd><span>−{{ fee.quantity | qty }}
+        {% if fee.amount_eur is not none %}<span class="cell-note">{{ t("soit {amount}", amount=fee.amount_eur | money) }}</span>{% endif %}
+        <span class="cell-note">{{ fee.envelope.name }}</span></span>
+        <button type="button" class="icon-btn icon-btn-danger" title="{{ t("Supprimer ces frais en parts") }}"
+                aria-label="{{ t("Supprimer les frais en parts du {date} ({name})", date=day, name=asset.name) }}"
+                hx-delete="/unit-fees/{{ fee.id }}"
+                hx-target="#portfolio-content" hx-swap="outerHTML"
+                hx-confirm="{{ t("Supprimer les frais en parts du {date} ({name}) ? Les parts prélevées reviennent dans la position.", date=day, name=asset.name) }}">{{ icon("trash") }}</button></dd>
+    </div>
+{%- endmacro %}
+{% if page.unit_fees %}
+<section class="card" aria-labelledby="fees-title" x-data>
+  <header class="card-header">
+    <h2 id="fees-title" class="card-title">{{ t("Frais en parts") }}</h2>
+    <p class="card-note">{{ t("Parts prélevées par le compte, sans vente. Le coût total de vos achats ne change pas : le prix de revient de chaque part restante augmente.") }}</p>
+  </header>
+  <dl class="facts">
+    {% for fee in page.unit_fees[:MAX_SHOWN_FEES] %}{{ fee_row(fee) }}{% endfor %}
+  </dl>
+  {% set more_fees = page.unit_fees[MAX_SHOWN_FEES:] %}
+  {% if more_fees %}
+  <button type="button" class="btn btn-quiet more-button" {{ fold_button("more-fees") }}>{{ tn(more_fees | length, "Voir {count} autre", "Voir les {count} autres") }}{{ icon("chevron") }}</button>
+  <div {{ fold_rows("more-fees") }}><dl class="facts">
+    {% for fee in more_fees %}{{ fee_row(fee) }}{% endfor %}
+  </dl></div>
+  {% endif %}
 </section>
 {% endif %}
 

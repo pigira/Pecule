@@ -35,6 +35,9 @@ shared the same way between the Lots it consumes, and lower its proceeds.
 A Share split multiplies the quantity of every open Lot and divides its prices, at an unchanged
 total cost (docs/adr/0005). It comes first on its day: the rows of that day are in the new unit.
 
+A Fee in units takes shares from every open Lot in the same proportion, at an unchanged total cost
+too: the shares left cost more each. It comes after the purchases of its day and before its Sales.
+
 Realized P/L is the P/L above with the proceeds in place of today's value and the rate of
 the Sale in place of today's rate, so its FX split is the same.
 
@@ -130,12 +133,19 @@ class Split:
 
 
 @dataclass(frozen=True)
+class UnitFee:
+    """A Fee in units: shares that the Envelope takes, without any proceeds."""
+
+    quantity: float
+
+
+@dataclass(frozen=True)
 class Movement:
-    """A Lot, a Sale or a Share split in the history of one Position."""
+    """A Lot, a Sale, a Share split or a Fee in units in the history of one Position."""
 
     key: Hashable  # how the caller recognises it in an Allocation
     trade_date: date
-    content: Lot | Sale | Split
+    content: Lot | Sale | Split | UnitFee
 
 
 @dataclass(frozen=True)
@@ -192,9 +202,12 @@ class Allocation:
     # What is left of each Lot, oldest first. A Lot sold in full is absent.
     open_lots: dict[Hashable, Lot]
     realized: dict[Hashable, SaleResult]  # one per Sale, oldest first
-    # Sales above the Open quantity at their date, oldest first. The services refuse to
-    # save one; should one exist anyway, only the quantity held counts as sold.
+    # Sales above the Open quantity at their date, and Fees in units not below it, oldest first.
+    # The services refuse to save one; should one exist anyway, only the quantity held counts as
+    # sold, and such a fee takes nothing.
     oversold: list[Movement]
+    # What was held just before and just after each Fee in units.
+    fee_quantities: dict[Hashable, tuple[float, float]]
 
 
 @dataclass(frozen=True)
@@ -358,8 +371,16 @@ def allocate(history: Sequence[Movement]) -> Allocation:
     open_lots: dict[Hashable, Lot] = {}
     realized: dict[Hashable, SaleResult] = {}
     oversold: list[Movement] = []
+    fee_quantities: dict[Hashable, tuple[float, float]] = {}
     for movement in in_fifo_order(history):
         sale = movement.content
+        if isinstance(sale, UnitFee):
+            held = _held(open_lots)
+            if _change_lots(open_lots, movement):
+                fee_quantities[movement.key] = held, _held(open_lots)
+            else:
+                oversold.append(movement)
+            continue
         if not isinstance(sale, Sale):
             _change_lots(open_lots, movement)
             continue
@@ -367,13 +388,13 @@ def allocate(history: Sequence[Movement]) -> Allocation:
         if missing:
             oversold.append(movement)
         realized[movement.key] = _compute_sale(sale, sold, missing)
-    return Allocation(open_lots, realized, oversold)
+    return Allocation(open_lots, realized, oversold, fee_quantities)
 
 
 def open_quantities(history: Sequence[Movement]) -> list[tuple[date, float]]:
     """The Open quantity of a Position at the end of each day on which it changed, oldest
     first. Same `history` and same rules as `allocate`: it is what the Lots have left. A Share
-    split changes nothing while nothing is held."""
+    split or a Fee in units changes nothing while nothing is held."""
     open_lots: dict[Hashable, Lot] = {}
     by_date: dict[date, float] = {}
     for movement in in_fifo_order(history):
@@ -383,26 +404,43 @@ def open_quantities(history: Sequence[Movement]) -> list[tuple[date, float]]:
             _change_lots(open_lots, movement)
         else:
             continue
-        held = sum((lot.quantity for lot in open_lots.values()), 0.0)
-        by_date[movement.trade_date] = round(held, QUANTITY_DECIMALS)  # drops float residues
+        # Rounded: drops float residues.
+        by_date[movement.trade_date] = round(_held(open_lots), QUANTITY_DECIMALS)
     return list(by_date.items())
 
 
 def in_fifo_order(history: Sequence[Movement]) -> list[Movement]:
-    """By date; on the same day Share splits, Lots, then Sales; then in the order given."""
-    return sorted(history, key=lambda m: (m.trade_date, _SAME_DAY_ORDER.index(type(m.content))))
+    """By date; on the same day Share splits, Lots, Fees in units, then Sales; then in the order
+    given."""
+    return sorted(history, key=fifo_rank)
 
 
-_SAME_DAY_ORDER = (Split, Lot, Sale)
+_SAME_DAY_ORDER = (Split, Lot, UnitFee, Sale)
 
 
-def _change_lots(open_lots: dict[Hashable, Lot], movement: Movement) -> None:
-    """What anything but a Sale does to the open Lots: add one, or change them all alike."""
+def fifo_rank(movement: Movement) -> tuple[date, int]:
+    """What `in_fifo_order` sorts by."""
+    return movement.trade_date, _SAME_DAY_ORDER.index(type(movement.content))
+
+
+def _held(open_lots: dict[Hashable, Lot]) -> float:
+    return sum((lot.quantity for lot in open_lots.values()), 0.0)
+
+
+def _change_lots(open_lots: dict[Hashable, Lot], movement: Movement) -> bool:
+    """What anything but a Sale does to the open Lots: add one, or change them all alike. False
+    when nothing changes, for a Fee in units that would leave no share."""
     content = movement.content
     if isinstance(content, Lot):
         open_lots[movement.key] = content
-    else:
+    elif isinstance(content, Split):
         _multiply(open_lots, content.ratio)
+    else:
+        held = _held(open_lots)
+        if held - content.quantity <= QUANTITY_TOLERANCE:
+            return False
+        _multiply(open_lots, (held - content.quantity) / held)
+    return True
 
 
 def _multiply(open_lots: dict[Hashable, Lot], factor: float) -> None:

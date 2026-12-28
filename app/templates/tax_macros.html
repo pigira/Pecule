@@ -100,7 +100,7 @@
           <th scope="col">{{ t("Montant") }}</th><th scope="col">{{ t("Détenus après") }}</th><th scope="col">{{ t("Prix moyen") }}</th></tr></thead>
         <tbody>
           {% for step in result.steps %}
-          <tr><td>{{ step.day | date_fr }}</td><td>{{ t({"purchase": N_("Achat"), "sale": N_("Vente"), "split": N_("Division de l'action")}[step.kind]) }}</td><td>{{ step.quantity | qty }}</td>
+          <tr><td>{{ step.day | date_fr }}</td><td>{{ t({"purchase": N_("Achat"), "sale": N_("Vente"), "split": N_("Division de l'action"), "fee": N_("Frais en parts")}[step.kind]) }}</td><td>{{ step.quantity | qty }}</td>
             <td>{{ step.amount_eur | money }}</td><td>{{ step.held | qty }}</td><td data-label="{{ t("Prix moyen") }}">{{ step.average_eur | price }}</td></tr>
           {% endfor %}
         </tbody>

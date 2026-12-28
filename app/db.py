@@ -23,7 +23,7 @@ from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from app.timeutil import utc_now
 
-SCHEMA_VERSION = 9
+SCHEMA_VERSION = 10
 
 
 class Base(DeclarativeBase):
@@ -103,6 +103,10 @@ def init_db(engine: Engine) -> None:
         if version == 8:
             # Only a new table, recorded_splits.
             _add_columns(connection, {}, version=9)
+            version = 9
+        if version == 9:
+            # The same for unit_fees.
+            _add_columns(connection, {}, version=10)
         connection.commit()
 
     with Session(engine) as session:

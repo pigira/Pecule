@@ -11,7 +11,7 @@ from app.services.csv_file import EXAMPLE
 
 def transactions_template() -> str:
     """A purchase and a Sale in EUR, a Share split of the same Asset, an ESPP purchase in USD whose
-    FX rate is left to the import, a fund without quotes."""
+    FX rate is left to the import, a fund without quotes, and a Fee in units of that fund."""
     purchase = {
         "isin": "ZZ000PECULE5",
         "name": "Exemple ETF",
@@ -69,7 +69,17 @@ def transactions_template() -> str:
         "exchange": "",
         "manual_price": "1",
     }
-    changes: list[dict[str, str]] = [{}, sale, split, espp, fund]
+    fee = {
+        **fund,
+        "type": "fee_units",
+        "trade_date": "2024-12-31",
+        "quantity": "0.05",
+        "unit_price": "",
+        "fees": "",
+        "ongoing_charges_pct": "",
+        "origin": "",
+    }
+    changes: list[dict[str, str]] = [{}, sale, split, espp, fund, fee]
     return _csv(",", [{**purchase, **change} for change in changes])
 
 

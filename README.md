@@ -158,7 +158,10 @@ The demo holds Microsoft (USD, two purchases), an MSCI World ETF bought in
 Amsterdam (EUR), the same ETF bought in London where it is quoted in pence
 (GBX), and an unlisted fund whose price is typed by hand. Two more ETFs show
 sales: one sold in part, over two purchases, and one bought and sold in USD, now
-a closed position. They sit in three Envelopes: two CTOs at two brokers and a PER.
+a closed position. They sit in three Envelopes: two CTOs at two brokers and a PER. A fourth one,
+"Assurance-vie démo", holds two made-up funds in units: 100 units bought at 99 €, one taken as a fee, a
+split by 10, then 6 000 € exchanged for the other fund. It shows a value of 12 870,00 €, a total gain of
++2 970,00 € and +30,00 %.
 The empty "Compte par défaut" that every database starts with is listed too; delete
 it in Paramètres if you like.
 A demo database created by an older version keeps its old content: delete
@@ -324,7 +327,8 @@ you never used or changed it, gives way to the accounts of the file.
 
 ### Purchases and sales
 
-- Required: `isin`, `name`, `asset_type`, `currency`, `type` (`buy`, `sell` or `split`),
+- Required: `isin`, `name`, `asset_type`, `currency`, `type` (`buy`, `sell`, `split` or
+  `fee_units`),
   `trade_date`, `quantity`, `unit_price`, `envelope`. The technical columns of the export are
   optional.
 - `envelope` is the name of an existing account; otherwise the row is blocked until you create or
@@ -335,7 +339,7 @@ you never used or changed it, gives way to the accounts of the file.
 - Rows of one file with different `transaction_id` are different orders. Two identical rows with the
   same one are a single row repeated: the second is left out unless you tick it.
 - A sale above the open quantity at its date is refused. The whole file is judged together with what
-  is already saved, purchases before sales on the same day.
+  is already saved: on one day, splits come first, then purchases, fees in units and sales.
 - An empty `fx_rate` is fetched at the trade date. If one cannot be, nothing is saved.
 - `currency` is `GBX` for an asset quoted in pence, or `GBP` with a `price_scale` of 0.01. The
   prices of the file are in pounds either way.
@@ -355,8 +359,23 @@ A row of type `split` records a share split, for every account that holds the as
 - The preview shows the quantity of each account before and after. Pécule does not guess whether you
   already corrected your purchases: if you did, remove the row, or the split counts twice.
 - Refused: an asset that was not held the day before, another ratio on the same date, or a split that
-  would leave a sale without enough shares. The same split again is a duplicate, never imported.
+  would leave a sale or a fee in units without enough shares. The same split again is a duplicate, never imported.
 - The export holds the splits you recorded, not those of Yahoo.
+
+A row of type `fee_units` records a fee that an account took by removing shares ("Frais en parts"), as an
+assurance-vie does:
+
+- `quantity` is the number of shares taken, in the unit of that day. Every purchase still open in that
+  account loses the same proportion, and their total cost does not change: 10 shares at 100 € minus 0.1
+  leave 9.9 shares at 101,01 €. The fee is therefore a lower unrealized P/L, never a sale.
+- `unit_price` is optional: with it, the amount in EUR is shown. It enters no gain and is not a known
+  price of the asset. `fees` is not used. An FX rate is only needed for a price in a foreign currency.
+- The preview shows the quantity before and after. Refused: a fee that is not below the open quantity at
+  its date, or that leaves a later sale without enough shares.
+- There is no form: the fee shows on the page of the asset, where it can be deleted. A purchase, a sale
+  or a split that a saved fee depends on cannot be changed so that nothing is left for it.
+- The yearly rate of the account ("Frais de gestion", in its form) stays an estimate shown beside the P/L.
+  It is never subtracted, so that nothing is counted twice.
 
 ### Dividends and other income
 
@@ -395,7 +414,7 @@ faithful. Old copies are never deleted: remove them when you no longer want them
 To restore, stop the app and copy the backup over `data/portfolio.db`.
 
 As a second, human-readable safety net, **Paramètres > Exporter CSV** downloads
-every purchase and sale (also available at `/export/transactions.csv`), and **Exporter les
+every purchase, sale, recorded split and fee in units (also available at `/export/transactions.csv`), and **Exporter les
 comptes** every Envelope with its fees and exit tax (`/export/envelopes.csv`). **Exporter les
 revenus** (`/export/income.csv`) the income. The CSV holds what you typed; prices and rates are a
 cache and can always be fetched again.
@@ -531,8 +550,8 @@ tax          = gains * (income tax + social charges on gains)
   the backup of the database holds them.
 - Private mode hides the amounts on the page, not in the printable page nor in the CSV.
 
-In the CSV, the rows `average_purchase`, `average_split` and `average_sale` with the `sale_id` of a
-`sale` are what its average price is made of. Each box is the sum of its rows: `box` for the gross amount or the
+In the CSV, the rows `average_purchase`, `average_split`, `average_fee` and `average_sale` with the
+`sale_id` of a `sale` are what its average price is made of. Each box is the sum of its rows: `box` for the gross amount or the
 gain, `credit_box` for the credit, `net_box` for the net amount. The rows of a loss are
 negative; the box holds it without its sign. `to_check` is `asset_type` for a dividend from a security
 that Pécule does not know: it is counted as one from a share, and may be one from a fund.
@@ -552,6 +571,8 @@ tax      = 36 % of either
   one is missing, the security is named and left out, never counted as zero.
 - Savings, other assets, debts, what they earned or cost, and the tax partner are optional details.
   Without them, the report is shown as "Incomplet", with what it leaves out.
+- A fee in units lowers the actual return: the shares it took are no longer in the value at the end. Only
+  the fees typed with a purchase or a sale are left out.
 - Until 31 December, the actual return is marked "à ce jour".
 - The CSV has a `kind` per row: `position`, the types of Income, `detail` (what you typed), `step` (both
   computations, in the order of the page) and `missing_price`, `missing_rate`, `missing_detail`.
@@ -582,7 +603,8 @@ app/
   web.py             helpers shared by the routers
   timeutil.py        dates and time zone
   services/          pricing.py (refresh), backfill.py (past prices), fetching.py, fx.py, portfolio.py, lots.py, sales.py,
-                     history.py (replays purchases, sales and recorded splits), recorded_splits.py,
+                     history.py (replays purchases, sales, recorded splits and fees in units),
+                     recorded_splits.py, unit_fees.py,
                      curves.py (value over time, its parts, period gains), envelopes.py, export.py,
                      csv_file.py (reading any CSV file), import_templates.py,
                      income.py, income_file.py (CSV format), income_import.py (preview, import),
@@ -592,7 +614,7 @@ app/
                      history_lists.py (their groups by year and filters), tax_report.py (the French
                      Tax report), dutch_report.py (the Dutch one), tax_report_file.py and
                      dutch_report_file.py (their CSV)
-  routers/           pages.py, lots.py, sales.py, splits.py, income.py, imports.py, tax.py, settings.py (Paramètres, Comptes),
+  routers/           pages.py, lots.py, sales.py, splits.py, unit_fees.py, income.py, imports.py, tax.py, settings.py (Paramètres, Comptes),
                      fragments.py (HTMX)
   templates/, static/  static/js/format.js: texts and formats of the script
   refresh.py         python -m app.refresh

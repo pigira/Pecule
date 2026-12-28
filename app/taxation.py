@@ -8,7 +8,7 @@ from collections.abc import Hashable, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import date
 
-from app.calc import QUANTITY_TOLERANCE, Split, safe_ratio
+from app.calc import QUANTITY_TOLERANCE, Split, UnitFee, safe_ratio
 
 HALF_A_CENT = 0.005  # below, an amount in EUR is shown as zero
 
@@ -27,12 +27,12 @@ class Disposal:
 
 @dataclass(frozen=True)
 class PoolMovement:
-    """A purchase or a Sale of one security, or a Share split of one of its listings, among those
-    that share one average price."""
+    """A purchase or a Sale of one security, or a Share split or a Fee in units of one of its
+    listings, among those that share one average price."""
 
     key: Hashable  # how the caller recognises it
     day: date
-    content: Purchase | Disposal | Split
+    content: Purchase | Disposal | Split | UnitFee
     # A split recorded on a listing is that of its own shares, not of those bought on another.
     listing: Hashable = None
 
@@ -41,8 +41,9 @@ class PoolMovement:
         return _KINDS[type(self.content)]
 
 
-PURCHASE, SALE, SPLIT = "purchase", "sale", "split"
-_KINDS = {Split: SPLIT, Purchase: PURCHASE, Disposal: SALE}  # in the order of a day
+PURCHASE, SALE, SPLIT, FEE = "purchase", "sale", "split", "fee"
+# In the order of a day.
+_KINDS = {Split: SPLIT, Purchase: PURCHASE, UnitFee: FEE, Disposal: SALE}
 
 
 @dataclass(frozen=True)
@@ -51,9 +52,10 @@ class PoolStep:
 
     key: Hashable
     day: date
-    kind: str  # PURCHASE, SALE or SPLIT
-    quantity: float  # of a split: the shares it added, negative when it groups them
-    amount_eur: float  # cost of a purchase, net proceeds of a Sale; 0 for a split
+    kind: str  # PURCHASE, SALE, SPLIT or FEE
+    # Of a split: the shares it added, negative when it groups them. Of a fee: negative.
+    quantity: float
+    amount_eur: float  # cost of a purchase, net proceeds of a Sale; 0 for the others
     held: float
     average_eur: float
 
@@ -73,9 +75,10 @@ class TaxableSale:
 
 def taxable_sales(history: Sequence[PoolMovement]) -> dict[Hashable, TaxableSale]:
     """The Sales of `history` at the weighted average acquisition price, by key. A Sale leaves
-    the average as it was; a Share split divides it, the cost being unchanged. As for FIFO, splits
-    then purchases count before the Sales of the same day, other ties follow the order given, and
-    only what was held counts as sold."""
+    the average as it was; a Share split divides it and a Fee in units raises it, the cost being
+    unchanged. As for FIFO, splits, purchases then fees count before the Sales of the same day,
+    other ties follow the order given, only what was held counts as sold, and a fee that would
+    leave nothing takes nothing."""
     held_on: dict[Hashable, float] = {}  # by listing
     held = cost_eur = 0.0  # over all of them
     in_a_day = list(_KINDS.values())
@@ -90,8 +93,14 @@ def taxable_sales(history: Sequence[PoolMovement]) -> dict[Hashable, TaxableSale
             cost_eur += amount_eur
             held_on[movement.listing] = held_on.get(movement.listing, 0.0) + quantity
             average_eur = safe_ratio(cost_eur, held)
-        elif isinstance(content, Split):
-            quantity, amount_eur = held_on.get(movement.listing, 0.0) * (content.ratio - 1), 0.0
+        elif isinstance(content, Split | UnitFee):
+            on_listing, amount_eur = held_on.get(movement.listing, 0.0), 0.0
+            if isinstance(content, Split):
+                quantity = on_listing * (content.ratio - 1)
+            elif on_listing - content.quantity > QUANTITY_TOLERANCE:
+                quantity = -content.quantity
+            else:
+                quantity = 0.0
             if not quantity:
                 continue
             held += quantity

@@ -108,6 +108,7 @@ def test_no_french_is_written_outside_the_catalogue_in_the_code():
     # The name of the app, a letter that sorts as two, what a new database holds (the
     # user's from then on), the demo data.
     allowed = {"Pécule", "œ", "Compte par défaut", "Fonds de pension employeur (démo)"}
+    allowed |= {"Assurance-vie démo", "Fonds Horizon (démo)", "Fonds Équilibre (démo)"}
     found = set()
     for path in APP.rglob("*.py"):
         if path.name == "translations.py":

@@ -132,6 +132,11 @@ class Asset(Base):
         cascade="all, delete-orphan",
         order_by="RecordedSplit.split_date",
     )
+    unit_fees: Mapped[list["UnitFee"]] = relationship(
+        back_populates="asset",
+        cascade="all, delete-orphan",
+        order_by="UnitFee.fee_date, UnitFee.id",
+    )
 
 
 class Transaction(Base):
@@ -297,6 +302,41 @@ class RecordedSplit(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)
 
     asset: Mapped[Asset] = relationship(back_populates="recorded_splits")
+
+
+class UnitFee(Base):
+    """A Fee in units: shares of an Asset that an Envelope took. It is not a Transaction, so that
+    nothing can take it for a purchase or a Sale. Like a RecordedSplit, it is applied when the
+    history is replayed: every open Lot of the Position loses the same proportion
+    (docs/adr/0005)."""
+
+    __tablename__ = "unit_fees"
+    __table_args__ = (
+        CheckConstraint("quantity > 0", name="ck_unit_fees_quantity"),
+        Index("ix_unit_fees_asset_date", "asset_id", "fee_date"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    asset_id: Mapped[int] = mapped_column(ForeignKey("assets.id"))
+    envelope_id: Mapped[int] = mapped_column(ForeignKey("envelopes.id"))
+    fee_date: Mapped[date] = mapped_column(Date)
+    quantity: Mapped[float] = mapped_column(Float)  # the shares taken, in the unit of that day
+    # Only to show an amount: NULL when it was not given, never guessed nor used in a gain.
+    unit_price: Mapped[float | None] = mapped_column(Float, nullable=True)  # asset currency
+    # Asset-currency units per 1 EUR on fee_date. NULL for EUR assets, and without a price.
+    fx_rate: Mapped[float | None] = mapped_column(Float, nullable=True)
+    fx_source: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)
+
+    asset: Mapped[Asset] = relationship(back_populates="unit_fees")
+    envelope: Mapped[Envelope] = relationship()
+
+    @property
+    def amount_eur(self) -> float | None:
+        """None without a price."""
+        if self.unit_price is None:
+            return None
+        return self.quantity * self.unit_price / (self.fx_rate or 1.0)
 
 
 class ShareSplitEvent(Base):

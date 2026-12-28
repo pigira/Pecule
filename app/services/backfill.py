@@ -179,7 +179,11 @@ def traded_assets(session: Session) -> dict[int, Asset]:
     statement = (
         select(Asset)
         .where(Asset.transactions.any())
-        .options(selectinload(Asset.transactions), selectinload(Asset.recorded_splits))
+        .options(
+            selectinload(Asset.transactions),
+            selectinload(Asset.recorded_splits),
+            selectinload(Asset.unit_fees),
+        )
         .order_by(Asset.id)
     )
     return {asset.id: asset for asset in session.scalars(statement)}

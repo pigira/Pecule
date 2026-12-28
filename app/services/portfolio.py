@@ -16,7 +16,16 @@ from app.calc import EUR
 from app.config import Settings
 from app.formatting import format_date, format_datetime
 from app.i18n import N_, name_key, t
-from app.models import ORIGINS, Asset, Envelope, FxRate, Income, PriceHistory, Transaction
+from app.models import (
+    ORIGINS,
+    Asset,
+    Envelope,
+    FxRate,
+    Income,
+    PriceHistory,
+    Transaction,
+    UnitFee,
+)
 from app.providers.base import ShareSplit
 from app.services import curves, envelopes, history, pricing
 from app.services.fx import rate_reference_time
@@ -339,9 +348,14 @@ class AssetPageView:
         return [open_lots.get(row.id) or LotView(row, None) for row in lots]
 
     @property
+    def unit_fees(self) -> list[UnitFee]:
+        """Whatever the Envelope, the most recent first."""
+        return self.asset.unit_fees[::-1]
+
+    @property
     def has_single_transaction(self) -> bool:
         """Deleting it is the end of this page."""
-        return len(self.asset.transactions) == 1
+        return len(self.asset.transactions) + len(self.asset.unit_fees) == 1
 
 
 def build_asset_page(

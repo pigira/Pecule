@@ -1,8 +1,8 @@
-"""The history of a Position: its Lots, its Sales and the Share splits of its Asset, as calc.py
-replays them.
+"""The history of a Position: its Lots, its Sales, its Fees in units and the Share splits of its
+Asset, as calc.py replays them.
 
 Everything about Sales is derived from it on every read (see docs/adr/0001): which Lots
-are still open, and whether a change would leave a Sale without enough shares to sell.
+are still open, and whether a change would leave a Sale or a fee without enough shares.
 """
 
 from collections.abc import Hashable, Iterable
@@ -16,14 +16,15 @@ from app import calc
 from app.calc import EUR
 from app.formatting import format_date, format_quantity
 from app.i18n import t
-from app.models import Asset, Envelope, RecordedSplit, Transaction
+from app.models import Asset, Envelope, RecordedSplit, Transaction, UnitFee
 from app.providers.base import ShareSplit
 from app.schemas import LotForm, SaleForm
 from app.services.errors import FormError
 
 
 def replay(transactions: Iterable[Transaction], fallback_rate: float = 1.0) -> calc.Allocation:
-    """Allocate the Sales of one Asset in one Envelope. Keys are transaction ids.
+    """Allocate the Sales of one Asset in one Envelope. `transactions`: all of them, or all until
+    some day. The keys of the Lots and of the Sales are transaction ids.
 
     A foreign transaction always has a rate (the forms require it). `fallback_rate`
     stands in for it should one be missing anyway.
@@ -71,11 +72,13 @@ def open_quantities(
 # ---- checking a change ------------------------------------------------------------
 #
 # Every change to a Lot, a Sale or a Share split is first simulated: it is refused (FormError) if
-# a Sale would then exceed the Open quantity at its date. Call these before touching any object,
-# so that a refusal leaves nothing to undo.
+# a Sale would then exceed the Open quantity at its date, or a Fee in units not be below it. Call
+# these before touching any object, so that a refusal leaves nothing to undo. Deleting a fee needs
+# no check: it only leaves more shares.
 
-# The stored Lots and Sales of an Asset, in order of entry: id -> (Envelope id, movement).
-_Entries = dict[int | None, tuple[int, calc.Movement]]
+# The stored Lots, Sales and Fees in units of an Asset, each kind in order of entry:
+# key -> (Envelope id, movement).
+_Entries = dict[Hashable, tuple[int, calc.Movement]]
 _NEW = None  # the key of a transaction that has no id yet
 
 
@@ -129,7 +132,9 @@ def _stored_entries(session: Session, asset: Asset) -> _Entries:
     rows = session.scalars(
         select(Transaction).where(Transaction.asset_id == asset.id).order_by(Transaction.id)
     )
-    return {row.id: (row.envelope_id, _movement(row)) for row in rows}
+    entries: _Entries = {row.id: (row.envelope_id, _movement(row)) for row in rows}
+    fees = session.scalars(select(UnitFee).where(UnitFee.asset_id == asset.id).order_by(UnitFee.id))
+    return entries | {_fee_key(fee): (fee.envelope_id, _fee_movement(fee)) for fee in fees}
 
 
 def _refuse_oversold(
@@ -148,8 +153,11 @@ def _refuse_oversold(
 
 
 def oversold_error(oversold: list[calc.Movement], changed: Hashable) -> FormError:
-    """What to say of a change, of the movement `changed`, that leaves these Sales `oversold`."""
+    """What to say of a change, of the movement `changed`, that leaves these Sales or Fees in units
+    `oversold`."""
     first = min(oversold, key=lambda movement: movement.trade_date)
+    if isinstance(first.content, calc.UnitFee):
+        return _fee_error(first, is_new=first.key == changed)
     if first.key == changed:
         return FormError("quantity", t("Quantité supérieure à la position ouverte à cette date"))
     day = format_date(first.trade_date)
@@ -169,14 +177,40 @@ def oversold_error(oversold: list[calc.Movement], changed: Hashable) -> FormErro
     )
 
 
+def _fee_error(fee: calc.Movement, is_new: bool) -> FormError:
+    if is_new:
+        return FormError(
+            "quantity",
+            t("Les parts prélevées doivent rester inférieures à la position ouverte à cette date"),
+        )
+    day = format_date(fee.trade_date)
+    return FormError(
+        "form",
+        t(
+            "Modification refusée : les frais en parts du {date} (quantité {quantity}) "
+            "ne seraient plus inférieurs à la position ouverte à cette date",
+            date=day,
+            quantity=format_quantity(fee.content.quantity),
+        ),
+        private_message=t(
+            "Modification refusée : les frais en parts du {date} ne seraient plus inférieurs "
+            "à la position ouverte à cette date",
+            date=day,
+        ),
+    )
+
+
 def movements(
     transactions: Iterable[Transaction], fallback_rate: float = 1.0
 ) -> list[calc.Movement]:
     """The Lots and Sales of one Asset in one Envelope, in order of entry as calc.py expects
-    them, with the Share splits of the Asset."""
+    them, with the Fees in units of the Position and the Share splits of the Asset."""
     rows = list(transactions)
-    splits = split_movements(rows[0].asset) if rows else []
-    return splits + trade_movements(rows, fallback_rate)
+    if not rows:
+        return []
+    asset, envelope_id = rows[0].asset, rows[0].envelope_id
+    others = split_movements(asset) + fee_movements(asset, envelope_id)
+    return others + trade_movements(rows, fallback_rate)
 
 
 def trade_movements(
@@ -197,6 +231,20 @@ def split_movements(asset: Asset) -> list[calc.Movement]:
 
 def _split_key(split: RecordedSplit) -> Hashable:
     return "split", split.id  # an id alone is that of a transaction
+
+
+def fee_movements(asset: Asset, envelope_id: int) -> list[calc.Movement]:
+    """The Fees in units of one Position, in order of entry."""
+    own = [fee for fee in asset.unit_fees if fee.envelope_id == envelope_id]
+    return [_fee_movement(fee) for fee in sorted(own, key=lambda fee: fee.id)]
+
+
+def _fee_movement(fee: UnitFee) -> calc.Movement:
+    return calc.Movement(_fee_key(fee), fee.fee_date, calc.UnitFee(fee.quantity))
+
+
+def _fee_key(fee: UnitFee) -> Hashable:
+    return "fee", fee.id
 
 
 def split_ratios(asset: Asset) -> calc.Splits:
