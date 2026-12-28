@@ -4,8 +4,8 @@ from collections.abc import Mapping
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any
-from urllib.parse import SplitResult, parse_qsl, urlencode, urlsplit
+from typing import Any, TypeVar
+from urllib.parse import SplitResult, parse_qsl, quote, urlencode, urlsplit
 
 from fastapi import Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
@@ -58,6 +58,9 @@ LANGUAGE_HEADER = "Pecule-Language"
 # Hidden field of the forms: what was typed is read in the language they were shown in.
 LANGUAGE_FIELD = "language"
 COOKIE_SECONDS = 365 * 24 * 3600
+# What was just done, for the page that comes next: see `confirm`.
+DONE_COOKIE = "pecule_done"
+DONE_SECONDS = 60  # a page never opened must not be confirmed much later
 # Set by `render`: a filter does not know the request when used in an imported macro.
 _private: ContextVar[bool] = ContextVar("private", default=False)
 
@@ -195,6 +198,17 @@ def remember_language(response: Response, code: str | None) -> None:
     """For the next pages, and for a year. An unknown language is ignored."""
     if code in i18n.LANGUAGES:
         response.set_cookie(LANGUAGE_COOKIE, code, max_age=COOKIE_SECONDS, samesite="lax")
+
+
+AnyResponse = TypeVar("AnyResponse", bound=Response)
+
+
+def confirm(response: AnyResponse, message: str) -> AnyResponse:
+    """`message`, what was done, is shown once by the page that `response` gives or leads to:
+    app.js reads the cookie and deletes it. It is not in the page itself, which a reload or the
+    Back button would show again. Never an amount nor a quantity: Private mode hides none here."""
+    response.set_cookie(DONE_COOKIE, quote(message, safe=""), max_age=DONE_SECONDS, samesite="lax")
+    return response
 
 
 def page_context(

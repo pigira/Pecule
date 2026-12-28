@@ -37,6 +37,18 @@ ENGLISH: dict[str, str] = {
     "Enregistrer": "Save",
     "Enregistrer les modifications": "Save changes",
     "facultatif": "optional",
+    # ---- confirmations: what was just done ----
+    "Achat enregistré : {name}, {date}": "Purchase saved: {name}, {date}",
+    "Achat modifié : {name}, {date}": "Purchase changed: {name}, {date}",
+    "Achat supprimé : {name}, {date}": "Purchase deleted: {name}, {date}",
+    "Vente enregistrée : {name}, {date}": "Sale saved: {name}, {date}",
+    "Vente modifiée : {name}, {date}": "Sale changed: {name}, {date}",
+    "Vente supprimée : {name}, {date}": "Sale deleted: {name}, {date}",
+    "Revenu supprimé : {title}, {date}": "Income deleted: {title}, {date}",
+    "Compte ajouté : {name}": "Account added: {name}",
+    "Compte modifié : {name}": "Account changed: {name}",
+    "Compte supprimé : {name}": "Account deleted: {name}",
+    "Prix mis à jour : {name}": "Price updated: {name}",
     # ---- periods and months ----
     "1S": "1W",
     "1M": "1M",

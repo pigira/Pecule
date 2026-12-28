@@ -447,6 +447,8 @@ button, input, select { font: inherit; color: inherit; }
   color: var(--text);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
 }
+/* Not display: none, which would hide the region from screen readers. */
+.toast:empty { padding: 0; border: 0; box-shadow: none; }
 
 /* Loading skeletons */
 @keyframes shimmer { to { background-position: -200% 0; } }

@@ -11,7 +11,7 @@ from app.calc import EUR
 from app.config import Settings
 from app.db import get_session
 from app.formatting import format_date, format_input_number
-from app.i18n import t
+from app.i18n import N_, t
 from app.models import Asset, Transaction
 from app.providers.base import (
     FxProvider,
@@ -23,6 +23,7 @@ from app.services import envelopes, lots, pricing
 from app.services.errors import FormError
 from app.timeutil import local_today
 from app.web import (
+    confirm,
     fee_schedule,
     from_asset,
     fx_field_context,
@@ -96,7 +97,8 @@ def create_lot(
     # Fetch the price (and FX rate) of a newly added asset right away. Assets
     # refreshed recently are skipped, and a provider failure is not an error here.
     pricing.refresh_all(session, price_provider, fx_provider, settings)
-    return redirect_after_save(request, lot.asset)
+    message = _done(N_("Achat enregistré : {name}, {date}"), lot)
+    return confirm(redirect_after_save(request, lot.asset), message)
 
 
 @router.post("/lots/{lot_id}", response_class=HTMLResponse)
@@ -123,7 +125,7 @@ def update_lot(
         return _render_form(request, session, values=data, errors={exc.field: exc.message}, lot=lot)
 
     pricing.refresh_all(session, price_provider, fx_provider, settings)
-    return redirect_after_save(request, lot.asset)
+    return _confirm_edit(request, lot)
 
 
 @router.delete("/lots/{lot_id}", response_class=HTMLResponse)
@@ -134,12 +136,13 @@ def delete_lot(
 ) -> Response:
     """HTMX: delete the lot and answer with the page it was asked from."""
     lot = _get_lot_or_404(session, lot_id)
-    flash_error = None
+    message = _done(N_("Achat supprimé : {name}, {date}"), lot)
     try:
         lots.delete_lot(session, lot)
     except FormError as exc:
-        flash_error = exc.private_message if is_private(request) else exc.message
-    return render_current_content(request, session, flash_error)
+        refusal = exc.private_message if is_private(request) else exc.message
+        return render_current_content(request, session, refusal)
+    return confirm(render_current_content(request, session), message)
 
 
 # ---- helpers -----------------------------------------------------------------
@@ -149,6 +152,15 @@ def _validate(data: dict[str, str], settings: Settings) -> LotForm:
     """Validate the posted form; "today" is taken in the display time zone."""
     today = local_today(settings.display_timezone)
     return LotForm.model_validate(data, context={"today": today})
+
+
+def _done(text: str, lot: Transaction) -> str:
+    return t(text, name=lot.asset.name, date=format_date(lot.trade_date))
+
+
+def _confirm_edit(request: Request, lot: Transaction) -> Response:
+    message = _done(N_("Achat modifié : {name}, {date}"), lot)
+    return confirm(redirect_after_save(request, lot.asset), message)
 
 
 def _get_lot_or_404(session: Session, lot_id: int) -> Transaction:
@@ -169,7 +181,7 @@ def _correct_split(request: Request, session: Session, lot: Transaction, typed: 
         return _render_split_form(request, session, lot, typed, {"quantity": str(exc)})
     except FormError as exc:
         return _render_split_form(request, session, lot, typed, {exc.field: exc.message})
-    return redirect_after_save(request, lot.asset)
+    return _confirm_edit(request, lot)
 
 
 def _render_split_form(

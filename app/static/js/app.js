@@ -11,7 +11,7 @@
      `tradeForm`), `envelopeForm` the new-envelope form.
    - The Private mode is saved in a cookie, which the server reads.
    - The menus ("⋯", "Filtrer") are native popovers, placed here.
-   - Column sorting and error toasts are plain DOM code.
+   - Column sorting and toasts (confirmations and errors) are plain DOM code.
    - Texts, formats and typed numbers follow the Interface language: they come from
      format.js (`pecule`), loaded before.
 
@@ -362,18 +362,43 @@
     return { [year.id]: true };
   }
 
-  /* ---- Error toast for failed HTMX requests ---- */
+  /* ---- Toast: what was just done, and failed HTMX requests ---- */
 
   let toastTimer = null;
 
+  // Empty, it is not seen but stays in the page: a screen reader only announces what changes
+  // in a region it already knows.
   function showToast(message) {
-    const toast = document.getElementById("toast");
-    if (!toast) return;
-    toast.textContent = message;
-    toast.hidden = false;
+    document.getElementById("toast").textContent = message;
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => { toast.hidden = true; }, 6000);
+    toastTimer = setTimeout(hideToast, 6000);
   }
+
+  function hideToast() {
+    clearTimeout(toastTimer);
+    document.getElementById("toast").textContent = "";
+  }
+
+  // The server leaves the confirmation in a cookie (`confirm` in web.py). Read once, then
+  // deleted: neither a reload nor the Back button finds it again.
+  function takeConfirmation() {
+    const found = /(?:^|; )pecule_done=([^;]+)/.exec(document.cookie);
+    if (!found) return null;
+    document.cookie = "pecule_done=; path=/; samesite=lax; max-age=0";
+    return decodeURIComponent(found[1]);
+  }
+
+  // After a form, a new page; after a deletion or a typed price, the same one, redrawn.
+  const confirmation = takeConfirmation();
+  if (confirmation) setTimeout(() => showToast(confirmation), 200); // once the region is known
+  document.addEventListener("htmx:afterSettle", function () {
+    const message = takeConfirmation();
+    if (message) showToast(message);
+    // Refused: what was confirmed just before must not seem to be about it.
+    else if (document.querySelector(".flash-error")) hideToast();
+  });
+  // "Back" and "Forward" may show a page exactly as it was left.
+  window.addEventListener("pagehide", hideToast);
 
   document.addEventListener("htmx:responseError", function () {
     showToast(t("Le serveur a renvoyé une erreur. Réessayez dans un instant."));
