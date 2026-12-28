@@ -1210,6 +1210,10 @@ input[type="file"] { max-width: 100%; }
 .tax-sums > div { display: flex; justify-content: space-between; gap: 16px; }
 .tax-sums > div:last-child { font-weight: 650; }
 .tax-sums dd { white-space: nowrap; }
+.tax-compare { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 16px; align-items: start; }
+.tax-compare .tax-sums { padding-bottom: 0; }
+.tax-compare .tax-step-total { padding-top: 6px; border-top: 1px solid var(--border); font-weight: 650; }
+.tax-compare .cell-note { font-weight: 500; white-space: normal; }
 .tax-accounts { margin-bottom: 8px; }
 .tax-checks, .tax-sources { display: grid; gap: 6px; padding-left: 18px; list-style: disc; }
 .tax section[id] { scroll-margin-top: 90px; }

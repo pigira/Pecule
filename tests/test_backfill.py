@@ -16,7 +16,7 @@ from app.providers.base import FxQuote, PriceSeries, ProviderError
 from app.providers.mock import MockFxProvider, MockProvider
 from app.services import backfill, lots, pricing
 from app.services.backfill import BackfillReport
-from app.services.fx import get_rate_for_date
+from app.services.fx import get_rate_for_date, store_rate
 from app.services.portfolio import build_portfolio
 from tests.conftest import (
     EUR_ETF_LOT,
@@ -208,6 +208,57 @@ def test_existing_rows_are_never_overwritten(fill, session: Session, etf_lot: in
     fill()
     row = closes(session)[day]
     assert (row.price, row.source) == (12.34, "yahoo")
+
+
+@pytest.mark.parametrize(
+    "day",
+    [date(2025, 12, 31), date(2023, 12, 31)],  # a Wednesday; a Sunday, worth its Friday
+)
+def test_the_close_replaces_a_price_read_during_the_last_day_of_a_year(
+    fill, session: Session, etf_lot: int, prices: Prices, day: date
+) -> None:
+    morning = datetime(day.year, 12, 31, 10)
+    pricing.store_price(session, 1, day, 12.34, "yahoo", morning)
+    session.commit()
+    # It is the current price as long as there is no newer one.
+    fill()
+    assert closes(session)[day].price == 12.34
+
+    pricing.store_price(session, 1, TODAY, 100.0, "yahoo", NOON)
+    session.commit()
+    fill()
+    row = closes(session)[day]
+    friday = date(2023, 12, 29)
+    expected = MockProvider(TODAY).get_history("IWDA.AS", friday, day).points[-1].close
+    assert (row.price, row.source) == (expected, "mock-history")
+
+    backfill.clear_memory()
+    prices.asked.clear()
+    fill()
+    assert prices.asked == []
+
+
+def test_the_rate_of_the_last_day_of_a_year_is_confirmed_too(
+    fill, session: Session, settings: Settings
+) -> None:
+    add_lot(session, settings, MSFT_LOT_A)
+    for day, now in ((date(2025, 12, 31), datetime(2025, 12, 31, 10)), (TODAY, NOON)):
+        store_rate(session, FxQuote("USD", day, 9.99, "ecb"), day, now)
+    session.commit()
+    fill()
+    row = session.get(FxRate, ("USD", date(2025, 12, 31)))
+    assert row.rate != 9.99 and row.source == "mock-history"
+
+
+def test_a_price_typed_on_the_last_day_of_a_year_stays(
+    fill, session: Session, etf_lot: int
+) -> None:
+    day = date(2025, 12, 31)
+    pricing.store_price(session, 1, day, 12.34, "manual", datetime(2025, 12, 31, 10))
+    pricing.store_price(session, 1, TODAY, 100.0, "yahoo", NOON)
+    session.commit()
+    fill()
+    assert closes(session)[day].price == 12.34
 
 
 def test_backfilled_rows_are_not_the_current_price(

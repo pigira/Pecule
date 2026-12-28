@@ -1,0 +1,178 @@
+{# The Dutch Tax report (services/dutch_report.DutchReport). `printed`: on the printable page,
+   which has no links to the app and nothing folded. #}
+{% from "macros.html" import icon, gain %}
+{% from "tax_macros.html" import wealth_table, received_table with context %}
+{% set details_url = tax_url(report.country, report.year, "/details") %}
+{% set rules, notional, actual, details = report.rules, report.notional, report.actual, report.details %}
+{% set missing_labels = {
+  "savings": N_("votre épargne au 1er janvier, espèces chez vos courtiers comprises ;"),
+  "other_assets": N_("vos autres biens au 1er janvier (résidence secondaire, cryptomonnaies…) ;"),
+  "debts": N_("vos dettes au 1er janvier, sans le prêt de votre résidence principale ;"),
+  "partner": N_("si vous avez un partenaire fiscal : le rapport compte une seule personne ;"),
+  "savings_interest": N_("les intérêts de votre épargne, absents du rendement réel ;"),
+  "other_return": N_("le rendement de vos autres biens, absent du rendement réel ;"),
+  "debt_interest": N_("les intérêts payés sur vos dettes, qui baisseraient le rendement réel ;"),
+} %}
+{% set provisional %}{% if rules.has_provisional_rates %} <span class="badge badge-warn">{{ t("taux provisoire") }}</span>{% endif %}{% endset %}
+{% set to_date %}{% if report.is_in_progress %} <span class="badge badge-warn">{{ t("à ce jour") }}</span>{% endif %}{% endset %}
+
+{% macro step(label, amount, note="", total=false) -%}
+<div{% if total %} class="tax-step-total"{% endif %}><dt>{{ label }}{% if note %}<span class="cell-note">{{ note }}</span>{% endif %}</dt><dd>{{ amount }}</dd></div>
+{%- endmacro %}
+
+{# What foreign and Dutch taxes already withheld take off one of the two taxes. #}
+{% macro credits(due) -%}
+{% set credit, left = due %}
+{% if credit or report.dutch_withheld_eur %}
+{% if credit %}{{ step(t("Crédit d'impôt étranger"), (-credit) | money, t("retenu à l'étranger sur vos dividendes")) }}{% endif %}
+{% if report.dutch_withheld_eur %}{{ step(t("Impôt néerlandais déjà retenu"), (-report.dutch_withheld_eur) | money, t("sur les dividendes d'actions néerlandaises")) }}{% endif %}
+{{ step(t("Reste à payer") if left >= 0 else t("À récupérer"), left | abs | money, total=true) }}
+{% endif %}
+{%- endmacro %}
+
+<div class="notice {% if not report.is_complete %}notice-warn{% endif %} tax-status">
+  {{ icon("alert") }}
+  <div>
+    <p><strong>{{ t("Estimation, à vérifier.") }}</strong> {{ t("Pécule ne remplit aucune déclaration et ne donne pas de conseil fiscal.") }}</p>
+    {% if not report.is_complete %}
+    <p><strong>{{ t("Incomplet.") }}</strong> {{ t("Il manque :") }}</p>
+    <ul>
+      {% for name in report.missing_details %}<li>{{ t(missing_labels[name]) }}</li>{% endfor %}
+      {% for item in report.missing %}
+      <li>{% if item.day != report.start_day and item.kind == "price" %}{{ t("le cours de {name} au {date} : ce titre manque au rendement réel ;", name=item.name, date=item.day | date_fr) }}{% elif item.day != report.start_day %}{{ t("le taux de change EUR/{currency} au {date} : les titres dans cette devise manquent au rendement réel ;", currency=item.name, date=item.day | date_fr) }}{% elif item.kind == "price" %}{{ t("le cours de {name} au {date} : ce titre n'est pas compté ;", name=item.name, date=item.day | date_fr) }}{% else %}{{ t("le taux de change EUR/{currency} au {date} : les titres dans cette devise ne sont pas comptés ;", currency=item.name, date=item.day | date_fr) }}{% endif %}</li>
+      {% endfor %}
+      {% if report.rows_without_rate %}<li>{{ tn(report.rows_without_rate, "le taux de change de {count} opération, comptée comme si elle était en euros.", "le taux de change de {count} opérations, comptées comme si elles étaient en euros.") }}</li>{% endif %}
+    </ul>
+    {% if report.missing | rejectattr("is_typed") | list %}<p>{{ t("Pécule charge les cours passés quand vous ouvrez le portefeuille.") }}</p>{% endif %}
+    {% if report.missing | selectattr("is_typed") | selectattr("day", "equalto", report.start_day) | list %}<p>{{ t("Pour un titre dont vous tapez le cours, ajoutez sa valeur au 1er janvier à vos autres biens.") }}</p>{% endif %}
+    {% endif %}
+  </div>
+</div>
+
+<section class="card" aria-labelledby="tax-how-title">
+  <header class="card-header"><h2 id="tax-how-title" class="card-title">{{ t("Comment les Pays-Bas imposent vos placements") }}</h2></header>
+  <p>{{ t("L'impôt porte sur ce que vous possédez au 1er janvier, pas sur chaque dividende ou chaque vente (c'est la « box 3 »). Il se calcule sur un rendement fictif, fixé par la loi. Si votre rendement réel est plus bas, vous pouvez le déclarer : c'est alors lui qui est imposé.") }}</p>
+</section>
+
+<section class="tax-figures" aria-label="{{ t("Chiffres clés") }}">
+  <div class="card kpi">
+    <h2 class="kpi-label">{{ t("Impôt sur le rendement fictif") }}</h2>
+    <p class="kpi-value">{{ notional.tax_eur | money }}</p>
+    <p class="kpi-sub">{{ t("rendement de {amount}", amount=notional.income_eur | money) }}</p>
+  </div>
+  <div class="card kpi">
+    <h2 class="kpi-label">{{ t("Impôt sur le rendement réel") }}{{ to_date }}</h2>
+    <p class="kpi-value">{{ report.actual_tax_eur | money }}</p>
+    <p class="kpi-sub">{{ t("rendement de {amount}", amount=actual.taxed_eur | money) }}</p>
+  </div>
+  <div class="card kpi">
+    <h2 class="kpi-label">{{ t("Placements au 1er janvier") }}</h2>
+    <p class="kpi-value">{{ report.wealth.investments_eur | money }}</p>
+    <p class="kpi-sub">{{ t("tous vos comptes dans Pécule") }}</p>
+  </div>
+</section>
+<p class="notice"><span>
+  {%- if report.lower == "notional" %}{{ t("D'après ces chiffres, le rendement fictif donne l'impôt le plus bas.") }}
+  {%- elif report.lower == "actual" %}{{ t("D'après ces chiffres, le rendement réel donne l'impôt le plus bas.") }}
+  {%- else %}{{ t("D'après ces chiffres, les deux rendements donnent le même impôt.") }}{% endif %}
+  {%- if report.is_in_progress %} {{ t("L'année n'est pas finie : le rendement réel changera encore.") }}{% endif -%}
+</span></p>
+{% if not printed %}
+<p><a class="btn" href="{{ details_url }}">{{ icon("pencil") }}{{ t("Compléter ou corriger mes informations") }}</a></p>
+{% endif %}
+
+<div class="tax-compare">
+  <section class="card" aria-labelledby="tax-notional-title">
+    <header class="card-header">
+      <h2 id="tax-notional-title" class="card-title">{{ t("Rendement fictif") }}</h2>
+      <p class="card-note">{{ t("Arrondi à l'euro à chaque étape, comme dans les exemples officiels.") }}</p>
+    </header>
+    <dl class="tax-sums">
+      {% set rate_note %}{{ t("{rate} de {base}", rate=rules.savings_rate | pct, base=report.wealth.savings_eur | money) }}{{ provisional }}{% endset %}
+      {{ step(t("Épargne"), notional.savings_return_eur | money, rate_note) }}
+      {{ step(t("Placements et autres biens"), notional.assets_return_eur | money, t("{rate} de {base}", rate=rules.assets_rate | pct, base=(report.wealth.investments_eur + report.wealth.other_eur) | money)) }}
+      {% if report.wealth.debts_eur %}
+      {% set rate_note %}{{ t("{rate} de {base}, au-delà du seuil de {threshold}", rate=rules.debts_rate | pct, base=notional.deductible_debts_eur | money, threshold=(rules.debt_threshold_eur * report.wealth.persons) | price) }}{{ provisional }}{% endset %}
+      {{ step(t("Dettes"), (-notional.debts_return_eur) | money, rate_note) }}
+      {% endif %}
+      {{ step(t("Rendement de tout le patrimoine"), notional.taxable_return_eur | money, total=true) }}
+      {{ step(t("Patrimoine net"), notional.base_eur | money) }}
+      {{ step(t("Part exonérée"), (-notional.allowance_eur) | price, t("pour vous et votre partenaire") if report.wealth.has_partner else t("pour une personne")) }}
+      {# Private mode: with the allowance, this share would give the wealth away. #}
+      {{ step(t("Patrimoine imposé"), notional.taxed_base_eur | money, "" if private_mode() and not printed else t("soit {share} du patrimoine net", share=notional.share | pct)) }}
+      {{ step(t("Rendement fictif imposé"), notional.income_eur | money, t("cette même part du rendement"), total=true) }}
+      {{ step(t("Impôt"), notional.tax_eur | money, t("{rate} de {base}", rate=rules.tax_rate | pct, base=notional.income_eur | money), total=true) }}
+      {{ credits(report.notional_due) }}
+    </dl>
+  </section>
+
+  <section class="card" aria-labelledby="tax-actual-title">
+    <header class="card-header">
+      <h2 id="tax-actual-title" class="card-title">{{ t("Rendement réel") }}{{ to_date }}</h2>
+      <p class="card-note">{{ t("Sans part exonérée. Les frais ne se déduisent pas, sauf les intérêts de vos dettes.") }}</p>
+    </header>
+    <dl class="tax-sums">
+      {{ step(t("Variation de valeur des placements"), gain(actual.changes_eur), t("ventes et achats de l'année neutralisés")) }}
+      {{ step(t("Dividendes et intérêts reçus"), actual.income_eur | money, t("bruts, avant toute retenue")) }}
+      {% if details.savings_interest is not none %}{{ step(t("Intérêts de l'épargne"), actual.savings_interest_eur | money) }}{% endif %}
+      {% if details.other_return is not none %}{{ step(t("Rendement des autres biens"), gain(actual.other_return_eur)) }}{% endif %}
+      {% if details.debt_interest is not none %}{{ step(t("Intérêts payés sur les dettes"), (-actual.debt_interest_eur) | money) }}{% endif %}
+      {{ step(t("Rendement réel"), gain(actual.total_eur), t("une perte compte pour zéro et ne se reporte pas") if actual.total_eur < 0 else "", total=true) }}
+      {{ step(t("Impôt"), report.actual_tax_eur | money, t("{rate} de {base}", rate=rules.tax_rate | pct, base=actual.taxed_eur | money), total=true) }}
+      {{ credits(report.actual_due) }}
+    </dl>
+  </section>
+</div>
+
+{% if report.positions %}
+<section class="card positions-card" id="tax-positions" aria-labelledby="tax-positions-title">
+  <header class="card-header">
+    <h2 id="tax-positions-title" class="card-title">{{ t("Vos placements, titre par titre") }}</h2>
+    <p class="card-note">{{ t("Au 1er janvier, la bourse est fermée : c'est le dernier cours de l'année précédente qui compte.") }}</p>
+  </header>
+  {{ wealth_table(report, printed) }}
+</section>
+{% endif %}
+
+{% if report.income %}
+<section class="card positions-card" id="tax-income" aria-labelledby="tax-income-title">
+  <header class="card-header">
+    <h2 id="tax-income-title" class="card-title">{{ t("Dividendes et intérêts reçus") }}</h2>
+    <p class="card-note">{{ t("Convertis au taux de change du jour du paiement.") }}</p>
+  </header>
+  {{ received_table(report.income, printed) }}
+</section>
+{% endif %}
+
+<section class="card" aria-labelledby="tax-checks-title">
+  <header class="card-header"><h2 id="tax-checks-title" class="card-title">{{ t("À vérifier") }}</h2></header>
+  <ul class="tax-checks">
+    <li>{{ t("Votre résidence principale n'est pas comptée ici : elle relève de la « box 1 », avec son prêt.") }}</li>
+    {% if rules.has_provisional_rates %}<li>{{ t("Les taux de l'épargne et des dettes sont provisoires : ils seront fixés au début de {year}.", year=report.year + 1) }}</li>{% endif %}
+    <li>{{ t("Le rapport suppose que vous habitez aux Pays-Bas toute l'année {year}.", year=report.year) }}</li>
+    {% set wrappers = report.envelopes_of("pea", "pea_pme", "assurance_vie") %}
+    {% if wrappers %}<li>{{ t("Comptes français comptés comme les autres, car aucune page officielle ne leur donne de règle à part : {names}.", names=wrappers | map(attribute="name") | join(", ")) }}</li>{% endif %}
+    {% set pensions = report.envelopes_of("per") %}
+    {% if pensions %}<li>{{ t("PER compté ici, à confirmer : {names}. Une épargne retraite peut relever de la « box 1 » et non de la « box 3 ».", names=pensions | map(attribute="name") | join(", ")) }}</li>{% endif %}
+    <li>{{ t("Actions d'employeur : seules celles déjà acquises sont comptées. Pécule ne connaît pas celles qui ne le sont pas encore.") }}</li>
+    {% if report.has_espp %}<li>{{ t("Achats ESPP : comptés au prix du marché, car la décote est imposée comme un salaire. Vérifiez-le sur vos documents d'employeur.") }}</li>{% endif %}
+    {% if report.has_old_prices %}<li>{{ t("Certains titres n'ont pas de cours récent : la date du cours utilisé est indiquée dans le tableau.") }}</li>{% endif %}
+    {% if report.foreign_credit_eur %}<li>{{ t("Le crédit d'impôt étranger ne dépasse ni le taux de la convention, ni l'impôt lui-même. Ce qui dépasse l'impôt se reporte sur une année suivante, ce que Pécule ne suit pas.") }}</li>
+    <li>{{ t("Une page officielle limite aussi ce crédit à la part étrangère de vos revenus, sans dire comment la calculer ici. Pécule n'applique pas cette limite : le crédit réel peut être plus bas.") }}</li>{% endif %}
+    {% if report.income | selectattr("is_dutch") | list %}<li>{{ t("Un dividende est compté comme néerlandais quand son code ISIN commence par NL. Si la société est imposée dans un autre pays, sa retenue n'est pas un impôt néerlandais : vérifiez-le.") }}</li>{% endif %}
+    {% if report.uncredited_eur %}<li>{{ t("{amount} de retenues ne sont pas déduits : au-delà du taux de la convention ou de l'impôt néerlandais, pays sans taux connu, ou retenue sur autre chose qu'un dividende.", amount=report.uncredited_eur | money) }}</li>{% endif %}
+    {% if report.wealth.has_partner %}<li>{{ t("L'impôt est celui de vous deux ensemble. Chaque partenaire déclare la part de son choix.") }}</li>{% endif %}
+  </ul>
+</section>
+
+<section class="card" aria-labelledby="tax-sources-title">
+  <header class="card-header">
+    <h2 id="tax-sources-title" class="card-title">{{ t("Sources officielles") }}</h2>
+    <p class="card-note">{{ t("Règles des revenus de {year}", year=report.year) }}</p>
+  </header>
+  <ul class="tax-sources">
+    {% for source in rules.sources %}
+    <li><a href="{{ source.url }}" target="_blank" rel="noopener noreferrer">{{ source.name }}</a> – {{ t(source.subject) }}</li>
+    {% endfor %}
+  </ul>
+</section>
