@@ -11,7 +11,10 @@ what it cost, what it is worth today and what selling has already earned, in EUR
   oldest purchases of the same asset in the same Envelope first (FIFO), and can
   never exceed what was held on their date. The "Ventes" section lists them with
   their realized P/L, including those of positions sold in full, which leave the
-  rest of the dashboard.
+  rest of the dashboard. The "Ventes" page (`/ventes`, not in the navigation) has all of them, by
+  Envelope and asset; they are edited and deleted there too.
+- **History lists** ("Ventes" and "Dividendes"): beyond 10 rows, one group per year with its total,
+  the last one open. On a phone, a row takes two lines, and a tap opens the rest.
 - **Income** ("Revenus": dividends, reinvested dividends, interest, compensation) is imported from a
   CSV file ("Importer des dividendes", in Paramètres). A preview shows what each row will do before
   anything is written, and importing the same file twice adds nothing. A reinvested dividend
@@ -24,7 +27,7 @@ what it cost, what it is worth today and what selling has already earned, in EUR
   what is expected over 12 months (gross) and the yield on cost; those that should
   have been paid and were not ("En attente"); a chart of the dividends expected month by month,
   stacked by Envelope, with every one of them behind "Afficher le détail"; and everything received, by
-  Envelope, asset and year, with a yearly chart. An amount that is not published is marked "estimé".
+  Envelope, asset and year, with a yearly chart, where each income can be deleted. An amount that is not published is marked "estimé".
 - **Tax report** ("Fiscalité", in the navigation): choose a tax country and a year to see the estimated
   tax, what it is made of, and each amount to declare with its form, its box and the rows behind it.
   It prints (or saves as a PDF from the browser) and downloads as a CSV. For now: France, income of
@@ -529,7 +532,8 @@ app/
                      income.py, income_file.py (CSV format), income_import.py (preview, import),
                      transaction_file.py, transaction_import.py, envelope_import.py (same roles),
                      expected.py (published dividends: refresh, what is expected),
-                     dividends_page.py (what "Dividendes" shows), tax_report.py (the French
+                     dividends_page.py (what "Dividendes" shows), sales_page.py (what "Ventes" shows),
+                     history_lists.py (their groups by year and filters), tax_report.py (the French
                      Tax report), dutch_report.py (the Dutch one), tax_report_file.py and
                      dutch_report_file.py (their CSV)
   routers/           pages.py, lots.py, sales.py, income.py, imports.py, tax.py, settings.py (Paramètres, Comptes),
