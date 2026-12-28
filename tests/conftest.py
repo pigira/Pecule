@@ -6,6 +6,7 @@ import tempfile
 from collections.abc import Iterator
 from datetime import date
 from html import unescape
+from itertools import accumulate
 from pathlib import Path
 
 # `app.main` builds a module-level application from the environment when it is
@@ -253,11 +254,34 @@ def assert_the_total_gain_adds_up(view: PortfolioView) -> None:
     # Everything ever bought, but for the Lots that a Reinvested dividend paid for.
     linked = [row.lot for row in view.income if row.lot]
     paid = sum((lot.quantity * lot.unit_price + lot.fees) / (lot.fx_rate or 1) for lot in linked)
-    cost_eur = view.totals.cost_eur + realized.cost_eur - paid
-    if cost_eur < 0.01:
+    invested_eur = view.totals.cost_eur + realized.cost_eur - paid
+    if not view.selection.asset:
+        for entry in view.envelope_bar:
+            if view.selection.envelope in (None, entry.envelope) and entry.envelope.is_exit_taxed:
+                invested_eur -= _bought_again_eur(entry.envelope)
+    if invested_eur < 0.01:
         assert total.performance is None
     else:
-        assert total.performance == pytest.approx(total.gain_eur / cost_eur)
+        assert total.performance == pytest.approx(total.gain_eur / invested_eur)
+
+
+def _bought_again_eur(envelope: Envelope) -> float:
+    """What the purchases of an Envelope add up to, above the highest level of its Net
+    contributions: the part that its Sales paid for."""
+    linked = {row.lot_id for row in envelope.income}
+    by_day: dict[date, float] = {}
+    bought = 0.0
+    for row in envelope.transactions:
+        if row.id in linked:
+            continue
+        amount = row.quantity * row.unit_price + (row.fees if row.is_lot else -row.fees)
+        amount /= row.fx_rate or 1
+        bought += amount if row.is_lot else 0.0
+        by_day[row.trade_date] = by_day.get(row.trade_date, 0.0) + (
+            amount if row.is_lot else -amount
+        )
+    levels = accumulate(amount for _day, amount in sorted(by_day.items()))
+    return bought - max(levels, default=0.0)
 
 
 class Importer:

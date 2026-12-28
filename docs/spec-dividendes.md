@@ -114,7 +114,7 @@ Aucun appel réseau, date figée au 30/06/2026.
 | `dividendes_demo_doublon.csv` | 1 doublon signalé |
 | Versements | 12 616,67 EUR |
 | Gain total sans / avec revenus | 250,00 / 475,62 EUR |
-| Performance totale | 3,39 % |
+| Performance totale | 3,51 % |
 | Rendement sur coût | 2,37 % |
 | `projection_mensuelle.json` | 12 détachements, avec ou sans annonce |
 

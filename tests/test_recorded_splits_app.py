@@ -118,6 +118,18 @@ def test_a_split_multiplies_the_shares_and_nothing_else(
     assert (lot.quantity, lot.unit_price) == (2, 300)  # what was typed
 
 
+def test_a_split_brings_no_money_to_an_exit_taxed_envelope(
+    importer: Importer, session: Session, settings: Settings, pea: Envelope
+) -> None:
+    """What was invested there is the highest level of the Net contributions: 600, all along."""
+    importer.run(HEADER + BUY.replace("Compte par défaut", "PEA") + SPLIT)
+    importer.run(HEADER + row("sell", "2026-07-01", "60", "6", envelope="PEA"))
+    view = figures_of(session, settings)
+    assert view.curve.points[-1].contributions_eur == 600 - 360
+    assert view.progress.gains["all"].invested_eur == 600
+    assert_the_total_gain_adds_up(view)
+
+
 def test_the_whole_history_in_one_file(
     importer: Importer, session: Session, settings: Settings
 ) -> None:

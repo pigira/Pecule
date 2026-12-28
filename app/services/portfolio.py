@@ -4,7 +4,7 @@ This module only reads the cache tables: it never calls a provider, so
 rendering the page stays fast and cannot fail because of the network.
 """
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import asdict, dataclass, field, replace
 from datetime import date, datetime, timedelta
 
@@ -35,6 +35,15 @@ OTHER_SLICE_COLOR = 0  # colour slot of the neutral "Autres" slice
 MAX_NAMED_PARTS = 5
 # The page of an Asset shows this many Lots per Origin; the others are behind a button.
 MAX_SHOWN_LOTS = 10
+
+
+def _exit_tax_base(taxed: Iterable[Envelope]) -> str:
+    """What the known Latent exit tax of these Envelopes applies to: "open" (the gain of the
+    open Positions), "total" (the Total gain of an Exit-taxed Envelope), or "mixed"."""
+    rules = {envelope.is_exit_taxed for envelope in taxed if envelopes.has_exit_tax(envelope)}
+    if rules == {True}:
+        return "total"
+    return "mixed" if True in rules else "open"
 
 
 @dataclass(frozen=True)
@@ -132,6 +141,10 @@ class PositionView:
         ]
 
     @property
+    def exit_tax_base(self) -> str:
+        return _exit_tax_base(self.envelopes)
+
+    @property
     def envelopes(self) -> list[Envelope]:
         """The Envelopes its lots are in, by name (one for a Position)."""
         unique = {lot.transaction.envelope.id: lot.transaction.envelope for lot in self.lots}
@@ -223,7 +236,8 @@ class PortfolioView:
     # Of the selection.
     curve: curves.CurveView | None  # None without any transaction
     progress: curves.Progress
-    # Whether something was sold at that level: the exit tax ignores what it realized.
+    # Whether something was sold at that level outside an Exit-taxed Envelope: the exit tax
+    # ignores what it realized.
     exit_tax_ignores_sales: bool
 
     last_refresh_at: datetime | None
@@ -252,6 +266,10 @@ class PortfolioView:
             {n for position in self.positions for n in position.envelopes_without_exit_tax},
             key=name_key,
         )
+
+    @property
+    def exit_tax_base(self) -> str:
+        return _exit_tax_base(e for position in self.positions for e in position.envelopes)
 
     @property
     def income_eur(self) -> float:
@@ -393,7 +411,11 @@ def build_portfolio(
         for asset in assets
     ]
     positions.sort(key=lambda position: position.result.value_eur, reverse=True)
-    groups = _build_envelope_groups(positions, local_today(settings.display_timezone, now))
+    all_sales = list_sales(session, rates)
+    income = all_income(session)
+    groups = _build_envelope_groups(
+        positions, all_sales, income, local_today(settings.display_timezone, now)
+    )
 
     # A Consolidated position costs what its Positions cost, in every Envelope.
     costs_by_asset: dict[int, list[calc.CostEstimate]] = {}
@@ -403,8 +425,6 @@ def build_portfolio(
     for position in positions:
         position.costs = calc.add_up_costs(costs_by_asset[position.asset.id])
 
-    all_sales = list_sales(session, rates)
-    income = all_income(session)
     histories = curves.Histories(
         session,
         settings,
@@ -470,7 +490,9 @@ def build_portfolio(
             parts=[] if asset else _build_parts(envelope, level_positions, level_sales, bar),
         ),
         progress=histories.progress(**selected),
-        exit_tax_ignores_sales=bool(level_sales),
+        exit_tax_ignores_sales=any(
+            not sale.transaction.envelope.is_exit_taxed for sale in level_sales
+        ),
         last_refresh_at=_last_refresh_at(prices, rates, settings.display_timezone),
         refresh_is_due=pricing.refresh_is_due(session, settings, now),
         histories=histories,
@@ -658,7 +680,10 @@ def list_sales(session: Session, rates: dict[str, FxRate]) -> list[SaleView]:
 
 
 def _build_envelope_groups(
-    consolidated_positions: list[PositionView], today: date
+    consolidated_positions: list[PositionView],
+    sales: list[SaleView],
+    income: list[Income],
+    today: date,
 ) -> list[EnvelopeGroupView]:
     """One group per Envelope holding something; largest group and largest Position first."""
     envelope_by_id: dict[int, Envelope] = {}
@@ -677,16 +702,26 @@ def _build_envelope_groups(
                 )
             )
 
+    # Realized P/L and Income of each Envelope, Closed positions and interest included.
+    earned_eur: dict[int, float] = {}
+    for sale in sales:
+        envelope_id = sale.transaction.envelope_id
+        earned_eur[envelope_id] = earned_eur.get(envelope_id, 0.0) + sale.result.pl_eur
+    for row in income:
+        earned_eur[row.envelope_id] = earned_eur.get(row.envelope_id, 0.0) + row.net_eur
+
     groups = []
     for envelope_id, positions in positions_by_envelope.items():
         envelope = envelope_by_id[envelope_id]
         positions.sort(key=lambda position: position.result.value_eur, reverse=True)
+        totals = calc.compute_portfolio([position.result for position in positions])
+        total_gain_eur = totals.pl_eur + earned_eur.get(envelope_id, 0.0)
         groups.append(
             EnvelopeGroupView(
                 envelope=envelope,
                 positions=positions,
-                totals=calc.compute_portfolio([position.result for position in positions]),
-                costs=_attach_costs(envelope, positions, today),
+                totals=totals,
+                costs=_attach_costs(envelope, positions, total_gain_eur, today),
             )
         )
     groups.sort(key=lambda group: group.totals.value_eur, reverse=True)
@@ -713,10 +748,10 @@ def _build_envelope_bar(
 
 
 def _attach_costs(
-    envelope: Envelope, positions: list[PositionView], today: date
+    envelope: Envelope, positions: list[PositionView], total_gain_eur: float, today: date
 ) -> calc.CostEstimate:
     """Give each Position of the Envelope its estimated costs (they depend on the whole
-    Envelope: account fee, net gain), and return the Envelope's total."""
+    Envelope: account fee, net gain or Total gain), and return the Envelope's total."""
     calc_positions = [
         calc.Position(
             value_eur=position.result.value_eur,
@@ -728,7 +763,11 @@ def _attach_costs(
     ]
     opened_on = envelopes.effective_opening_date(envelope) or today
     estimates = calc.estimate_costs(
-        calc_positions, envelopes.cost_properties(envelope), opened_on, today
+        calc_positions,
+        envelopes.cost_properties(envelope),
+        opened_on,
+        today,
+        total_gain_eur=total_gain_eur if envelope.is_exit_taxed else None,
     )
     for position, estimate in zip(positions, estimates, strict=True):
         position.costs = estimate

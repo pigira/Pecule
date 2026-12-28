@@ -66,7 +66,11 @@
   <p class="card-note" x-show="isDetailed" x-cloak x-text="detailNote"></p>
   {% endif %}
   <ul class="history-legend" :hidden="isDetailed || $store.ui.chartView !== 'performance'" hidden>
-    <li><span class="line-key" style="background: var(--series-1)"></span>{{ t("Performance") }} <span class="card-note">{{ t("gain depuis le début de la période, rapporté à la valeur de départ plus les achats de la période") }}</span></li>
+    <li><span class="line-key" style="background: var(--series-1)"></span>{{ t("Performance") }} <span class="card-note">
+      {%- if view.progress.base == "contributions" %}{{ t("gain depuis le début de la période, rapporté à la valeur de départ plus la plus forte hausse des versements sur la période") }}
+      {%- elif view.progress.base == "mixed" %}{{ t("gain depuis le début de la période, rapporté à la valeur de départ plus les achats de la période ; en PEA, PEA-PME et assurance-vie, plus la plus forte hausse des versements") }}
+      {%- else %}{{ t("gain depuis le début de la période, rapporté à la valeur de départ plus les achats de la période") }}{% endif -%}
+      </span></li>
   </ul>
   <ul class="history-legend" :hidden="isDetailed || $store.ui.chartView !== 'contributions'" hidden>
     <li><span class="line-key" style="background: var(--series-2)"></span>{{ t("Versements") }} <span class="card-note">{{ t("achats moins ventes, frais compris, depuis le premier achat ; négatifs quand les ventes ont rapporté plus que les achats n'ont coûté") }}</span></li>

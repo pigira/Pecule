@@ -7,6 +7,12 @@ A Reinvested dividend is already in the value, through the Lot it paid for. That
 of the Net contributions, at its cost on its own date (see docs/adr/0002). The Total gain is the
 gain "since purchase", the Period that starts before everything.
 
+The percentage compares a gain with what was invested: the value at the start of the Period plus
+everything bought since. Inside an Exit-taxed Envelope, selling one Asset to buy another brings no
+new money: "everything bought since" is replaced by the highest rise of the Net contributions of the
+whole Envelope since that start, at the end of a day. A Sale that is not reinvested takes nothing
+off either way.
+
 A Period gain is only right when it is worked out on the first day of its Period and on every day
 with a purchase or a Sale. `Holdings` adds these days itself: callers only suggest days to draw.
 """
@@ -45,6 +51,9 @@ class PositionHistory:
     movements: Sequence[Movement]  # in order of entry, as for `calc.allocate`; at least one
     prices: KnownValues
     rates: KnownValues | None  # None for an EUR asset
+    # Its Envelope, when what was invested there is its highest level of Net contributions: that
+    # of an Exit-taxed Envelope, unless the Asset is looked at alone. None: all its purchases count.
+    exit_taxed_envelope: Hashable | None = None
 
 
 @dataclass(frozen=True)
@@ -65,9 +74,13 @@ class HistoryPoint:
     day: date
     value_eur: float
     contributions_eur: float  # Net contributions since the first purchase
-    bought_eur: float  # the same without taking the Sales off: all that was ever bought
+    # The same without taking the Sales off: all that was ever bought, but in the Exit-taxed
+    # Envelopes of `exit_taxed_eur`.
+    bought_eur: float
     income_eur: float  # all the Income received so far
     reinvested_eur: float  # the part of it that paid for Lots: already in the value
+    # The Net contributions of each Exit-taxed Envelope, in the same order at every point.
+    exit_taxed_eur: tuple[float, ...] = ()
 
     @property
     def gain_eur(self) -> float:
@@ -82,7 +95,8 @@ class PeriodGain:
 
     day: date
     gain_eur: float
-    # The value at the start, plus everything bought since: a Sale takes nothing off.
+    # The value at the start, plus everything bought since, or the highest rise of the Net
+    # contributions in an Exit-taxed Envelope: a Sale takes nothing off.
     invested_eur: float
 
     @property
@@ -155,6 +169,15 @@ class Holdings:
         calendar = _calendar_starts(self.today)
         return {code: max(day, before_all) for code, day in calendar.items()} | {"all": before_all}
 
+    @property
+    def base(self) -> str:
+        """What the percentages add to the value at the start: "purchases", "contributions" (the
+        highest rise of the Net contributions), or "mixed" when it depends on the Envelope."""
+        rules = {position.exit_taxed_envelope is not None for position in self.positions}
+        if len(rules) == 2:
+            return "mixed"
+        return "contributions" if True in rules else "purchases"
+
     @cached_property
     def _trade_days(self) -> set[date]:
         """Not those of the Share splits: they change neither the value nor what was paid in."""
@@ -179,6 +202,11 @@ class Holdings:
         contributions = [0.0] * len(days)
         bought = [0.0] * len(days)
         reinvested = [0.0] * len(days)
+        exit_taxed = {
+            position.exit_taxed_envelope: [0.0] * len(days)
+            for position in self.positions
+            if position.exit_taxed_envelope is not None
+        }
         for position in self.positions:
             quantities = open_quantities(position.movements)
             paid_in = _net_contributions(position.movements, linked_lots)
@@ -189,9 +217,14 @@ class Holdings:
             ]
             linked_costs = _running_total(cost for is_linked, cost in lots if is_linked)
             costs = _running_total(cost for is_linked, cost in lots if not is_linked)
+            levels = exit_taxed.get(position.exit_taxed_envelope)
             for index, day in enumerate(days):
-                contributions[index] += last_at(paid_in, day) or 0.0
-                bought[index] += last_at(costs, day) or 0.0
+                level = last_at(paid_in, day) or 0.0
+                contributions[index] += level
+                if levels is None:
+                    bought[index] += last_at(costs, day) or 0.0
+                else:
+                    levels[index] += level
                 reinvested[index] += last_at(linked_costs, day) or 0.0
                 quantity = last_at(quantities, day)
                 if quantity:
@@ -206,6 +239,7 @@ class Holdings:
                 bought_eur=bought[index],
                 income_eur=last_at(self._income_so_far, day) or 0.0,
                 reinvested_eur=reinvested[index],
+                exit_taxed_eur=tuple(levels[index] for levels in exit_taxed.values()),
             )
             for index, day in enumerate(days)
         ]
@@ -263,15 +297,21 @@ def _period_gains(
         return []
     opening = inside[0]
     if opening.day > start:  # nothing was held yet
-        opening = HistoryPoint(opening.day, 0.0, 0.0, 0.0, income_before, 0.0)
-    return [
-        PeriodGain(
-            day=point.day,
-            gain_eur=point.gain_eur - opening.gain_eur,
-            invested_eur=opening.value_eur + point.bought_eur - opening.bought_eur,
+        nothing = (0.0,) * len(opening.exit_taxed_eur)
+        opening = HistoryPoint(opening.day, 0.0, 0.0, 0.0, income_before, 0.0, nothing)
+    gains = []
+    highest = opening.exit_taxed_eur  # so far, of each Exit-taxed Envelope
+    for point in inside:
+        highest = tuple(map(max, highest, point.exit_taxed_eur))
+        rises = sum(highest) - sum(opening.exit_taxed_eur)
+        gains.append(
+            PeriodGain(
+                day=point.day,
+                gain_eur=point.gain_eur - opening.gain_eur,
+                invested_eur=opening.value_eur + point.bought_eur - opening.bought_eur + rises,
+            )
         )
-        for point in inside
-    ]
+    return gains
 
 
 def _net_contributions(
