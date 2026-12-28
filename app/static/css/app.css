@@ -3,7 +3,7 @@
    2. Base elements
    3. Layout: sidebar, top bar, content
    4. Components: cards, buttons, badges, menus, forms
-   5. Dashboard: Envelope bar, key figures, value chart, positions table, Ventes, allocation donut;
+   5. Dashboard: Envelope bar, key figures, value chart, positions table, allocation donut;
       page of an Asset
    6. Responsive rules (tablet, then phone); then Paramètres, Revenus, history lists, Dividendes                   */
 
@@ -782,6 +782,13 @@ th[aria-sort="ascending"] .sort, th[aria-sort="descending"] .sort { color: var(-
 th[aria-sort="ascending"] .sort::after { content: "↑"; opacity: 1; }
 th[aria-sort="descending"] .sort::after { content: "↓"; opacity: 1; }
 
+/* The column headers stay under the top bar, as in the history lists; a phone has none. */
+@media (min-width: 761px) {
+  #positions-table > thead th { position: sticky; top: var(--topbar-height); z-index: 1; border-bottom: 0; background: var(--surface); box-shadow: inset 0 -1px var(--border); }
+}
+/* What Tab reaches must not stay under them, even on two lines. */
+#positions-table tbody :is(a, button) { scroll-margin: calc(var(--topbar-height) + 64px) 0 24px; }
+
 /* A click anywhere on a row selects its Asset; the selected row is expanded. */
 #positions-table .position-row { cursor: pointer; }
 #positions-table .position-row:hover .asset-name { text-decoration: underline; text-underline-offset: 3px; }
@@ -1084,6 +1091,11 @@ a.asset-name:hover { color: var(--link); }
 .envelope-item:first-child { border-top: 0; }
 .envelope-item .badge { margin-left: 6px; }
 .envelope-item .dd-note { display: block; margin-top: 2px; }
+/* "Ventes et revenus", on the dashboard: on a phone, the link goes under the figures. */
+@media (max-width: 760px) {
+  #history-summary .envelope-item { flex-wrap: wrap; }
+  #history-summary .envelope-item > div { flex: 1 1 240px; }
+}
 
 
 /* ---- Revenus, and the previews of the imports ---- */

@@ -252,8 +252,15 @@ def test_the_order_of_the_page(
     html = home(client)
     places = [
         html.index(landmark)
-        for landmark in ("Gain total", 'id="positions-title"', 'id="sales-title"')
-    ] + [html.index('id="allocation-title"')]
+        for landmark in (
+            'id="envelope-bar"',
+            "Gain total",
+            'id="history"',
+            'id="positions-title"',
+            'id="allocation-title"',
+            'id="history-summary"',
+        )
+    ]
     assert places == sorted(places)
     assert "hors dividendes" not in html
     assert "latent, réalisé et revenus" in html.split("Gain total</h2>")[1].split("</article>")[0]
