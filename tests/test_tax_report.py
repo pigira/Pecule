@@ -458,6 +458,61 @@ def test_the_printed_page_has_the_same_figures_without_the_frame(
     assert "184,73 €" in text_of(printed.text)
 
 
+def section_of(markup: str, title: str) -> str:
+    """The card with this title."""
+    cards = re.findall(r"<section.*?</section>", unescape(markup), flags=re.S)
+    return next(card for card in cards if re.search(rf"<h2[^>]*>{title}</h2>", card))
+
+
+def shown(card: str) -> str:
+    """What a card says before anything is opened in it."""
+    return text_of(re.sub(r"</summary>.*", "", card, flags=re.S))
+
+
+def folded_titles(markup: str) -> list[str]:
+    """The cards whose content is folded, whatever is folded further inside."""
+    cards = re.findall(r"<section.*?</section>", unescape(markup), flags=re.S)
+    return [text_of(re.findall(r"<h2.*?</h2>", card, flags=re.S)[0]) for card in cards
+            if re.search(r'<details class="fold"', card)]  # fmt: skip
+
+
+def test_the_reference_material_is_folded(client: TestClient, fictional: dict) -> None:
+    page = client.get(REPORT).text
+    assert folded_titles(page) == [
+        "Ventes de l'année",
+        "Dividendes et intérêts reçus",
+        "Indemnités, à qualifier",
+        "Sources officielles",
+    ]
+    assert '<details class="fold" open' not in page
+
+    # 1 050 - 605, then 100 + 50 + 40 + 10.
+    assert "2 ventes, plus-value totale ▲ +445,00 €" in shown(section_of(page, "Ventes de l'année"))
+    income = section_of(page, "Dividendes et intérêts reçus")
+    assert "4 revenus, 200,00 € bruts" in shown(income)
+    assert "Microsoft" in income and "Microsoft" not in shown(income)
+    compensations = shown(section_of(page, "Indemnités, à qualifier"))
+    assert "1 revenu, 2,00 € bruts" in compensations
+    assert "comptées dans aucune case" in compensations  # it changes what is declared
+    assert "12 sources" in shown(section_of(page, "Sources officielles"))
+
+
+def test_each_box_leads_to_a_detail_of_the_page(client: TestClient, fictional: dict) -> None:
+    page = client.get(REPORT).text
+    links = re.findall(r'href="#([^"]+)"', section_of(page, "Montants à déclarer"))
+    assert len(links) == 7  # one per box
+    assert all(f'id="{link}"' in page for link in links)
+
+
+def test_the_printed_page_is_unfolded(client: TestClient, fictional: dict) -> None:
+    printed = client.get(PRINT).text
+    assert folded_titles(printed) == []
+    assert re.findall(r"<details(?! open)", printed) == []
+    text = text_of(printed)
+    for expected in ("Microsoft", "Action", "Fonds", "Interest", "Rompu", "Service-Public A18891"):
+        assert expected in text
+
+
 # ---- the CSV ---------------------------------------------------------------------------
 
 

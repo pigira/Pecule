@@ -1,7 +1,7 @@
 {# The Dutch Tax report (services/dutch_report.DutchReport). `printed`: on the printable page,
    which has no links to the app and nothing folded. #}
 {% from "macros.html" import icon, gain %}
-{% from "tax_macros.html" import wealth_table, received_table with context %}
+{% from "tax_macros.html" import income_figures, received_table, reference_card, sources_card, wealth_table with context %}
 {% set details_url = tax_url(report.country, report.year, "/details") %}
 {% set rules, notional, actual, details = report.rules, report.notional, report.actual, report.details %}
 {% set missing_labels = {
@@ -135,13 +135,9 @@
 {% endif %}
 
 {% if report.income %}
-<section class="card positions-card" id="tax-income" aria-labelledby="tax-income-title">
-  <header class="card-header">
-    <h2 id="tax-income-title" class="card-title">{{ t("Dividendes et intérêts reçus") }}</h2>
-    <p class="card-note">{{ t("Convertis au taux de change du jour du paiement.") }}</p>
-  </header>
+{% call reference_card("income", t("Dividendes et intérêts reçus"), income_figures(report.income), t("Convertis au taux de change du jour du paiement."), printed, class="positions-card") %}
   {{ received_table(report.income, printed) }}
-</section>
+{% endcall %}
 {% endif %}
 
 <section class="card" aria-labelledby="tax-checks-title">
@@ -165,14 +161,4 @@
   </ul>
 </section>
 
-<section class="card" aria-labelledby="tax-sources-title">
-  <header class="card-header">
-    <h2 id="tax-sources-title" class="card-title">{{ t("Sources officielles") }}</h2>
-    <p class="card-note">{{ t("Règles des revenus de {year}", year=report.year) }}</p>
-  </header>
-  <ul class="tax-sources">
-    {% for source in rules.sources %}
-    <li><a href="{{ source.url }}" target="_blank" rel="noopener noreferrer">{{ source.name }}</a> – {{ t(source.subject) }}</li>
-    {% endfor %}
-  </ul>
-</section>
+{{ sources_card(rules, report.year, printed) }}

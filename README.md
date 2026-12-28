@@ -27,6 +27,8 @@ what it cost, what it is worth today and what selling has already earned, in EUR
   Envelope, asset and year, with a yearly chart. An amount that is not published is marked "estimé".
 - **Tax report** ("Fiscalité", in the navigation): choose a tax country and a year to see the estimated
   tax, what it is made of, and each amount to declare with its form, its box and the rows behind it.
+  The sales, the income and the official sources are folded, with their number and total; a click on
+  an amount to declare opens its rows.
   It prints (or saves as a PDF from the browser) and downloads as a CSV. For now: France, income of
   2025, and the Netherlands, box 3 of 2026. Always an estimate to check: see [Tax report](#tax-report).
 - **Page of an asset** ("Ouvrir la fiche", in the expanded row and the "⋯" menu, or its name in
@@ -270,7 +272,8 @@ start directory.
 
 ## Importing from CSV files
 
-Paramètres groups three imports, each with a template to download. Import them in this order:
+Paramètres groups three imports under "Vos données", each with a template to download. Import them
+in this order:
 
 | Import | Page | Format |
 |---|---|---|

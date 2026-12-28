@@ -326,6 +326,22 @@
     menu.style.left = Math.max(8, left) + "px";
   }, true);
 
+  /* ---- Links to a folded part of the page (Fiscalité) ---- */
+
+  // Opened before the browser goes there, so that it measures the page as it will be.
+  function openTarget(hash) {
+    const target = hash.length > 1 && document.getElementById(hash.slice(1));
+    const fold = target && target.querySelector(":scope > details.fold");
+    if (fold) fold.open = true;
+  }
+
+  document.addEventListener("click", function (event) {
+    const link = event.target.closest('a[href^="#"]');
+    if (link) openTarget(link.hash);
+  });
+  // The address may also name one from the start.
+  openTarget(location.hash);
+
   /* ---- Error toast for failed HTMX requests ---- */
 
   let toastTimer = null;

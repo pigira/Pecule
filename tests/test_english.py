@@ -45,7 +45,7 @@ def pressed(markup: str) -> list[str]:
 def test_choosing_a_language_applies_at_once_and_everywhere(client: TestClient) -> None:
     page = client.get("/settings").text
     assert pressed(page) == ["fr"]
-    assert page.index("Affichage") < page.index("Sources de données")
+    assert page.index("Affichage") < page.index("Informations techniques")
 
     english = choose(client, "en").text
     assert '<html lang="en"' in english

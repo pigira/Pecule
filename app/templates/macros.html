@@ -177,3 +177,14 @@
   {{ field_error(errors, "fees") }}
 </div>
 {%- endmacro %}
+
+{# Content folded behind "Afficher le détail". Native: it works from the keyboard, without
+   Alpine, and stays as it was left until the page is loaded again. A part that HTMX replaces
+   needs the `ui` store as well (see plan-detail). `title`: what it opens, for a screen reader.
+   {% call folded(title) %}...{% endcall %} #}
+{% macro folded(title) -%}
+<details class="fold">
+<summary class="btn btn-quiet"><span class="when-closed">{{ t("Afficher le détail") }}</span><span class="when-open">{{ t("Masquer le détail") }}</span><span class="sr-only"> – {{ title }}</span>{{ icon("chevron") }}</summary>
+{{ caller() }}
+</details>
+{%- endmacro %}
