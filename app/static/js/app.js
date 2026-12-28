@@ -353,31 +353,31 @@
     menu.style.left = Math.max(8, left) + "px";
   }, true);
 
-  /* ---- Links to a folded part of the page (Fiscalité) ---- */
+  /* ---- Links to a folded part of the page ---- */
 
-  // Opened before the browser goes there, so that it measures the page as it will be.
-  function openTarget(hash) {
+  let openedKeys = {}; // `opened` of the `ui` store, which starts with it
+
+  // A link leads to a card whose content is folded (Fiscalité), or to a row among folded ones,
+  // such as the Income of a Reinvested dividend. Unfolded before the browser goes there, so
+  // that it measures the page as it will be.
+  function unfoldTarget(hash) {
     const target = hash.length > 1 && document.getElementById(hash.slice(1));
-    const fold = target && target.querySelector(":scope > details.fold");
+    if (!target) return;
+    const fold = target.querySelector(":scope > details.fold");
     if (fold) fold.open = true;
+    const rows = target.closest(".history-rows[hidden]");
+    if (rows) {
+      rows.hidden = false;
+      openedKeys[rows.id] = true;
+    }
   }
 
   document.addEventListener("click", function (event) {
     const link = event.target.closest('a[href^="#"]');
-    if (link) openTarget(link.hash);
+    if (link) unfoldTarget(link.hash);
   });
   // The address may also name one from the start.
-  openTarget(location.hash);
-
-  // The address may name a row of a history list in a year that starts folded, such as the
-  // Income of a Reinvested dividend. Open from the start: the browser then goes to it.
-  function yearOfTarget() {
-    const target = document.getElementById(location.hash.slice(1));
-    const year = target && target.closest(".history-rows[hidden]");
-    if (!year) return {};
-    year.hidden = false;
-    return { [year.id]: true };
-  }
+  unfoldTarget(location.hash);
 
   /* ---- Toast: what was just done, and failed HTMX requests ---- */
 
@@ -434,9 +434,9 @@
   document.addEventListener("alpine:init", function () {
     Alpine.store("ui", {
       theme: root.dataset.theme || "dark",
-      // What is expanded ("more-figures", "plan-detail", "sales-year-2025", "sale-12", "lot-7", "asset-fields"). In memory only: it survives a redraw
-      // of the page, not a page load.
-      opened: yearOfTarget(),
+      // What is expanded ("more-figures", "plan-detail", "sales-year-2025", "sale-12", "lot-7",
+      // "asset-fields"). In memory only: it survives a redraw of the page, not a page load.
+      opened: openedKeys,
       // The row opened by "Modifier le prix actuel" (Asset id), until the next selection.
       // Otherwise, the expanded row is the selected one, as rendered by the server.
       pricedRow: null,
@@ -486,6 +486,7 @@
         this.opened[key] = !this.isOpen(key, byDefault);
       },
     });
+    openedKeys = Alpine.store("ui").opened; // from now on, the page follows its changes
 
     Alpine.data("valueChart", function () {
       // Not reactive, for the same reason as in `allocation` below.

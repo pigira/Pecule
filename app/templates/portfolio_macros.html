@@ -28,6 +28,18 @@ hx-delete="{{ url }}" hx-target="closest .portfolio" hx-swap="outerHTML"
 {% endif %}
 {%- endmacro %}
 
+{# The Sale form of a Position. `opened_from`: as above. #}
+{% macro sell_url(asset, envelope, opened_from=none) -%}
+{{ coming_from("/sales/new?asset_id=%d&envelope_id=%d" | format(asset.id, envelope.id), opened_from) }}
+{%- endmacro %}
+
+{# Under "Vendre depuis quel compte ?": the Envelopes that hold the Asset, with how much. #}
+{% macro sell_choices(asset, open_quantities, opened_from=none) -%}
+{% for envelope, quantity in open_quantities %}
+<li><a href="{{ sell_url(asset, envelope, opened_from) }}"><span>{{ envelope.name }}</span> <span class="menu-note">{{ quantity | qty }}</span></a></li>
+{% endfor %}
+{%- endmacro %}
+
 {# Estimated costs (calc.CostEstimate). The exit tax is unknown (None) for an Envelope
    whose tax is not filled in; a total that misses one is a lower bound ("≥").
    `without_tax`: names of the Envelopes whose tax is missing from the figure.
@@ -134,9 +146,20 @@ hx-delete="{{ url }}" hx-target="closest .portfolio" hx-swap="outerHTML"
 {# ---- history lists: Sales and Income ----
    One look everywhere. Wide, a table whose column headers stay under the top bar. Narrow, two
    lines per row (app.css), and a tap opens the rest and the actions.
-   `years`: its groups (history_lists.YearGroup); without them, the list is shown in full.
-   `names_asset`, `names_envelope`: not when they are all the same. Everything that folds is in
-   $store.ui, and survives a redraw. #}
+   `years`: its groups (history_lists.YearGroup); empty, the list is shown in full.
+   `names_asset`: not when it is always the same. Everything that folds is in $store.ui, and
+   survives a redraw. #}
+
+{# The attributes of a button that opens and closes rows, then those of the <tbody> of these
+   rows. `is_open`: how they start. `hidden`, not x-show: see the details of a position. #}
+{% macro fold_button(key, is_open=false) -%}
+id="{{ key }}-button" aria-controls="{{ key }}"
+          @click="$store.ui.toggle('{{ key }}', {{ is_open | tojson }})"
+          :aria-expanded="$store.ui.isOpen('{{ key }}', {{ is_open | tojson }})" aria-expanded="{{ is_open | tojson }}"
+{%- endmacro %}
+{% macro fold_rows(key, is_open=false) -%}
+id="{{ key }}" :hidden="!$store.ui.isOpen('{{ key }}', {{ is_open | tojson }})"{% if not is_open %} hidden{% endif %}
+{%- endmacro %}
 
 {# Each year is a row with its total, then its rows. The most recent year starts open.
    `kind`: "sales" or "income". `skipped`: how many columns the total comes after, once the
@@ -145,21 +168,17 @@ hx-delete="{{ url }}" hx-target="closest .portfolio" hx-swap="outerHTML"
 {% if not years %}
   <tbody class="history-rows">{{ caller(rows) }}</tbody>
 {% endif %}
-{% for group in years or [] %}
+{% for group in years %}
 {% set key = "%s-year-%d" | format(kind, group.year) %}
-{% set is_open = loop.first | tojson %}
   <tbody class="year">
     <tr class="year-row">
-      <th colspan="2" scope="colgroup"><button type="button" class="year-toggle" id="{{ key }}-button" aria-controls="{{ key }}"
-          @click="$store.ui.toggle('{{ key }}', {{ is_open }})"
-          :aria-expanded="$store.ui.isOpen('{{ key }}', {{ is_open }})" aria-expanded="{{ is_open }}">{{ icon("chevron") }}{{ group.year }} <span class="card-note">{{ count_text(group.rows | length) }}</span></button></th>
+      <th colspan="2" scope="colgroup"><button type="button" class="year-toggle" {{ fold_button(key, loop.first) }}>{{ icon("chevron") }}{{ group.year }} <span class="card-note">{{ count_text(group.rows | length) }}</span></button></th>
       {% for _ in range(skipped) %}<td class="year-empty"></td>{% endfor %}
-      <td class="year-total"><span class="sr-only">{{ t("Total") }} </span>{% if kind == "sales" %}{{ gain(group.total_eur) }}{% else %}{{ group.total_eur | money }}{% endif %}</td>
+      <td><span class="sr-only">{{ t("Total") }} </span>{% if kind == "sales" %}{{ gain(group.total_eur) }}{% else %}{{ group.total_eur | money }}{% endif %}</td>
       <td class="year-empty"></td>
     </tr>
   </tbody>
-  {# `hidden`, not x-show: see the details of a position. #}
-  <tbody class="history-rows" id="{{ key }}" :hidden="!$store.ui.isOpen('{{ key }}', {{ is_open }})"{% if not loop.first %} hidden{% endif %}>{{ caller(group.rows) }}</tbody>
+  <tbody class="history-rows" {{ fold_rows(key, loop.first) }}>{{ caller(group.rows) }}</tbody>
 {% endfor %}
 {%- endmacro %}
 
@@ -171,28 +190,33 @@ hx-delete="{{ url }}" hx-target="closest .portfolio" hx-swap="outerHTML"
 {%- endmacro %}
 
 {# The Envelope under the name, where there is no room for its column. #}
-{% macro envelope_note(envelope, names_envelope) -%}
-{% if names_envelope %}<span class="cell-note row-envelope">{{ envelope.name }}</span>{% endif %}
+{% macro envelope_note(envelope) -%}
+<span class="cell-note row-envelope">{{ envelope.name }}</span>
 {%- endmacro %}
 
 {% macro sales_count(count) %}{{ tn(count, "{count} vente", "{count} ventes") }}{% endmacro %}
 {% macro income_count(count) %}{{ tn(count, "{count} revenu", "{count} revenus") }}{% endmacro %}
 
+{# "16 ventes, plus-value réalisée : +1 234,00 €". `view`: has the Sales and their total. #}
+{% macro sales_summary(view) -%}
+{{ tn(view.sales | length, "{count} vente, plus-value réalisée : {amount}", "{count} ventes, plus-value réalisée : {amount}", amount=gain(view.realized.pl_eur)) }}
+{%- endmacro %}
+
 {# `opened_from`: see row_actions. #}
-{% macro sales_table(sales, years=none, names_asset=true, names_envelope=true, opened_from=none) -%}
-  <table class="positions history-list{% if names_asset and names_envelope %} names-both{% endif %}" x-data>
+{% macro sales_table(sales, years, names_asset=true, opened_from=none) -%}
+  <table class="positions history-list{% if names_asset %} names-both{% endif %}" x-data>
   <thead>
     <tr>
       <th scope="col" class="col-date">{{ t("Date") }}</th>
       {% if names_asset %}<th scope="col" class="col-asset">{{ t("Actif") }}</th>{% endif %}
-      {% if names_envelope %}<th scope="col" class="col-envelope">{{ t("Compte") }}</th>{% endif %}
+      <th scope="col" class="col-envelope">{{ t("Compte") }}</th>
       <th scope="col">{{ t("Quantité") }}</th>
       <th scope="col">{{ t("Prix unitaire") }}</th>
       <th scope="col">{{ t("Plus-value réalisée") }}</th>
       <th scope="col" class="col-actions"><span class="sr-only">{{ t("Actions") }}</span></th>
     </tr>
   </thead>
-  {% call(rows) history_body("sales", sales, years, 1 + names_asset + names_envelope, sales_count) %}
+  {% call(rows) history_body("sales", sales, years, 2 + names_asset, sales_count) %}
   {% for sale in rows %}
   {% set transaction = sale.transaction %}
   {% set asset = transaction.asset %}
@@ -202,10 +226,10 @@ hx-delete="{{ url }}" hx-target="closest .portfolio" hx-swap="outerHTML"
       {% if names_asset %}
       <td class="col-asset">
         <a class="asset-name" href="{{ asset_url(asset) }}" title="{{ t("Ouvrir la fiche") }}">{{ asset.name }}</a>
-        {{ envelope_note(transaction.envelope, names_envelope) }}
+        {{ envelope_note(transaction.envelope) }}
       </td>
       {% endif %}
-      {% if names_envelope %}<td data-label="{{ t("Compte") }}" class="col-envelope">{{ transaction.envelope.name }}</td>{% endif %}
+      <td data-label="{{ t("Compte") }}" class="col-envelope">{{ transaction.envelope.name }}</td>
       {# Only on two lines, which have no room for the quantity and the price. #}
       <td data-label="{{ t("Montant net de frais") }}" class="col-amount">{{ sale.result.proceeds_eur | money }}</td>
       <td class="row-more" data-label="{{ t("Quantité") }}">{{ transaction.quantity | qty }}</td>
@@ -219,20 +243,20 @@ hx-delete="{{ url }}" hx-target="closest .portfolio" hx-swap="outerHTML"
 {%- endmacro %}
 
 {# What was received. #}
-{% macro income_table(income, years=none, names_asset=true, names_envelope=true) -%}
-  <table class="positions history-list income{% if names_asset and names_envelope %} names-both{% endif %}" x-data>
+{% macro income_table(income, years, names_asset=true) -%}
+  <table class="positions history-list income{% if names_asset %} names-both{% endif %}" x-data>
     <thead>
       <tr>
         <th scope="col" class="col-date">{{ t("Date") }}</th>
         <th scope="col" class="col-asset">{{ t("Titre") if names_asset else t("Type") }}</th>
-        {% if names_envelope %}<th scope="col" class="col-envelope">{{ t("Compte") }}</th>{% endif %}
+        <th scope="col" class="col-envelope">{{ t("Compte") }}</th>
         <th scope="col">{{ t("Brut") }}</th>
         <th scope="col">{{ t("Retenue") }}</th>
         <th scope="col">{{ t("Net") }}</th>
         <th scope="col" class="col-actions"><span class="sr-only">{{ t("Actions") }}</span></th>
       </tr>
     </thead>
-    {% call(rows) history_body("income", income, years, 2 + names_envelope, income_count) %}
+    {% call(rows) history_body("income", income, years, 3, income_count) %}
     {% for row in rows %}
     {% set type_label = t(income_type_labels[row.type]) %}
     {% set key = "income-%d" | format(row.id) %}
@@ -246,9 +270,9 @@ hx-delete="{{ url }}" hx-target="closest .portfolio" hx-swap="outerHTML"
           <span class="cell-note income-notes"><span class="income-type">{{ type_label }}</span>{% if row.isin and not row.asset %}<span class="row-more"><span class="note-dot"> · </span>{{ t("{isin}, sans achat dans ce compte", isin=row.isin) }}</span>{% endif %}</span>
           {% endif %}
           {% if row.lot %}<span class="cell-note row-more">{{ t("{quantity} parts à {price}", quantity=row.lot.quantity | qty, price=row.lot.unit_price | price(row.lot.asset.currency)) }}</span>{% endif %}
-          {{ envelope_note(row.envelope, names_envelope) }}
+          {{ envelope_note(row.envelope) }}
         </td>
-        {% if names_envelope %}<td data-label="{{ t("Compte") }}" class="col-envelope">{{ row.envelope.name }}</td>{% endif %}
+        <td data-label="{{ t("Compte") }}" class="col-envelope">{{ row.envelope.name }}</td>
         <td class="row-more" data-label="{{ t("Brut") }}">{{ row.gross | money(row.currency) }}</td>
         <td class="row-more" data-label="{{ t("Retenue") }}">{{ row.withholding | money(row.currency) }}</td>
         <td data-label="{{ t("Net") }}" class="col-net"><span class="net">{{ row.net | money(row.currency) }}</span>

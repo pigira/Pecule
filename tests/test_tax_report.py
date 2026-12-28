@@ -487,7 +487,7 @@ def test_the_reference_material_is_folded(client: TestClient, fictional: dict) -
     assert '<details class="fold" open' not in page
 
     # 1 050 - 605, then 100 + 50 + 40 + 10.
-    assert "2 ventes, plus-value totale ▲ +445,00 €" in shown(section_of(page, "Ventes de l'année"))
+    assert "2 ventes, total ▲ +445,00 €" in shown(section_of(page, "Ventes de l'année"))
     income = section_of(page, "Dividendes et intérêts reçus")
     assert "4 revenus, 200,00 € bruts" in shown(income)
     assert "Microsoft" in income and "Microsoft" not in shown(income)

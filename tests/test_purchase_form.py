@@ -157,6 +157,18 @@ def test_without_any_purchase_of_the_asset_it_is_the_last_one_used(
     assert [a["envelope_id"] for a in state["knownAssets"] if not a["is_held"]] == [str(pea.id)]
 
 
+def test_a_refused_form_still_suggests_the_envelope_until_one_is_chosen(
+    client: TestClient, etf_lot: int
+) -> None:
+    assert not state_of(client.get("/lots/new?asset_id=1").text)["envelopeTyped"]
+    untouched = refused(client, asset_known="1", quantity="", envelope_typed="")
+    assert not state_of(untouched)["envelopeTyped"]
+    chosen = refused(client, asset_known="1", quantity="", envelope_typed="1")
+    assert state_of(chosen)["envelopeTyped"]
+    # An existing purchase has its own.
+    assert state_of(client.get("/lots/1/edit").text)["envelopeTyped"]
+
+
 # ---- the FX rate -------------------------------------------------------------------------
 
 

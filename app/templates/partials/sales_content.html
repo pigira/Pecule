@@ -1,14 +1,14 @@
 {# The whole "Ventes" page, also returned as a fragment after a deletion. A filter only
    replaces #sales-list, so that the menus keep the focus. #}
-{% from "macros.html" import filter_form, filter_menu, flash_error_message, gain %}
-{% from "portfolio_macros.html" import sales_table with context %}
+{% from "macros.html" import filter_form, filter_menu, flash_error_message %}
+{% from "portfolio_macros.html" import sales_summary, sales_table with context %}
 <div class="portfolio" id="sales-content">
   {{ flash_error_message(flash_error) }}
   <section class="card positions-card" aria-labelledby="sales-title">
     <header class="card-header">
       <h2 id="sales-title" class="card-title">{{ t("Historique des ventes") }}</h2>
       <p class="card-note" id="sales-count" role="status">
-        {%- if view.sales %}{{ tn(view.sales | length, "{count} vente, plus-value réalisée : {amount}", "{count} ventes, plus-value réalisée : {amount}", amount=gain(view.realized.pl_eur)) }}{% endif -%}
+        {%- if view.sales %}{{ sales_summary(view) }}{% endif -%}
       </p>
     </header>
     {% if view.is_empty %}

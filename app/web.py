@@ -140,6 +140,7 @@ def build_templates(settings: Settings) -> Jinja2Templates:
         coming_from=coming_from,
         way_back=way_back,
         filtered_url=filtered_url,
+        AssetPage=AssetPage,
         SalesPage=SalesPage,
         # Changes whenever a static file changes, so browsers never serve a stale copy.
         static_version=_static_version(),
@@ -324,59 +325,68 @@ def _filter_parameters(envelope_id: int | None, asset_id: int | None) -> str:
 
 
 @dataclass(frozen=True)
+class AssetPage:
+    """The page of an Asset."""
+
+    asset_id: int
+
+    @property
+    def parameters(self) -> str:
+        """Those of the forms it opens."""
+        return f"from_asset={self.asset_id}"
+
+    @property
+    def address(self) -> str:
+        return f"/assets/{self.asset_id}"
+
+
+@dataclass(frozen=True)
 class SalesPage:
     """ "Ventes", with its filters."""
 
     envelope_id: int | None = None
     asset_id: int | None = None
 
+    @property
+    def parameters(self) -> str:
+        filters = _filter_parameters(self.envelope_id, self.asset_id)
+        return "from_sales=1" + (f"&{filters}" if filters else "")
 
-# The id of the Asset whose page it is; None: the dashboard.
-OpenedFrom = int | SalesPage | None
+    @property
+    def address(self) -> str:
+        return filtered_url("/ventes", envelope_id=self.envelope_id, asset_id=self.asset_id)
+
+
+OpenedFrom = AssetPage | SalesPage | None  # None: the dashboard
 
 
 def coming_from(url: str, opened_from: OpenedFrom) -> str:
     """`url`, of a form or of what it posts to, opened from that page."""
     if opened_from is None:
         return url
-    if isinstance(opened_from, SalesPage):
-        filters = _filter_parameters(opened_from.envelope_id, opened_from.asset_id)
-        parameters = "from_sales=1" + (f"&{filters}" if filters else "")
-    else:
-        parameters = f"from_asset={opened_from}"
-    return f"{url}{'&' if '?' in url else '?'}{parameters}"
-
-
-def from_asset(request: Request) -> int | None:
-    return int_or_none(request.query_params.get("from_asset"))
+    return f"{url}{'&' if '?' in url else '?'}{opened_from.parameters}"
 
 
 def opened_from(request: Request) -> OpenedFrom:
-    """For a form about a Sale, the only one that "Ventes" opens."""
     query = request.query_params
     if "from_sales" in query:
         return SalesPage(int_or_none(query.get("envelope")), int_or_none(query.get("asset")))
-    return from_asset(request)
+    asset_id = int_or_none(query.get("from_asset"))
+    return None if asset_id is None else AssetPage(asset_id)
 
 
 def way_back(opened_from: OpenedFrom) -> str:
     """Where such a form leads."""
-    if opened_from is None:
-        return "/"
-    if isinstance(opened_from, SalesPage):
-        return filtered_url(
-            "/ventes", envelope_id=opened_from.envelope_id, asset_id=opened_from.asset_id
-        )
-    return f"/assets/{opened_from}"
+    return "/" if opened_from is None else opened_from.address
 
 
 def redirect_after_save(request: Request, asset: Asset) -> RedirectResponse:
     """`asset`: of the Lot or the Sale just saved. It may be another one than the page the
     purchase form was opened from."""
-    origin = opened_from(request)
-    return RedirectResponse(
-        way_back(asset.id if isinstance(origin, int) else origin), status_code=303
-    )
+    page = opened_from(request)
+    if isinstance(page, AssetPage):
+        page = AssetPage(asset.id)
+    return RedirectResponse(way_back(page), status_code=303)
 
 
 # ---- the selection, kept in the address: /?envelope=2&asset=1&origin=rsu ---------------
@@ -428,6 +438,11 @@ def trade_values(transaction: Transaction) -> dict[str, str]:
         "fx_rate": format_input_number(transaction.fx_rate),
         "fx_source": transaction.fx_source or "",
     }
+
+
+def trade_message(text: str, transaction: Transaction) -> str:
+    """What `confirm` says of a Lot or a Sale. `text`: names its {name} and its {date}."""
+    return i18n.t(text, name=transaction.asset.name, date=format_date(transaction.trade_date))
 
 
 def trade_form_state(values: dict[str, str], *, is_new: bool) -> dict[str, Any]:
