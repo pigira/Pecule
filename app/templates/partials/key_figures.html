@@ -60,7 +60,11 @@
     <article class="card kpi">
       <h2 class="kpi-label">{{ t("Performance totale") }}</h2>
       <p class="kpi-value">{{ pl(total.gain_eur, total.performance) }}</p>
-      <p class="kpi-sub">{{ t("latent, réalisé et revenus, sur tous les achats, vendus compris") }}</p>
+      <p class="kpi-sub">
+        {%- if view.progress.base == "contributions" %}{{ t("latent, réalisé et revenus, sur le plus haut niveau des versements") }}
+        {%- elif view.progress.base == "mixed" %}{{ t("latent, réalisé et revenus, sur tous les achats ; en PEA, PEA-PME et assurance-vie, sur le plus haut niveau des versements") }}
+        {%- else %}{{ t("latent, réalisé et revenus, sur tous les achats, vendus compris") }}{% endif -%}
+      </p>
     </article>
     {% endif %}
     {% if view.has_foreign %}

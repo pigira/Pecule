@@ -12,7 +12,7 @@ from app import calc, gains
 from app.calc import EUR
 from app.config import Settings
 from app.i18n import N_, t
-from app.models import Asset, FxRate, Income, PriceHistory, ShareSplitEvent, Transaction
+from app.models import Asset, Envelope, FxRate, Income, PriceHistory, ShareSplitEvent, Transaction
 from app.providers.base import ShareSplit
 from app.services import backfill, history, pricing
 from app.splits import Close, Trade, match_quantities
@@ -85,6 +85,7 @@ class CurveView:
     # False as long as a history has never been fetched: a curve would be all estimates,
     # and change a few seconds later.
     is_ready: bool
+    parts_base: str  # as `Progress.base`, for the parts
 
     @property
     def has_income(self) -> bool:
@@ -123,6 +124,7 @@ class CurveView:
                 }
                 for part in self.parts
             ],
+            "partsBase": self.parts_base,
             "estimatedUntil": self.estimated_until.isoformat() if self.estimated_until else None,
         }
 
@@ -134,6 +136,7 @@ class Progress:
     gains: dict[str, gains.PeriodGain]  # by code of Period
     estimated: frozenset[str]  # the Periods whose starting value is an estimate
     is_ready: bool  # as for the curve
+    base: str  # what the percentages are measured on (gains.Holdings.base)
 
 
 @dataclass(frozen=True)
@@ -182,9 +185,8 @@ class Histories:
         them). None without any transaction. `parts` splits it: together they must hold all
         of its Positions, each once."""
         selected = self._select(envelope_id, asset_id)
-        curve = selected.holdings.curve(
-            selected.known_days, [self._holdings_of(part.members) for part in parts]
-        )
+        split_holdings = [self._holdings_of(part.members) for part in parts]
+        curve = selected.holdings.curve(selected.known_days, split_holdings)
         if curve is None:
             return None
         return CurveView(
@@ -209,6 +211,7 @@ class Histories:
             is_loading=bool(selected.gaps),
             failed=_failed(selected.assets),
             is_ready=selected.is_ready,
+            parts_base=self._group(split_holdings).base,
         )
 
     def progress(self, *, envelope_id: int | None, asset_id: int | None) -> Progress:
@@ -225,11 +228,14 @@ class Histories:
                 if until and first <= start < until
             ),
             is_ready=selected.is_ready,
+            base=selected.holdings.base,
         )
 
     def _holdings_of(self, members: Iterable[tuple[int | None, int | None]]) -> gains.Holdings:
         """Several (envelope_id, asset_id) as one group."""
-        holdings = [self._select(*member).holdings for member in members]
+        return self._group([self._select(*member).holdings for member in members])
+
+    def _group(self, holdings: Sequence[gains.Holdings]) -> gains.Holdings:
         return gains.Holdings(
             positions=[position for held in holdings for position in held.positions],
             income=[row for held in holdings for row in held.income],
@@ -257,7 +263,7 @@ class Histories:
             assets.append(asset)
             now_worth = self._current.get(asset.id)
             histories = _by_envelope(rows, now_worth.fx_rate if now_worth else 1.0)
-            is_held = any(calc.allocate(movements).open_lots for movements in histories)
+            is_held = any(calc.allocate(movements).open_lots for _, movements in histories)
 
             own_days = {row.trade_date for row in rows}
             first, last = min(own_days), self._today if is_held else max(own_days)
@@ -274,7 +280,14 @@ class Histories:
 
             prices, rates = self._known[asset.id]
             positions += [
-                gains.PositionHistory(movements, prices, rates) for movements in histories
+                gains.PositionHistory(
+                    movements,
+                    prices,
+                    rates,
+                    # An Asset looked at alone: its own purchases are what was invested in it.
+                    envelope.id if envelope.is_exit_taxed and asset_id is None else None,
+                )
+                for envelope, movements in histories
             ]
             days = {day for day, _price, _typed in own_prices} | {day for day, _ in own_rates or []}
             known_days |= {day for day in days if first <= day <= last}
@@ -312,11 +325,13 @@ def _failed(assets: Iterable[Asset]) -> list[str]:
 
 def _by_envelope(
     transactions: list[Transaction], fallback_rate: float
-) -> list[list[calc.Movement]]:
-    by_envelope: dict[int, list[Transaction]] = {}
+) -> list[tuple[Envelope, list[calc.Movement]]]:
+    by_envelope: dict[Envelope, list[Transaction]] = {}
     for row in transactions:
-        by_envelope.setdefault(row.envelope_id, []).append(row)
-    return [history.movements(rows, fallback_rate) for rows in by_envelope.values()]
+        by_envelope.setdefault(row.envelope, []).append(row)
+    return [
+        (envelope, history.movements(rows, fallback_rate)) for envelope, rows in by_envelope.items()
+    ]
 
 
 def _estimated_until(quoted: Sequence[date], first: date, last: date) -> list[date]:

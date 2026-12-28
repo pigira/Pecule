@@ -22,6 +22,8 @@ from app.timeutil import utc_now
 
 ASSET_TYPES = ("etf", "stock", "fund")
 ENVELOPE_TYPES = ("cto", "pea", "pea_pme", "assurance_vie", "per")
+# The Exit-taxed Envelopes (GLOSSARY.md): only the money taken out is taxed. Not the PER.
+EXIT_TAXED_TYPES = ("pea", "pea_pme", "assurance_vie")
 # How a lot was acquired. "standard": an ordinary purchase.
 ORIGINS = ("standard", "espp", "rsu", "drip")
 # Every database holds at least this envelope until another one exists.
@@ -81,6 +83,10 @@ class Envelope(Base):
 
     transactions: Mapped[list["Transaction"]] = relationship(back_populates="envelope")
     income: Mapped[list["Income"]] = relationship(back_populates="envelope")
+
+    @property
+    def is_exit_taxed(self) -> bool:
+        return self.envelope_type in EXIT_TAXED_TYPES
 
 
 class Asset(Base):

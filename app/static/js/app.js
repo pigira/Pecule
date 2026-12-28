@@ -717,7 +717,11 @@
             const isBelowZero = points.some((point) => point.parts.some((part) => part[view] < 0));
             this.detailNote =
               view === "performance"
-                ? t("Chaque courbe est rapportée à ses propres achats : les pourcentages ne s'additionnent pas.")
+                ? {
+                    purchases: t("Chaque courbe est rapportée à ses propres achats : les pourcentages ne s'additionnent pas."),
+                    contributions: t("Chaque courbe est rapportée au plus haut niveau de ses propres versements : les pourcentages ne s'additionnent pas."),
+                    mixed: t("Chaque courbe est rapportée à ses propres achats ou, en PEA, PEA-PME et assurance-vie, au plus haut niveau de ses versements : les pourcentages ne s'additionnent pas."),
+                  }[data.partsBase]
                 : isBelowZero
                   ? t("Sous zéro : des ventes ont rapporté plus que les achats n'ont coûté. Le total est ce qui est au-dessus de zéro, moins ce qui est en dessous.")
                   : t("Les surfaces s'additionnent : leur somme est le total.");

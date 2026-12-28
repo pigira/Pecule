@@ -215,6 +215,30 @@ def test_each_performance_ends_like_the_figure_of_its_row(
                 assert part.performances[code][-1] == pytest.approx(gain.performance)
 
 
+def test_envelopes_and_assets_are_not_measured_on_the_same_base(
+    view, session: Session, pea: Envelope, buy_fund
+) -> None:
+    """Two funds of the PEA, the first one sold at a profit to buy the second, and 100 € paid in later."""
+    for envelope_id, first in ((pea.id, 1), (1, 11)):
+        lot = buy_fund(first, price=100, now=120, envelope_id=envelope_id)  # 1 000 €
+        sell(session, lot, {"trade_date": "02/06/2025", "quantity": "10", "unit_price": "120"})
+        buy_fund(first + 1, price=120, now=120, on="02/06/2025", envelope_id=envelope_id)
+        buy_fund(first + 2, price=10, now=10, on="03/06/2025", envelope_id=envelope_id)  # 100 €
+
+    curve = view().curve
+    ends = {part.label: part.performances["all"][-1] for part in curve.parts}
+    assert ends[pea.name] == pytest.approx(200 / 1100)
+    assert ends["Compte par défaut"] == pytest.approx(200 / 2300)
+    assert curve.data["partsBase"] == "mixed"
+
+    own = view(envelope_id=pea.id)
+    assert own.total_gain.performance == pytest.approx(200 / 1100)
+    ends = {part.label: part.performances["all"][-1] for part in own.curve.parts}
+    assert ends["Autres (1)"] == pytest.approx(200 / 1000)  # the Asset that was sold
+    assert ends["Fonds 2"] == pytest.approx(0)
+    assert own.curve.data["partsBase"] == "purchases"
+
+
 def test_a_performance_starts_from_zero_the_day_before_the_first_purchase(view, buy_fund) -> None:
     buy_fund(1, price=10, now=12)
     buy_fund(2, price=10, now=11, on="12/11/2026")

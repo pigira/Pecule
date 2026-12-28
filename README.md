@@ -64,7 +64,8 @@ what it cost, what it is worth today and what selling has already earned, in EUR
   over each other.
 - **Period gain**: what each asset, each Envelope and the whole portfolio gained over the
   period chosen on the chart, purchases and sales excluded, in € and as a percentage of the
-  starting value plus what was bought since: buying more is never a gain.
+  starting value plus what was bought since: buying more is never a gain. In a PEA, a PEA-PME or an
+  assurance-vie, selling one asset to buy another adds nothing to that base.
 - **One selection** drives that page: "Tous", or one Envelope picked in the bar at the
   top, then one asset by clicking its row, which also expands a summary. A breadcrumb
   ("Tous › PEA › Microsoft") goes back up. Opening the app starts at "Tous".
@@ -428,6 +429,9 @@ total_gain   = pl_eur + realized_pl + income
 total_pct    = total_gain / cost_eur of everything ever bought
 ```
 
+For a PEA, a PEA-PME or an assurance-vie, `total_pct` is measured on the highest level its net
+contributions ever reached instead (see "Over a Period" below).
+
 On "Dividendes", the yield on cost is the gross amount expected over 12 months, at today's rates,
 divided by the `cost_eur` of the open positions with at least one dividend in that plan.
 
@@ -454,6 +458,18 @@ period_gain        = value(end) - value(start) - purchases + sales + income in b
 invested           = value(start) + purchases of the Period, fees counted
 period_performance = period_gain / invested
 ```
+
+In a PEA, a PEA-PME or an assurance-vie, selling one asset to buy another brings no new money, so
+the purchases of the Period are replaced by how far the net contributions rose:
+
+```
+invested = value(start) + max(0, highest net_contributions(day) of the Period - net_contributions(start))
+```
+
+The level is that of the whole Envelope at the end of each day. With 1,000 € paid in, a value of
+1,200 € and everything exchanged, the performance is 20 %; in a CTO or a PER, which keep the first
+rule, it is 9.1 %. "Tous" adds up the `invested` of each Envelope. A single asset always follows the
+first rule: its own purchases are what was invested in it.
 
 A Period that starts before the first purchase starts at that purchase, which then counts in
 full: "Depuis l'achat", the period gain is the total gain, income paid before that purchase
@@ -599,7 +615,9 @@ This report describes the first version, before Envelopes, origins and sales.
 - Beyond 3 months, one close per week is stored: "1A" and "5A" can start from a close a few days
   older than their first day.
 - The percentage of a period ignores how long the money was there: a large purchase made yesterday
-  lowers it at once. Selling to buy something else counts the same money twice, which lowers it too.
+  lowers it at once. In a CTO, in a PER and for a single asset, selling to buy something else counts
+  the same money twice, which lowers it too. In a PEA, a PEA-PME or an assurance-vie, it does so only
+  when the purchase is dated before the sale that pays for it.
 - Cash is not tracked: a dividend paid in cash and used to buy shares adds to "Versements" like any
   purchase. The total gain stays right.
 - Income without an asset (interest) counts for its Envelope but for no asset: the gains of the

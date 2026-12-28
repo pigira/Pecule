@@ -24,12 +24,16 @@ def sale(key: int, on: date, quantity: float, price: float, fees=0.0, rate=1.0) 
 
 
 def position(
-    movements: list[Movement], quotes: dict[date, float], rates: dict[date, float] | None = None
+    movements: list[Movement],
+    quotes: dict[date, float],
+    rates: dict[date, float] | None = None,
+    exit_taxed_envelope: str | None = None,
 ) -> PositionHistory:
     return PositionHistory(
         movements,
         KnownValues(sorted(quotes.items())),
         KnownValues(sorted(rates.items())) if rates else None,
+        exit_taxed_envelope,
     )
 
 
@@ -238,6 +242,126 @@ def test_nothing_at_all_gained_nothing() -> None:
     assert list(gains) == PERIODS
     assert {(gain.gain_eur, gain.performance) for gain in gains.values()} == {(0, None)}
     assert holdings.curve([]) is None
+
+
+# ---- an Exit-taxed Envelope ------------------------------------------------------------------
+
+
+EXCHANGED_ON = day(8)
+
+
+def exchange(envelope: str | None, on: date = EXCHANGED_ON) -> list[PositionHistory]:
+    """1 000 € paid in on 2 January, worth 1 200 € and all moved to another fund on `on`."""
+    return [
+        position([buy(1, day(2), 10, 100), sale(2, on, 10, 120)], {day(2): 100.0}, None, envelope),
+        position([buy(3, on, 12, 100)], {on: 100.0}, None, envelope),
+    ]
+
+
+def test_exchanging_everything_on_one_day_adds_nothing_to_what_was_invested() -> None:
+    total = Holdings(exchange("PEA"), [], today=day(9)).gains()["all"]
+    assert figures(total) == (200, 1000)
+    assert total.performance == pytest.approx(0.20)
+
+
+def test_outside_an_exit_taxed_envelope_an_exchange_counts_the_money_twice() -> None:
+    total = Holdings(exchange(None), [], today=day(9)).gains()["all"]
+    assert figures(total) == (200, 2200)
+    assert total.performance == pytest.approx(0.0909, abs=1e-4)
+
+
+def test_selling_without_buying_again_leaves_the_performance_alone() -> None:
+    """900 € sold of the 1 200 €, then the rest."""
+    part_sold = [buy(1, day(2), 100, 10), sale(2, day(5), 75, 12)]
+    for movements in (part_sold, [*part_sold, sale(3, day(7), 25, 12)]):
+        held = position(movements, {day(2): 10.0, day(5): 12.0}, None, "PEA")
+        total = Holdings([held], [], today=day(9)).gains()["all"]
+        assert figures(total) == (200, 1000)
+        assert total.performance == pytest.approx(0.20)
+
+
+def test_a_later_exchange_leaves_the_value_at_the_start_as_the_only_base() -> None:
+    bought, new_year, swapped = date(2025, 3, 3), date(2025, 12, 31), date(2026, 11, 13)
+    held = [
+        position(
+            [buy(1, bought, 10, 100), sale(2, swapped, 10, 130)],
+            {bought: 100.0, new_year: 120.0, swapped: 130.0},
+            None,
+            "PEA",
+        ),
+        position([buy(3, swapped, 13, 100)], {swapped: 100.0}, None, "PEA"),
+    ]
+    gains = Holdings(held, [], TODAY).gains()
+    assert figures(gains["ytd"]) == (100, 1200)
+    assert figures(gains["all"]) == (300, 1000)
+
+
+def test_only_what_rises_above_the_level_at_the_start_adds_to_the_base() -> None:
+    """1 000 € at the start, 600 € taken out, then 900 € paid in: 300 € more than at the start."""
+    bought = date(2025, 3, 3)
+    movements = [
+        buy(1, bought, 10, 100),
+        sale(2, date(2026, 2, 2), 6, 100),
+        buy(3, date(2026, 3, 2), 9, 100),
+    ]
+    held = position(movements, {bought: 100.0}, None, "PEA")
+    assert figures(Holdings([held], [], TODAY).gains()["ytd"]) == (0, 1300)
+
+
+def test_a_purchase_dated_before_the_sale_that_pays_for_it_still_counts_twice() -> None:
+    held = [
+        position([buy(1, day(2), 10, 100), sale(2, day(9), 10, 120)], {day(2): 100.0}, None, "PEA"),
+        position([buy(3, day(8), 12, 100)], {day(8): 100.0}, None, "PEA"),
+    ]
+    assert figures(Holdings(held, [], today=day(9)).gains()["all"]) == (200, 2200)
+
+
+def test_an_envelope_opened_within_a_year_gained_the_same_since_purchase() -> None:
+    gains = Holdings(exchange("PEA", on=date(2026, 6, 1)), [], TODAY).gains()
+    assert gains["1y"] == gains["all"]
+    assert gains["1y"].performance == pytest.approx(0.20)
+
+
+def test_an_exit_taxed_envelope_and_another_add_up_their_bases() -> None:
+    held = [*exchange("PEA"), *exchange(None)]
+    assert figures(Holdings(held, [], today=day(9)).gains()["all"]) == (400, 3200)
+
+
+def test_each_exit_taxed_envelope_has_its_own_highest_level() -> None:
+    """1 000 € leaves one before 1 000 € enters the other: never 2 000 € at once, but each
+    received 1 000 €."""
+    held = [
+        position([buy(1, day(2), 10, 100), sale(2, day(4), 10, 100)], {}, None, "PEA"),
+        position([buy(3, day(6), 10, 100)], {day(6): 100.0}, None, "Assurance-vie"),
+    ]
+    assert figures(Holdings(held, [], today=day(9)).gains()["all"]) == (0, 2000)
+
+
+def test_a_reinvested_dividend_does_not_raise_the_highest_level() -> None:
+    movements = [buy(1, day(2), 10, 100), buy(2, day(5), 1, 100)]
+    held = position(movements, {day(2): 100.0}, None, "PEA")
+    paid = ReceivedIncome(day(5), 100, linked_lot=2)
+    assert figures(Holdings([held], [paid], today=day(9)).gains()["all"]) == (100, 1000)
+
+
+def test_each_point_of_the_curve_uses_the_highest_level_up_to_its_day() -> None:
+    movements = [buy(1, day(2), 10, 100), buy(2, day(5), 10, 100), sale(3, day(7), 15, 100)]
+    held = position(movements, {day(2): 100.0}, None, "PEA")
+    curve = Holdings([held], [], today=day(9)).curve([])
+    invested = {gain.day.day: gain.invested_eur for gain in curve.gains["all"]}
+    assert invested == {2: 1000, 4: 1000, 5: 2000, 6: 2000, 7: 2000, 9: 2000}
+
+
+def test_the_curves_end_on_the_period_gains_after_an_exchange_too() -> None:
+    pea = exchange("PEA", on=date(2026, 6, 1))
+    cto = exchange(None, on=date(2026, 11, 12))
+    whole = Holdings([*pea, *cto], [], TODAY)
+    split = [Holdings(pea, [], TODAY), Holdings(cto, [], TODAY)]
+    curve = whole.curve([], split)
+    assert {code: gains[-1] for code, gains in curve.gains.items()} == whole.gains()
+    for part, alone in zip(curve.parts, split, strict=True):
+        for code, gain in alone.gains().items():
+            assert part.performances[code][-1] == pytest.approx(gain.performance)
 
 
 # ---- the parts of "Détailler" ----------------------------------------------------------------
