@@ -287,7 +287,7 @@ GitHub issue #39.
 | 181 | The separator is read from the header. With semicolons, decimal commas and dd/mm/yyyy dates are read too, for the three imports; with commas, they are refused. The encoding stays UTF-8 only. | A French Excel saves all three together. With commas, 05/06/2026 may come from an American Excel. Guessing an encoding would save wrong names silently. |
 | 182 | Besides `manual_price` and `price_scale`, the transactions export gains `typed_prices`: every price typed for an Asset without quotes, by date, on its first row. | The issue names two columns, but also asks for the same key figures after a round trip: no provider can give a typed price back, and the gains of a Period depend on the older ones. |
 | 183 | The example rows of a template have the Envelope "EXEMPLE - ligne a supprimer", and are refused as such. | Recognised by what must be changed anyway. Without accents, whatever a spreadsheet does to them. |
-| 184 | Two transactions are copies with the same Envelope, ISIN, exchange, type, Origin, date, quantity, price and fees, not the FX rate. Rows of one file with different `transaction_id` are not copies of each other, but are still compared with what is stored. | The rate may be left empty in the file. Two identical orders of one day must survive a round trip without a click, and the same file twice still adds nothing. |
+| 184 | Two transactions are copies with the same Envelope, ISIN, exchange, type, Origin, date, quantity, price and fees, not the FX rate. ~~Rows of one file with different `transaction_id` are not copies of each other, but are still compared with what is stored.~~ Superseded by 263 to 265: copies are counted. | The rate may be left empty in the file. Two identical orders of one day must survive a round trip without a click, and the same file twice still adds nothing. |
 | 185 | A known Asset keeps its properties, whatever the file says, and only gains the typed prices of the days it lacks; another currency for the same listing is refused. A new one is described by its first row with a ticker. | Importing an old file must not undo a correction. The row that holds the typed prices may have been blocked the first time. |
 | 186 | Sales are taken from the oldest, and only those in excess are refused. A Sale that would leave a stored one without shares is refused too. | The other rows can still be imported, and no stored Sale is ever left oversold. |
 | 187 | A new Asset without a ticker on any row is one whose price is typed by hand. | Nothing can be fetched without a ticker, and older exports do not have `manual_price`. |
@@ -401,3 +401,13 @@ GitHub issue #69.
 | 253 | A refused purchase puts the focus on its first field in error. Editing a purchase moves no focus. | The field may be far below the message on a phone. An edit may be about any field. |
 | 254 | The confirmation travels in a cookie of 60 seconds, set by the answer to the change; the script shows it, then deletes it. It is never in a page, and leaving the page removes it. | In the page or its address, a reload or the Back button would show it again. The same way serves the forms and the deletions, even one that leads to another page. |
 | 255 | The confirmation of an Income gives its title, that of an Envelope its name, that of a price the Asset. A refusal removes a confirmation still on screen. | An Income may belong to no Asset. The old confirmation would seem to be about what was refused. |
+
+## Identical rows of an import
+
+GitHub issue #75.
+
+| # | Decision | Why |
+|---|---|---|
+| 263 | Identical rows of a file of transactions are counted, whatever their type: as many as are stored are already there, the others are new and imported without a click. What makes two rows the same is still 184. The import of Income keeps its own rule (131). | GitHub issue #75: two identical rows can be two real movements, and no id is needed to say so. The same file twice, or a longer export, still only adds what is missing. |
+| 264 | The preview flags each extra copy that is imported, unless every copy has its own `transaction_id`. | A row copied by mistake would be imported too. Different ids already say that the orders are different. |
+| 265 | A row that repeats the `transaction_id` of an identical one stays a duplicate, imported only if ticked. It is counted after the others against what is stored. | It is one row repeated, not a second order. Counted in the order of the file, it would take the place of a real order, which would then be imported again. |

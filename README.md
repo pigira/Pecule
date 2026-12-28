@@ -317,8 +317,11 @@ you never used or changed it, gives way to the accounts of the file.
   `quantity`, `unit_price`, `envelope`. The technical columns of the export are optional.
 - `envelope` is the name of an existing account; otherwise the row is blocked until you create or
   import it.
-- A row identical to a purchase or sale already saved, or to another row of the file, is left out
-  unless you tick it. Rows of one file with different `transaction_id` are different orders.
+- Identical rows are counted: what the file has more of than your portfolio is imported. Two
+  identical rows of a new file are two transactions, and the preview flags the second one in case it
+  was copied by mistake. A row already saved is left out unless you tick it.
+- Rows of one file with different `transaction_id` are different orders. Two identical rows with the
+  same one are a single row repeated: the second is left out unless you tick it.
 - A sale above the open quantity at its date is refused. The whole file is judged together with what
   is already saved, purchases before sales on the same day.
 - An empty `fx_rate` is fetched at the trade date. If one cannot be, nothing is saved.

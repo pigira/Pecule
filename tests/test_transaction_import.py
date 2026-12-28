@@ -186,13 +186,92 @@ def test_the_same_confirmation_sent_again_adds_nothing(
     assert len(stored(session)) == 2
 
 
-def test_a_copy_in_the_file_is_imported_only_if_accepted(
+COPY_WARNING = "Identique à une autre ligne du fichier"
+
+
+def test_identical_rows_are_all_imported_with_a_warning(
     importer: Importer, session: Session
 ) -> None:
     text = HEADER + BUY + BUY
-    counts = importer.counts(importer.preview(text))
+    page = importer.preview(text)
+    counts = importer.counts(page)
+    assert (counts["Nouvelles lignes"], counts["Doublons dans le fichier"]) == (2, 0)
+    assert page.count(COPY_WARNING) == 1  # on the second one only
+    assert "accept:" not in page
+
+    assert importer.run(text) == 2
+    page = importer.preview(text)
+    assert importer.counts(page)["Déjà présentes"] == 2
+    assert COPY_WARNING not in page
+    assert importer.run(text) == 0
+    assert len(stored(session)) == 2
+
+
+def test_only_the_copies_that_are_not_stored_are_added(
+    importer: Importer, session: Session
+) -> None:
+    importer.run(HEADER + BUY)
+    page = importer.preview(HEADER + BUY * 3)
+    counts = importer.counts(page)
+    assert (counts["Nouvelles lignes"], counts["Déjà présentes"]) == (2, 1)
+    assert page.count(COPY_WARNING) == 2
+    assert importer.run(HEADER + BUY * 3) == 2
+    assert len(stored(session)) == 3
+    assert importer.run(HEADER + BUY) == 0  # fewer than stored: nothing is new
+
+
+def test_a_longer_export_only_adds_what_is_new(importer: Importer, session: Session) -> None:
+    importer.run(HEADER + BUY + BUY + SELL)
+    later = row(trade_date="2024-05-02", quantity="3")
+    assert importer.run(HEADER + later + later + SELL + BUY + BUY + BUY) == 3
+    assert sorted(stored(session)) == [
+        *[("buy", date(2024, 1, 10), 10.0)] * 3,
+        *[("buy", date(2024, 5, 2), 3.0)] * 2,
+        ("sell", date(2024, 3, 1), 4.0),
+    ]
+
+
+def test_an_identical_sale_that_is_not_covered_is_refused(
+    importer: Importer, session: Session
+) -> None:
+    sale = row(type="sell", trade_date="2024-03-01", quantity="6")
+    assert importer.refused(importer.preview(HEADER + BUY + sale + sale)) == {4: OVERSOLD}
+    assert importer.run(HEADER + BUY + sale + sale) == 2
+    assert [kind for kind, _, _ in stored(session)] == ["buy", "sell"]
+
+
+def test_the_confirmation_of_identical_rows_sent_again_adds_nothing(
+    importer: Importer, session: Session
+) -> None:
+    importer.run(HEADER + BUY)
+    text = HEADER + BUY * 3
+    signature = re.search(r'name="signature" value="(\w+)"', importer.preview(text))[1]
+    data = {"content": text, "signature": signature}
+    answers = [
+        importer.client.post(importer.url, data=data, follow_redirects=False) for _ in range(2)
+    ]
+    assert [answer.status_code for answer in answers] == [303, 422]
+    assert len(stored(session)) == 3
+
+
+def test_a_repeated_id_is_imported_only_if_accepted(importer: Importer, session: Session) -> None:
+    text = HEADER + row(transaction_id="7") * 2
+    page = importer.preview(text)
+    counts = importer.counts(page)
     assert (counts["Nouvelles lignes"], counts["Doublons dans le fichier"]) == (1, 1)
-    assert importer.run(text, **{"accept:3": "1"}) == 2
+    assert COPY_WARNING not in page
+    assert importer.run(text) == 1
+    assert importer.run(text) == 0
+    assert importer.run(text, **{"accept:3": "1"}) == 1
+    assert importer.run(text) == 0
+    assert len(stored(session)) == 2
+
+
+def test_a_repeated_id_does_not_take_the_place_of_another_order(
+    importer: Importer, session: Session
+) -> None:
+    text = HEADER + row(transaction_id="7") * 2 + row(transaction_id="8")
+    assert importer.run(text) == 2
     assert importer.run(text) == 0
     assert len(stored(session)) == 2
 
@@ -200,6 +279,7 @@ def test_a_copy_in_the_file_is_imported_only_if_accepted(
 def test_copies_with_their_own_ids_are_two_orders(importer: Importer, session: Session) -> None:
     """As an export has them: two identical orders of the same day are both restored."""
     text = HEADER + row(transaction_id="7") + row(transaction_id="8")
+    assert COPY_WARNING not in importer.preview(text)
     assert importer.run(text) == 2
     assert importer.run(text) == 0
     assert (
@@ -276,7 +356,8 @@ def test_a_sale_needs_its_purchase_in_the_same_envelope(
 
 
 def test_a_sale_that_depends_on_an_accepted_copy_is_shown_again(importer: Importer) -> None:
-    text = HEADER + BUY + BUY + row(type="sell", trade_date="2024-03-01", quantity="15")
+    repeated = row(transaction_id="7") * 2
+    text = HEADER + repeated + row(type="sell", trade_date="2024-03-01", quantity="15")
     assert importer.refused(importer.preview(text)) == {4: OVERSOLD}
     assert importer.run(text, **{"accept:3": "1"}) == 3
 
