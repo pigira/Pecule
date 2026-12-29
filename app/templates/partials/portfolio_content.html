@@ -95,7 +95,7 @@ hx-get="{{ url }}" hx-target="#portfolio-content" hx-select="#portfolio-content"
           </div>
         </div>
       </td>
-      <td data-label="{{ t("Valeur") }}">{{ result.value_eur | money }}</td>
+      <td class="col-value" data-label="{{ t("Valeur") }}">{{ result.value_eur | money }}</td>
       {# app.js sorts by data-gain-*, and the refreshed history replaces this cell. #}
       <td class="col-gain" id="gain-{{ row_key }}"
           {%- if position.progress and position.progress.is_ready %}{% for code, gain in position.progress.gains.items() %} data-gain-{{ code }}="{{ gain.gain_eur }}"{% endfor %}{% endif %}>
@@ -225,13 +225,25 @@ hx-get="{{ url }}" hx-target="#portfolio-content" hx-select="#portfolio-content"
   {% elif not table.positions %}
   <p class="filter-empty">{{ t("Aucun achat d'origine {origin}.", origin=t(origin_labels[table.origin])) }}</p>
   {% else %}
-  <table class="positions" id="positions-table" x-data>
+  {# app.css hides the rows after the tenth in the order shown, whatever the sort. An attribute,
+     not a class: after a swap HTMX resets the class of elements that keep their id. #}
+  {% set is_long = table.positions | length > 10 %}
+  <table class="positions" id="positions-table" x-data{% if is_long %} data-folded="true" :data-folded="!$store.ui.isOpen('all-positions')"{% endif %}>
     {{ positions_head() }}
     {% for position in table.positions %}
     {{ position_body(position) }}
     {% endfor %}
     {{ filtered_total(table) }}
   </table>
+  {% if is_long %}
+  <p class="positions-more" x-data>
+    <button type="button" class="btn btn-quiet more-button" id="all-positions-button" aria-controls="positions-table"
+            @click="$store.ui.togglePositions($el)"
+            :aria-expanded="$store.ui.isOpen('all-positions')" aria-expanded="false">
+      <span :hidden="$store.ui.isOpen('all-positions')">{{ t("Voir les {count} positions", count=table.positions | length) }}</span>
+      <span :hidden="!$store.ui.isOpen('all-positions')" hidden>{{ t("Réduire la liste") }}</span>{{ icon("chevron") }}</button>
+  </p>
+  {% endif %}
   {% endif %}
 </section>
 

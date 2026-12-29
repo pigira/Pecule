@@ -46,7 +46,9 @@ what it cost, what it is worth today and what selling has already earned, in EUR
   are folded. Purchases and sales are edited and deleted there. It also exists for an asset sold in full.
 - **Dashboard**: the total value, the gain over the chosen period ("Gain YTD") and the total
   gain first, the other figures behind "Plus de chiffres". Then a short positions table: each row has its actions in a "⋯"
-  menu. Its column headers stay visible while scrolling, except on a phone. Then the allocation donuts
+  menu. Beyond 10 positions, only the first 10 in the chosen order are shown, until "Voir les N positions".
+  Its column headers stay visible while scrolling, except on a phone, where a row takes two lines and
+  a tap opens the rest, unrealized P/L included. Then the allocation donuts
   (by asset, type, currency), and one line each for the sales and the income of the selection, with
   a link to the page that lists them.
 - **Value over time**: the value of the selection and its net contributions ("Versements":

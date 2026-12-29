@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.config import Settings
 from app.formatting import NBSP, NNBSP
+from app.isin import is_valid_isin
 from app.models import Envelope
 from app.schemas import EnvelopeForm
 from app.services import envelopes, lots, pricing
@@ -253,3 +254,21 @@ def test_the_exit_tax_tooltip_says_it_covers_open_positions_only(
     sell(session, msft_lot, MSFT_SALE)
     assert "sur les positions ouvertes uniquement" in tip()
     assert "majorant" not in tip()
+
+
+# ---- positions table --------------------------------------------------------------
+
+
+@pytest.mark.parametrize("count", [10, 11])
+def test_a_long_positions_table_is_folded(
+    client: TestClient, session: Session, settings: Settings, count: int
+) -> None:
+    for number in range(count):
+        body = f"ZZ00FUND{number:03}"
+        isin = next(f"{body}{digit}" for digit in range(10) if is_valid_isin(f"{body}{digit}"))
+        values = {"isin": isin, "ticker": f"FUND{number}", "name": f"Fund {number}"}
+        add_lot(session, settings, {**EUR_ETF_LOT, **values})
+    html = unescape(client.get("/").text)
+    assert html.count('<tbody class="position"') == count  # all there: sorting needs them
+    assert ('data-folded="true"' in html) == (count > 10)
+    assert ("Voir les 11 positions" in html) == (count > 10)

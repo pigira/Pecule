@@ -188,6 +188,8 @@ ENGLISH: dict[str, str] = {
     "investi {amount}": "invested {amount}",
     "non calculé par origine": "not calculated by origin",
     "Aucune position ouverte": "No open position",
+    "Voir les {count} positions": "Show all {count} positions",
+    "Réduire la liste": "Show fewer",
     "Aucun achat d'origine {origin}.": "No purchase of origin {origin}.",
     "Standard": "Standard",
     "Quantité": "Quantity",
