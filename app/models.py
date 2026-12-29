@@ -39,6 +39,7 @@ PROPERTY_USES = ("main_home", "second_home", "rental")
 # What was paid for a Property beside its price: Acquisition costs, or Works.
 ACQUISITION = "acquisition"
 WORKS = "works"
+PURCHASE = "purchase"  # the `type` of a Property in its CSV file, where a cost has its kind
 # The categories of each. Not checked by the database, where adding one would mean rebuilding
 # the table.
 COST_CATEGORIES = {

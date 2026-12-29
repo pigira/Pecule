@@ -18,14 +18,13 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.config import Settings
 from app.i18n import t
-from app.models import COST_CATEGORIES, Property, PropertyCost
-from app.schemas import PropertyCostForm, PropertyForm
+from app.models import COST_CATEGORIES, PURCHASE, Property, PropertyCost
+from app.schemas import PropertyCostForm, PropertyForm, property_name
 from app.services.csv_file import Cells, FileRow, read_rows, why_invalid
 from app.services.properties import new_cost, new_property
 from app.timeutil import local_today
 
 REQUIRED_COLUMNS = ["name", "type", "date", "amount_eur"]
-PURCHASE = "purchase"  # the `type` of a Property; those of its costs are their kinds
 # The columns that do not have the name of their field.
 COLUMNS = {"purchase_date": "date", "cost_date": "date", "price_eur": "amount_eur"}
 
@@ -99,7 +98,7 @@ def _stored(session: Session) -> dict[str, Property]:
 
 def _entry(cells: Cells, today: date) -> Entry:
     """Raises ValueError, with a message to show, when the row is invalid."""
-    name, kind = cells.text("name"), cells.text("type").lower()
+    name, kind = property_name(cells.text("name")), cells.text("type").lower()
     model: type[PropertyForm] | type[PropertyCostForm]
     if kind == PURCHASE:
         model = PropertyForm
@@ -126,8 +125,7 @@ def _entry(cells: Cells, today: date) -> Entry:
         form = model.model_validate({"name": name, **values}, context={"today": today})
     except ValidationError as exc:
         raise ValueError(why_invalid(exc, COLUMNS)) from None
-    # As the form keeps it, when it is cut.
-    return Entry(form.name if isinstance(form, PropertyForm) else name[:100], form)
+    return Entry(name, form)
 
 
 def _plan_properties(rows: list[PlannedRow], stored: dict[str, Property]) -> None:
@@ -150,7 +148,7 @@ def _plan_costs(rows: list[PlannedRow], stored: dict[str, Property], names: set[
     """As many identical rows as are stored are already there; the others are new. `names`: of
     the Properties there will be."""
     left = Counter(
-        (name, *_cost_key(cost)) for name, owner in stored.items() for cost in owner.costs
+        (name, *_cost_key(cost)) for name, known in stored.items() for cost in known.costs
     )
     seen: set[tuple] = set()
     for row in rows:
@@ -201,16 +199,16 @@ def run_import(
         if plan.signature != previewed or not plan.to_import:
             return plan, False
         try:
-            owners = _stored(session)
+            properties = _stored(session)
             entries = [row.entry for row in plan.to_import]
             # The Properties first: their costs may come before them in the file.
             for entry in entries:
                 if entry.is_property:
-                    owners[entry.name] = new_property(entry.form)
-                    session.add(owners[entry.name])
+                    properties[entry.name] = new_property(entry.form)
+                    session.add(properties[entry.name])
             for entry in entries:
                 if not entry.is_property:
-                    new_cost(owners[entry.name], entry.form)
+                    new_cost(properties[entry.name], entry.form)
             session.commit()
         except Exception:
             session.rollback()

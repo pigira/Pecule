@@ -117,8 +117,8 @@ def delete_property(session: Session, stored: Property) -> None:
     session.commit()
 
 
-def create_cost(session: Session, owner: Property, form: PropertyCostForm) -> PropertyCost:
-    created = new_cost(owner, form)
+def create_cost(session: Session, stored: Property, form: PropertyCostForm) -> PropertyCost:
+    created = new_cost(stored, form)
     session.commit()
     return created
 
@@ -140,11 +140,11 @@ def new_property(form: PropertyForm) -> Property:
     return created
 
 
-def new_cost(owner: Property, form: PropertyCostForm) -> PropertyCost:
+def new_cost(parent: Property, form: PropertyCostForm) -> PropertyCost:
     """Added to its Property, not saved."""
     created = PropertyCost()
     _apply(created, form)
-    owner.costs.append(created)
+    parent.costs.append(created)
     return created
 
 

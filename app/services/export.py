@@ -10,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.models import (
+    PURCHASE,
     Asset,
     Envelope,
     PriceHistory,
@@ -21,7 +22,6 @@ from app.models import (
 from app.services import income, income_file
 from app.services.csv_file import plain_number
 from app.services.envelopes import COST_FIELDS
-from app.services.property_import import PURCHASE
 
 CSV_COLUMNS = [
     "transaction_id",

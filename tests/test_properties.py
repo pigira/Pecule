@@ -93,6 +93,7 @@ def test_without_any_property_the_page_explains_what_it_is_for(client: TestClien
     text = text_of(page(client))
     assert "Aucun bien enregistré" in text
     assert "séparément de votre portefeuille" in text
+    assert "Pécule ne connaît pas la valeur actuelle" in text
     assert 'href="/properties/new"' in page(client)
 
 

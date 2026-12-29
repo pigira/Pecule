@@ -1156,7 +1156,7 @@ ENGLISH: dict[str, str] = {
     "Un bien porte déjà ce nom": "A property already has this name",
     "Page introuvable": "Page not found",
     "Bien introuvable": "Property not found",
-    "Dépense introuvable": "Expense not found",
+    "Ligne introuvable": "Row not found",
     # ---- import and export of properties ----
     "Importer des biens immobiliers": "Import properties",
     "avec leurs frais d'achat et leurs travaux": "with their acquisition costs and their works",

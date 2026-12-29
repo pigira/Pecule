@@ -127,8 +127,8 @@ def new_cost_page(
     session: Session = Depends(get_session),
     settings: Settings = Depends(get_settings),
 ) -> HTMLResponse:
-    owner = _property_or_404(session, property_id)
-    return _render_cost(request, session, settings, owner, _known_kind(kind), {})
+    stored = _property_or_404(session, property_id)
+    return _render_cost(request, session, settings, stored, _known_kind(kind), {})
 
 
 @router.post("/properties/{property_id}/costs", response_class=HTMLResponse)
@@ -140,13 +140,13 @@ def create_cost(
     session: Session = Depends(get_session),
     settings: Settings = Depends(get_settings),
 ):
-    owner = _property_or_404(session, property_id)
+    stored = _property_or_404(session, property_id)
     values = {**data, "kind": _known_kind(kind)}
     try:
         form = PropertyCostForm.model_validate(values, context=_today(settings))
     except ValidationError as exc:
-        return _render_cost(request, session, settings, owner, kind, data, errors=_errors(exc))
-    created = properties.create_cost(session, owner, form)
+        return _render_cost(request, session, settings, stored, kind, data, errors=_errors(exc))
+    created = properties.create_cost(session, stored, form)
     return _back(_cost_message(COST_ADDED, created), _list_of(created))
 
 
@@ -248,7 +248,7 @@ def _property_or_404(session: Session, property_id: int) -> Property:
 def _cost_or_404(session: Session, cost_id: int) -> PropertyCost:
     cost = session.get(PropertyCost, cost_id)
     if cost is None:
-        raise HTTPException(status_code=404, detail=t("Dépense introuvable"))
+        raise HTTPException(status_code=404, detail=t("Ligne introuvable"))
     return cost
 
 
@@ -278,7 +278,7 @@ def _render_cost(
     request: Request,
     session: Session,
     settings: Settings,
-    owner: Property,
+    stored: Property,
     kind: str,
     values: dict[str, str],
     *,
@@ -291,7 +291,7 @@ def _render_cost(
         "properties",
         values=values,
         errors=errors or {},
-        property=owner,
+        property=stored,
         kind=kind,
         cost=cost,
         today_iso=local_today(settings.display_timezone).isoformat(),

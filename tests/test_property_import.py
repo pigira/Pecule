@@ -65,6 +65,22 @@ def test_identical_rows_are_counted_and_flagged(importer: Importer, client: Test
     assert total(client) == "325 500,50 €"
 
 
+def test_a_line_break_in_a_cell_becomes_a_space(importer: Importer, client: TestClient) -> None:
+    """The browser posts it back as two characters: the same file would no longer be known."""
+    text = HEADER + FLAT_ROW + KITCHEN_ROW.replace(",12000,", ',12000,"Plan\nde travail"')
+    text = text.replace("Appartement", '"Appartement\nA"')
+    assert importer.run(text) == 2
+    assert "Plan de travail" in page(client)
+    assert importer.counts(importer.preview(text))["Déjà présentes"] == 2
+
+
+def test_a_text_cut_after_a_space_is_known_again(importer: Importer, client: TestClient) -> None:
+    text = HEADER + FLAT_ROW + KITCHEN_ROW.replace(",12000,", f",12000,{'x' * 199} yz")
+    text = text.replace("Appartement", "n" * 99 + " zz")
+    assert importer.run(text) == 2
+    assert importer.run(client.get("/export/properties.csv").text) == 0
+
+
 def test_a_file_saved_by_a_french_excel(importer: Importer, client: TestClient) -> None:
     text = (
         "name;type;date;category;amount_eur;country;use;share_pct\n"

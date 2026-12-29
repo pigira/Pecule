@@ -227,7 +227,7 @@ What buying a Property cost beside its price: estate agent, financial adviser, n
 _Avoid_: Fees, closing costs
 
 **Works**:
-Money spent on a Property after its purchase to improve or repair it. Called "Travaux" in the interface.
+Money spent to improve or repair a Property, usually after its purchase. Called "Travaux" in the interface.
 _Avoid_: Investment, renovation
 
 **Total cost**:

@@ -107,6 +107,17 @@ def check_not_negative(value: float) -> float:
     return value
 
 
+def one_line(value: Any, limit: int) -> str:
+    """A text as an input keeps it, without line breaks, and as a CSV file gives it back,
+    without a space at the end once cut."""
+    return " ".join(str(value or "").split())[:limit].rstrip()
+
+
+def property_name(value: Any) -> str:
+    """The name of a Property, in its form and in the rows of its costs in a CSV file."""
+    return one_line(value, 100)
+
+
 def check_country(value: Any) -> str | None:
     """An ISO code of app/countries.py; None when it was left empty."""
     code = str(value or "").strip().upper()
@@ -491,10 +502,10 @@ class PropertyForm(BaseModel):
     @field_validator("name", mode="before")
     @classmethod
     def _check_name(cls, value: Any) -> str:
-        name = str(value or "").strip()
+        name = property_name(value)
         if not name:
             raise ValueError(t("Nom requis"))
-        return name[:100]
+        return name
 
     @field_validator("country", mode="before")
     @classmethod
@@ -525,7 +536,7 @@ class PropertyForm(BaseModel):
     @field_validator("address", mode="before")
     @classmethod
     def _address(cls, value: Any) -> str | None:
-        return str(value or "").strip()[:200] or None
+        return one_line(value, 200) or None
 
 
 class PropertyCostForm(BaseModel):
@@ -559,7 +570,7 @@ class PropertyCostForm(BaseModel):
     @field_validator("note", mode="before")
     @classmethod
     def _note(cls, value: Any) -> str | None:
-        return str(value or "").strip()[:200] or None
+        return one_line(value, 200) or None
 
 
 class TaxDetailsForm(BaseModel):

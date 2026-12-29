@@ -60,6 +60,8 @@
 {{- t("Supprimer le bien « {name} » ?", name=name) }}{% if gone %} {{ t("Seront aussi supprimés : {rows}.", rows=gone | join(", ")) }}{% endif -%}
 {%- endmacro %}
 
+{% set no_current_value = t("{app} ne connaît pas la valeur actuelle de vos biens. Le coût total dit ce qu'ils ont coûté, pas ce qu'ils valent aujourd'hui.", app=app_name) %}
+
 {% block content %}
 <div class="portfolio" id="properties-content">
   {% if not views %}
@@ -68,11 +70,12 @@
     <h2>{{ t("Aucun bien enregistré") }}</h2>
     <p>{{ t("Enregistrez ici un logement ou un autre bien immobilier : son prix, ses frais d'achat et ses travaux. Vous verrez ce qu'il vous a coûté en tout, et votre part si vous l'avez acheté à plusieurs.") }}</p>
     <p>{{ t("Vos biens sont suivis séparément de votre portefeuille : ils ne changent aucun de ses chiffres.") }}</p>
+    <p>{{ no_current_value }}</p>
     <a class="btn btn-primary" href="/properties/new">{{ icon("plus") }}{{ t("Ajouter un bien") }}</a>
   </section>
   {% else %}
   <div class="property-intro">
-    <p class="notice">{{ icon("info") }}<span>{{ t("{app} ne connaît pas la valeur actuelle de vos biens. Le coût total dit ce qu'ils ont coûté, pas ce qu'ils valent aujourd'hui.", app=app_name) }}</span></p>
+    <p class="notice">{{ icon("info") }}<span>{{ no_current_value }}</span></p>
     <a class="btn btn-primary" href="/properties/new">{{ icon("plus") }}{{ t("Ajouter un bien") }}</a>
   </div>
   {% for view in views %}
