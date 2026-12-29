@@ -56,6 +56,11 @@
 <span class="has-tip info-tip" tabindex="0" data-tip="{{ text }}">{{ icon("info") }}<span class="sr-only">{{ t(" : {details}", details=text) }}</span></span>
 {%- endmacro %}
 
+{# The title of a card, with its explanation behind an "i". #}
+{% macro explained_title(id, title, note) -%}
+<div class="title-tip tip-area"><h2 id="{{ id }}" class="card-title">{{ title }}</h2>{{ info_tip(note) }}</div>
+{%- endmacro %}
+
 {# A signed value with an arrow: direction is never conveyed by colour alone. #}
 {% macro delta(text, trend, arrow=true) -%}
 <span class="delta delta-{{ trend }}">{% if arrow %}<span class="delta-arrow" aria-hidden="true">{{ {"up": "▲", "down": "▼", "flat": "="}[trend] }}</span>{% endif %}{{ text }}{{ caller() if caller }}</span>

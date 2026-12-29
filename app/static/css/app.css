@@ -395,8 +395,16 @@ button, input, select { font: inherit; color: inherit; }
 .info-tip { display: inline-flex; vertical-align: middle; padding: 4px; margin: -4px 0; border-radius: 50%; color: var(--muted); }
 .info-tip .icon { width: 16px; height: 16px; }
 .info-tip:is(:hover, :focus) { color: var(--text); }
-/* Beside "Détailler" the legend is narrow on a phone: the text may be wider than it. */
-.history-legend .info-tip:is(:hover, :focus)::after { max-width: min(320px, 100vw - 90px); }
+/* In a Tax report, it is a button that writes its text in the card: no tip beside it then,
+   nor on a touch screen, where the tap already opens the text. */
+button.info-tip { border: 0; background: none; }
+button.info-tip[aria-expanded="true"]::after { display: none; }
+@media (hover: none) { button.info-tip::after { display: none; } }
+.title-tip + .card-note { margin-top: 4px; }
+/* The "i" follows the title of a card. */
+.title-tip { display: flex; align-items: center; gap: 4px; }
+/* The legend and the titles are narrow on a phone: the text may be wider than them. */
+:is(.history-legend, .title-tip) .info-tip:is(:hover, :focus)::after { max-width: min(320px, 100vw - 90px); }
 
 /* Segmented control (donut tabs, periods) */
 .segmented {
@@ -1280,7 +1288,6 @@ input[type="file"] { max-width: 100%; }
 .expected td.col-date .chevron { display: none; }
 .month-row th, .positions .month-row th { padding: 18px 0 6px; color: var(--text); font-size: 0.875rem; font-weight: 650; text-align: left; }
 .positions .month-row td { padding: 18px 12px 6px; border-bottom: 1px solid var(--border); font-weight: 650; }
-.table-note { padding: 10px 0; }
 /* The plan: one column per month, or one line per month when the page is narrow. The size of a
    bar is its --share of the largest one. */
 .plan-chart { display: flex; gap: 4px; margin: 4px 0 0; padding: 0; list-style: none; font-size: 0.75rem; font-variant-numeric: tabular-nums; }

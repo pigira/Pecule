@@ -1,7 +1,7 @@
 {# The Dutch Tax report (services/dutch_report.DutchReport). `printed`: on the printable page,
    which has no links to the app and nothing folded. #}
 {% from "macros.html" import icon, gain %}
-{% from "tax_macros.html" import income_figures, received_table, reference_card, sources_card, wealth_table with context %}
+{% from "tax_macros.html" import income_figures, noted_figure, noted_title, received_table, reference_card, sources_card, wealth_table with context %}
 {% set details_url = tax_url(report.country, report.year, "/details") %}
 {% set rules, notional, actual, details = report.rules, report.notional, report.actual, report.details %}
 {% set missing_labels = {
@@ -65,11 +65,7 @@
     <p class="kpi-value">{{ report.actual_tax_eur | money }}</p>
     <p class="kpi-sub">{{ t("rendement de {amount}", amount=actual.taxed_eur | money) }}</p>
   </div>
-  <div class="card kpi">
-    <h2 class="kpi-label">{{ t("Placements au 1er janvier") }}</h2>
-    <p class="kpi-value">{{ report.wealth.investments_eur | money }}</p>
-    <p class="kpi-sub">{{ t("tous vos comptes dans Pécule") }}</p>
-  </div>
+  {{ noted_figure("tax-investments", t("Placements au 1er janvier"), report.wealth.investments_eur | money, t("tous vos comptes dans Pécule"), printed) }}
 </section>
 <p class="notice"><span>
   {%- if report.lower == "notional" %}{{ t("D'après ces chiffres, le rendement fictif donne l'impôt le plus bas.") }}
@@ -84,8 +80,7 @@
 <div class="tax-compare">
   <section class="card" aria-labelledby="tax-notional-title">
     <header class="card-header">
-      <h2 id="tax-notional-title" class="card-title">{{ t("Rendement fictif") }}</h2>
-      <p class="card-note">{{ t("Arrondi à l'euro à chaque étape, comme dans les exemples officiels.") }}</p>
+      {{ noted_title("tax-notional-title", t("Rendement fictif"), t("Arrondi à l'euro à chaque étape, comme dans les exemples officiels."), printed) }}
     </header>
     <dl class="tax-sums">
       {% set rate_note %}{{ t("{rate} de {base}", rate=rules.savings_rate | pct, base=report.wealth.savings_eur | money) }}{{ provisional }}{% endset %}
@@ -108,8 +103,7 @@
 
   <section class="card" aria-labelledby="tax-actual-title">
     <header class="card-header">
-      <h2 id="tax-actual-title" class="card-title">{{ t("Rendement réel") }}{{ to_date }}</h2>
-      <p class="card-note">{{ t("Sans part exonérée. Les frais ne se déduisent pas, sauf les intérêts de vos dettes.") }}</p>
+      {{ noted_title("tax-actual-title", t("Rendement réel") ~ to_date, t("Sans part exonérée. Les frais ne se déduisent pas, sauf les intérêts de vos dettes."), printed) }}
     </header>
     <dl class="tax-sums">
       {{ step(t("Variation de valeur des placements"), gain(actual.changes_eur), t("ventes et achats de l'année neutralisés")) }}
@@ -127,8 +121,7 @@
 {% if report.positions %}
 <section class="card positions-card" id="tax-positions" aria-labelledby="tax-positions-title">
   <header class="card-header">
-    <h2 id="tax-positions-title" class="card-title">{{ t("Vos placements, titre par titre") }}</h2>
-    <p class="card-note">{{ t("Au 1er janvier, la bourse est fermée : c'est le dernier cours de l'année précédente qui compte.") }}</p>
+    {{ noted_title("tax-positions-title", t("Vos placements, titre par titre"), t("Au 1er janvier, la bourse est fermée : c'est le dernier cours de l'année précédente qui compte."), printed) }}
   </header>
   {{ wealth_table(report, printed) }}
 </section>
