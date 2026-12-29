@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.config import Settings
 from app.db import get_session
-from app.services.export import envelopes_csv, income_csv, transactions_csv
+from app.services.export import envelopes_csv, income_csv, properties_csv, transactions_csv
 from app.timeutil import local_today
 from app.web import (
     asset_content,
@@ -83,6 +83,14 @@ def export_income(
     settings: Settings = Depends(get_settings),
 ) -> Response:
     return _csv_download("revenus", income_csv(session), settings)
+
+
+@router.get("/export/properties.csv")
+def export_properties(
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+) -> Response:
+    return _csv_download("biens", properties_csv(session), settings)
 
 
 def _csv_download(name: str, content: str, settings: Settings) -> Response:

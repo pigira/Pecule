@@ -24,7 +24,7 @@ from app.calc import EUR
 from app.countries import COUNTRIES, OTHER
 from app.i18n import is_english, t
 from app.isin import is_valid_isin, normalize_isin
-from app.models import ENVELOPE_TYPES, ORIGINS
+from app.models import COST_CATEGORIES, ENVELOPE_TYPES, ORIGINS, PROPERTY_USES
 from app.providers.base import is_iso_currency, parse_currency_input
 
 # fx_source values that mean "the rate came from a provider and was not edited".
@@ -105,6 +105,14 @@ def check_not_negative(value: float) -> float:
     if value < 0:
         raise ValueError(t("Ne peut pas être négatif"))
     return value
+
+
+def check_country(value: Any) -> str | None:
+    """An ISO code of app/countries.py; None when it was left empty."""
+    code = str(value or "").strip().upper()
+    if code and code != OTHER and code not in COUNTRIES:
+        raise ValueError(t("Pays inconnu : « {code} »", code=code[:20]))
+    return code or None
 
 
 def is_in_future(value: date, info: ValidationInfo) -> bool:
@@ -414,10 +422,7 @@ class EnvelopeForm(BaseModel):
     @field_validator("country", mode="before")
     @classmethod
     def _country(cls, value: Any) -> str | None:
-        code = str(value or "").strip().upper()
-        if code and code != OTHER and code not in COUNTRIES:
-            raise ValueError(t("Pays inconnu : « {code} »", code=code[:20]))
-        return code or None
+        return check_country(value)
 
     @field_validator("opening_date")
     @classmethod
@@ -470,6 +475,91 @@ class EnvelopeForm(BaseModel):
                 )
             )
         return self
+
+
+class PropertyForm(BaseModel):
+    """A Property. Its price is for the whole of it, whatever the Ownership share."""
+
+    name: str
+    country: str
+    use: Literal[PROPERTY_USES]
+    purchase_date: DateInput
+    price_eur: RequiredDecimal
+    share_pct: OptionalDecimal = Field(default=None, validate_default=True)
+    address: str | None = None
+
+    @field_validator("name", mode="before")
+    @classmethod
+    def _check_name(cls, value: Any) -> str:
+        name = str(value or "").strip()
+        if not name:
+            raise ValueError(t("Nom requis"))
+        return name[:100]
+
+    @field_validator("country", mode="before")
+    @classmethod
+    def _country(cls, value: Any) -> str:
+        code = check_country(value)
+        if code is None:
+            raise ValueError(t("Pays requis"))
+        return code
+
+    @field_validator("purchase_date")
+    @classmethod
+    def _not_in_future(cls, value: date, info: ValidationInfo) -> date:
+        if is_in_future(value, info):
+            raise ValueError(t("La date d'achat ne peut pas être dans le futur"))
+        return value
+
+    @field_validator("price_eur")
+    @classmethod
+    def _price(cls, value: float) -> float:
+        return check_positive(value)
+
+    @field_validator("share_pct")
+    @classmethod
+    def _share(cls, value: float | None) -> float:
+        """Empty: owned in full."""
+        return 100.0 if value is None else check_positive(check_percentage(value))
+
+    @field_validator("address", mode="before")
+    @classmethod
+    def _address(cls, value: Any) -> str | None:
+        return str(value or "").strip()[:200] or None
+
+
+class PropertyCostForm(BaseModel):
+    """One of the Acquisition costs of a Property, or one row of its Works (`kind`)."""
+
+    kind: Literal[tuple(COST_CATEGORIES)]
+    category: str
+    cost_date: DateInput
+    amount_eur: RequiredDecimal
+    note: str | None = None
+
+    @field_validator("category")
+    @classmethod
+    def _of_its_kind(cls, value: str, info: ValidationInfo) -> str:
+        if value not in COST_CATEGORIES.get(info.data.get("kind"), ()):
+            raise ValueError(t("Catégorie inconnue : « {category} »", category=value[:40]))
+        return value
+
+    @field_validator("cost_date")
+    @classmethod
+    def _not_in_future(cls, value: date, info: ValidationInfo) -> date:
+        if is_in_future(value, info):
+            raise ValueError(t("La date ne peut pas être dans le futur"))
+        return value
+
+    @field_validator("amount_eur")
+    @classmethod
+    def _amount(cls, value: float) -> float:
+        return check_positive(value)
+
+    @field_validator("note", mode="before")
+    @classmethod
+    def _note(cls, value: Any) -> str | None:
+        return str(value or "").strip()[:200] or None
 
 
 class TaxDetailsForm(BaseModel):

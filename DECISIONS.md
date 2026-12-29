@@ -486,3 +486,19 @@ GitHub issues #74, #76 and #77.
 | 289 | The card "Investi" of 74 is called "Coût des titres détenus". | Beside "Argent investi net", two close names stood for two different amounts. |
 | 290 | The fixed explanations of the key figures and of the chart are behind the "i" of 288, at every width. Amounts, "historique estimé" and the notices stay in sight. | On a phone, these texts filled the cards and hid the figures. One place for them at every width is easier to remember. |
 | 291 | The pages "Fiscalité" and "Dividendes" follow 290. Notices, what to declare or compare, and "n lignes sans montant, non comptées" stay in sight; so do all the texts of the printable Tax report. In "Fiscalité", a click on the "i" writes its text in the card, until the next click. | Missing a warning or a step of the tax return costs more than a longer page. Paper has no hover. A tax rule is read more than once, beside its figures: a tip that closes at the next click does not allow it. |
+
+## Real estate
+
+GitHub issue #42.
+
+| # | Decision | Why |
+|---|---|---|
+| 292 | The Properties are in two tables of their own, `properties` and `property_costs`. The second holds the Acquisition costs and the Works, told apart by `kind`. The migration to version 11 only adds them. No figure of the portfolio reads them. | Both are dated rows with a category, an amount and a note. The page still shows two lists. |
+| 293 | The Works have categories too: kitchen, bathroom, heating and insulation, electricity and plumbing, roof and facade, floors and walls, outdoor, other. The database does not check the categories, the form and the import do. | The issue lists only those of the Acquisition costs. A closed list is translated, and keeps the same work under one name. A check in SQLite would mean rebuilding the table to add one. |
+| 294 | Every amount is typed and stored for the whole Property. The Ownership share is only applied when an amount is shown, and its column disappears at 100 %. | Correcting the share must not mean typing every amount again. Two identical columns say nothing more. |
+| 295 | An amount is above zero, and no date is in the future. The date of a cost may come before the purchase, that of the Works too. | A valuation is paid before the deed, and so can be a deposit to a builder. |
+| 296 | Names are unique. A country is required, "Autre pays" included. | The CSV file names the Property of each cost, as it does for the Envelopes (#52). The coming tax issues depend on the country. |
+| 297 | The page is one card per Property, without any sum of them. Both lists are folded; after a change, the page comes back to the list concerned, unfolded. | The issue wants no page adding up everything. Years of Works would push the next Property far down. |
+| 298 | That Pécule does not know the current value is written once at the top of the page, not behind an "i" as in 290. | The issue asks the page to say so. Taking the Total cost for a value is the mistake to avoid. |
+| 299 | One CSV file holds the Properties and their costs, told apart by `type`, like the transactions (#266, #273). A Property whose name is taken is refused when it differs (#188), but still receives the costs of the file that it lacks. Identical costs are counted (#263); each extra copy is flagged, since these rows have no id. | A cost makes no sense without its Property: two files would have to be imported in order. |
+| 300 | On a phone, "Ajouter un achat" is "Ajouter" in the navigation; a screen reader still says it in full. | Six links do not fit on a line of 390 px: "Paramètres" was cut. |

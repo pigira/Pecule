@@ -1,0 +1,58 @@
+{# One of the Acquisition costs of a Property, or one row of its Works (`kind`). #}
+{% extends "base.html" %}
+{% from "macros.html" import icon, date_field, describedby, field_error, language_field %}
+{% set is_works = kind == "works" %}
+{% if cost %}
+{% set page_title = t("Modifier des travaux") if is_works else t("Modifier des frais d'achat") %}
+{% else %}
+{% set page_title = t("Ajouter des travaux") if is_works else t("Ajouter des frais d'achat") %}
+{% endif %}
+{% block title %}{{ page_title }}{% endblock %}
+{% block heading %}{{ page_title }}{% endblock %}
+
+{% block content %}
+<form class="lot-form" method="post" novalidate
+      action="{{ '/property-costs/%d' | format(cost.id) if cost else '/properties/%d/costs?kind=%s' | format(property.id, kind) }}"
+      x-data='dateForm({{ values.get("cost_date", "") | tojson }})'>
+  {{ language_field() }}
+  {% if errors %}
+  <p class="flash flash-error" role="alert">{{ icon("alert") }}{{ t("Rien n'a été enregistré : corrigez les champs signalés ci-dessous.") }}</p>
+  {% endif %}
+
+  <section class="card form-section" aria-labelledby="cost-section-title">
+    <header class="card-header">
+      <h2 id="cost-section-title" class="card-title">{{ property.name }}</h2>
+      <p class="card-note">{{ t("Indiquez le montant pour le bien entier : votre quote-part est calculée.") }}</p>
+    </header>
+    <div class="form-grid">
+      <div class="field">
+        <label for="category">{{ t("Catégorie") }}</label>
+        <select id="category" name="category" {{ describedby(errors, "category") }}>
+          {% for code, label in cost_category_labels[kind].items() %}
+          <option value="{{ code }}"{% if values.get("category") == code %} selected{% endif %}>{{ t(label) }}</option>
+          {% endfor %}
+        </select>
+        {{ field_error(errors, "category") }}
+      </div>
+      <div class="field">
+        <label for="amount_eur">{{ t("Montant") }} <span class="label-note">€</span></label>
+        <input id="amount_eur" name="amount_eur" type="text" inputmode="decimal" autocomplete="off"
+               value="{{ values.get('amount_eur', '') }}" {{ describedby(errors, "amount_eur") }}>
+        {{ field_error(errors, "amount_eur") }}
+      </div>
+      {{ date_field(errors, t("Date"), t("Choisir la date dans un calendrier"), today_iso, name="cost_date") }}
+      <div class="field">
+        <label for="note">{{ t("Note") }} <span class="label-note">{{ t("facultatif") }}</span></label>
+        <input id="note" name="note" type="text" maxlength="200" autocomplete="off"
+               value="{{ values.get('note', '') }}" {{ describedby(errors, "note") }}>
+        {{ field_error(errors, "note") }}
+      </div>
+    </div>
+  </section>
+
+  <div class="form-actions">
+    <button type="submit" class="btn btn-primary">{{ icon("check") }}{{ t("Enregistrer les modifications") if cost else t("Enregistrer") }}</button>
+    <a class="btn" href="/immobilier#{{ kind }}-{{ property.id }}">{{ t("Annuler") }}</a>
+  </div>
+</form>
+{% endblock %}

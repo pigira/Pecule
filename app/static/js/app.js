@@ -9,7 +9,7 @@
      The Period and the view of the chart are saved in localStorage.
    - `notice` is a message under the chart that can be hidden, which is saved there too.
    - `lotForm` drives the purchase form, `saleForm` the Sale form (both on top of
-     `tradeForm`), `envelopeForm` the new-envelope form.
+     `tradeForm`), `envelopeForm` the new-envelope form, `dateForm` those of "Immobilier".
    - The Private mode is saved in a cookie, which the server reads.
    - The menus ("⋯", "Filtrer") are native popovers, placed here.
    - Column sorting and toasts (confirmations and errors) are plain DOM code.
@@ -70,7 +70,7 @@
   }
 
   // The pages whose amounts are written by the server: loaded again when what they show changes.
-  const FIGURES = "#portfolio-content, #sales-content, #dividends-content, #tax-content";
+  const FIGURES = "#portfolio-content, #sales-content, #dividends-content, #tax-content, #properties-content";
 
   // Shows the page as saved. One with figures is loaded again, hidden meanwhile; a form has
   // none to hide, and must keep what was typed.
@@ -1250,6 +1250,21 @@
       };
     });
 
+    // What `date_field` in macros.html needs, beside a `tradeDate`.
+    const dateField = {
+      openCalendar() {
+        const calendar = this.$refs.calendar;
+        calendar.value = frenchToIsoDate(this.tradeDate);
+        if (typeof calendar.showPicker === "function") calendar.showPicker();
+      },
+
+      maskDate: maskDate,
+      isoToFrenchDate: isoToFrenchDate,
+    };
+
+    // A form with a date and nothing to work out: a Property, one of its costs.
+    Alpine.data("dateForm", (tradeDate) => ({ tradeDate, ...dateField }));
+
     // What the purchase form and the Sale form have in common: date, quantity, price,
     // fees and FX rate. `own` adds the rest; it must provide `priceCurrency` (currency of
     // the price and the fees) and `feeSchedule` (of the envelope, undefined if unknown).
@@ -1321,14 +1336,7 @@
         },
 
         // Open the browser's own date picker, positioned on the hidden date input.
-        openCalendar() {
-          const calendar = this.$refs.calendar;
-          calendar.value = frenchToIsoDate(this.tradeDate);
-          if (typeof calendar.showPicker === "function") calendar.showPicker();
-        },
-
-        maskDate: maskDate,
-        isoToFrenchDate: isoToFrenchDate,
+        ...dateField,
       };
       // Not a spread: it would replace each getter by its current value.
       return Object.defineProperties(shared, Object.getOwnPropertyDescriptors(own));

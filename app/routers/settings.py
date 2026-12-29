@@ -11,7 +11,7 @@ from app.countries import country_choices
 from app.db import get_session
 from app.formatting import format_date, format_input_number
 from app.i18n import t
-from app.models import Asset, Envelope, Income, Transaction
+from app.models import Asset, Envelope, Income, Property, Transaction
 from app.schemas import EnvelopeForm, form_errors
 from app.services import envelopes
 from app.services.errors import FormError
@@ -194,6 +194,7 @@ def _render_settings(
         lot_count=session.scalar(select(func.count(Transaction.id)).where(Transaction.is_lot)),
         sale_count=session.scalar(select(func.count(Transaction.id)).where(Transaction.is_sale)),
         income_count=session.scalar(select(func.count(Income.id))),
+        property_count=session.scalar(select(func.count(Property.id))),
         envelopes=envelopes.all_envelopes(session),
         envelope_types=envelopes.ENVELOPE_TYPE_LABELS,
         effective_opening_date=envelopes.effective_opening_date,

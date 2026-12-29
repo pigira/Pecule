@@ -1,0 +1,160 @@
+"""Properties ("biens"): what each one cost, with its Acquisition costs and its Works. Apart from
+the portfolio: nothing here is read by its figures."""
+
+from dataclasses import dataclass
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session, selectinload
+
+from app.i18n import N_, name_key, t
+from app.models import ACQUISITION, WORKS, Property, PropertyCost
+from app.schemas import PropertyCostForm, PropertyForm
+from app.services.errors import FormError
+
+# Labels of models.PROPERTY_USES and COST_CATEGORIES, in the order the forms offer them.
+USE_LABELS = {
+    "main_home": N_("Résidence principale"),
+    "second_home": N_("Résidence secondaire"),
+    "rental": N_("Location"),
+}
+CATEGORY_LABELS = {
+    ACQUISITION: {
+        "estate_agent": N_("Agent immobilier (makelaar)"),
+        "financial_adviser": N_("Conseiller financier"),
+        "notary": N_("Notaire"),
+        "transfer_tax": N_("Taxe d'achat"),
+        "valuation": N_("Expertise"),
+        "guarantee": N_("Garantie"),
+        "other": N_("Autre"),
+    },
+    WORKS: {
+        "kitchen": N_("Cuisine"),
+        "bathroom": N_("Salle de bains"),
+        "heating_insulation": N_("Chauffage et isolation"),
+        "electricity_plumbing": N_("Électricité et plomberie"),
+        "roof_facade": N_("Toiture et façade"),
+        "floors_walls": N_("Sols et murs"),
+        "outdoor": N_("Extérieur"),
+        "other": N_("Autre"),
+    },
+}
+
+
+@dataclass(frozen=True)
+class CostBreakdown:
+    """The Total cost and what it is made of, in EUR."""
+
+    price_eur: float
+    acquisition_eur: float
+    works_eur: float
+
+    @property
+    def total_eur(self) -> float:
+        return self.price_eur + self.acquisition_eur + self.works_eur
+
+    def share(self, share_pct: float) -> "CostBreakdown":
+        """The same for an Ownership share."""
+        ratio = share_pct / 100
+        return CostBreakdown(
+            self.price_eur * ratio, self.acquisition_eur * ratio, self.works_eur * ratio
+        )
+
+
+@dataclass(frozen=True)
+class PropertyView:
+    """A Property as the page shows it."""
+
+    property: Property
+    acquisition: list[PropertyCost]
+    works: list[PropertyCost]
+
+    @property
+    def whole(self) -> CostBreakdown:
+        return CostBreakdown(
+            self.property.price_eur,
+            sum(cost.amount_eur for cost in self.acquisition),
+            sum(cost.amount_eur for cost in self.works),
+        )
+
+    @property
+    def owned(self) -> CostBreakdown | None:
+        """The part of the owner of the app; None when it is the whole Property."""
+        share_pct = self.property.share_pct
+        return None if share_pct == 100 else self.whole.share(share_pct)
+
+
+def all_properties(session: Session) -> list[PropertyView]:
+    """By name."""
+    found = session.scalars(select(Property).options(selectinload(Property.costs)))
+    return [
+        PropertyView(
+            row,
+            [cost for cost in row.costs if cost.kind == ACQUISITION],
+            [cost for cost in row.costs if cost.kind == WORKS],
+        )
+        for row in sorted(found, key=lambda row: name_key(row.name))
+    ]
+
+
+def create_property(session: Session, form: PropertyForm) -> Property:
+    """Names are unique."""
+    _check_name_is_free(session, form.name)
+    created = new_property(form)
+    session.add(created)
+    session.commit()
+    return created
+
+
+def update_property(session: Session, stored: Property, form: PropertyForm) -> None:
+    _check_name_is_free(session, form.name, own_id=stored.id)
+    _apply(stored, form)
+    session.commit()
+
+
+def delete_property(session: Session, stored: Property) -> None:
+    """With its Acquisition costs and its Works."""
+    session.delete(stored)
+    session.commit()
+
+
+def create_cost(session: Session, owner: Property, form: PropertyCostForm) -> PropertyCost:
+    created = new_cost(owner, form)
+    session.commit()
+    return created
+
+
+def update_cost(session: Session, stored: PropertyCost, form: PropertyCostForm) -> None:
+    _apply(stored, form)
+    session.commit()
+
+
+def delete_cost(session: Session, stored: PropertyCost) -> None:
+    session.delete(stored)
+    session.commit()
+
+
+def new_property(form: PropertyForm) -> Property:
+    """Not saved."""
+    created = Property()
+    _apply(created, form)
+    return created
+
+
+def new_cost(owner: Property, form: PropertyCostForm) -> PropertyCost:
+    """Added to its Property, not saved."""
+    created = PropertyCost()
+    _apply(created, form)
+    owner.costs.append(created)
+    return created
+
+
+def _apply(row: Property | PropertyCost, form: PropertyForm | PropertyCostForm) -> None:
+    """The fields of a form have the names of the columns."""
+    for name in type(form).model_fields:
+        setattr(row, name, getattr(form, name))
+
+
+def _check_name_is_free(session: Session, name: str, own_id: int | None = None) -> None:
+    other = session.scalar(select(Property).where(Property.name == name))
+    if other is not None and other.id != own_id:
+        raise FormError("name", t("Un bien porte déjà ce nom"))

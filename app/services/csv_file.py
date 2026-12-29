@@ -149,10 +149,14 @@ def plain_number(value: float | None) -> str:
     return "" if value is None else f"{Decimal(repr(value)):f}"
 
 
-def why_invalid(error: ValidationError) -> str:
-    """The messages of a form filled from a row, each with its column."""
+def why_invalid(error: ValidationError, columns: Mapping[str, str] | None = None) -> str:
+    """The messages of a form filled from a row, each with its column. `columns`: by field, those
+    that have another name."""
+    columns = columns or {}
     return t(" ; ").join(
         # "form": a rule about several columns, whose message says which.
-        message if name == "form" else t("{column} : {message}", column=name, message=message)
+        message
+        if name == "form"
+        else t("{column} : {message}", column=columns.get(name, name), message=message)
         for name, message in form_errors(error).items()
     )

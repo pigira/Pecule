@@ -1,0 +1,119 @@
+{% extends "base.html" %}
+{% from "macros.html" import icon %}
+{% block title %}{{ t("Immobilier") }}{% endblock %}
+{% block heading %}{{ t("Immobilier") }}{% endblock %}
+
+{# One line of "Coût total": for the whole Property, then for the Ownership share. #}
+{% macro cost_line(label, whole, owned, is_total=false) -%}
+<tr{% if is_total %} class="cost-total"{% endif %}>
+  <th scope="row">{{ label }}</th>
+  <td>{{ whole | money }}</td>
+  {% if owned is not none %}<td>{{ owned | money }}</td>{% endif %}
+</tr>
+{%- endmacro %}
+
+{# The Acquisition costs, or the Works. app.js unfolds the list that the address names. #}
+{% macro cost_list(property, kind, title, rows, add_label, empty) -%}
+<section class="property-costs" id="{{ kind }}-{{ property.id }}" aria-labelledby="{{ kind }}-{{ property.id }}-title">
+  <div class="property-costs-head">
+    <h3 id="{{ kind }}-{{ property.id }}-title">{{ title }}</h3>
+    <a class="btn btn-quiet" href="/properties/{{ property.id }}/costs/new?kind={{ kind }}">{{ icon("plus") }}{{ add_label }}<span class="sr-only"> – {{ property.name }}</span></a>
+  </div>
+  {% if rows %}
+  <details class="fold">
+    <summary class="btn btn-quiet"><span class="when-closed">{{ tn(rows | length, "Afficher la ligne", "Afficher les {count} lignes") }}</span><span class="when-open">{{ t("Masquer le détail") }}</span><span class="sr-only"> – {{ title }}, {{ property.name }}</span>{{ icon("chevron") }}</summary>
+    <ul class="envelope-list">
+      {% for cost in rows %}
+      {% set category = t(cost_category_labels[kind][cost.category]) %}
+      {% set date = cost.cost_date | date_fr %}
+      <li class="envelope-item">
+        <div class="property-cost">
+          <strong>{{ category }}</strong>
+          <span class="dd-note">{{ date }}{% if cost.note %} · {{ cost.note }}{% endif %}</span>
+        </div>
+        <span class="property-amount">{{ cost.amount_eur | money }}</span>
+        <div class="actions">
+          <a class="icon-btn" href="/property-costs/{{ cost.id }}/edit" title="{{ t("Modifier") }}"
+             aria-label="{{ t("Modifier : {category}, {date}", category=category, date=date) }}">{{ icon("pencil") }}</a>
+          <form method="post" action="/property-costs/{{ cost.id }}/delete" onsubmit="return confirm(this.dataset.confirm)"
+                data-confirm="{{ t("Supprimer cette ligne : {category}, {date} ?", category=category, date=date) }}">
+            <button class="icon-btn icon-btn-danger" type="submit" title="{{ t("Supprimer") }}"
+                    aria-label="{{ t("Supprimer : {category}, {date}", category=category, date=date) }}">{{ icon("trash") }}</button>
+          </form>
+        </div>
+      </li>
+      {% endfor %}
+    </ul>
+  </details>
+  {% else %}
+  <p class="card-note">{{ empty }}</p>
+  {% endif %}
+</section>
+{%- endmacro %}
+
+{# What a deletion asks: it names the rows that go with the Property. #}
+{% macro delete_question(view) -%}
+{% set name = view.property.name %}
+{% set gone = [] %}
+{% if view.acquisition %}{% set _ = gone.append(tn(view.acquisition | length, "{count} ligne de frais d'achat", "{count} lignes de frais d'achat")) %}{% endif %}
+{% if view.works %}{% set _ = gone.append(tn(view.works | length, "{count} ligne de travaux", "{count} lignes de travaux")) %}{% endif %}
+{{- t("Supprimer le bien « {name} » ?", name=name) }}{% if gone %} {{ t("Seront aussi supprimés : {rows}.", rows=gone | join(", ")) }}{% endif -%}
+{%- endmacro %}
+
+{% block content %}
+<div class="portfolio" id="properties-content">
+  {% if not views %}
+  <section class="card empty-state">
+    {{ icon("home", "empty-icon") }}
+    <h2>{{ t("Aucun bien enregistré") }}</h2>
+    <p>{{ t("Enregistrez ici un logement ou un autre bien immobilier : son prix, ses frais d'achat et ses travaux. Vous verrez ce qu'il vous a coûté en tout, et votre part si vous l'avez acheté à plusieurs.") }}</p>
+    <p>{{ t("Vos biens sont suivis séparément de votre portefeuille : ils ne changent aucun de ses chiffres.") }}</p>
+    <a class="btn btn-primary" href="/properties/new">{{ icon("plus") }}{{ t("Ajouter un bien") }}</a>
+  </section>
+  {% else %}
+  <div class="property-intro">
+    <p class="notice">{{ icon("info") }}<span>{{ t("{app} ne connaît pas la valeur actuelle de vos biens. Le coût total dit ce qu'ils ont coûté, pas ce qu'ils valent aujourd'hui.", app=app_name) }}</span></p>
+    <a class="btn btn-primary" href="/properties/new">{{ icon("plus") }}{{ t("Ajouter un bien") }}</a>
+  </div>
+  {% for view in views %}
+  {% set property = view.property %}
+  {% set whole, owned = view.whole, view.owned %}
+  <article class="card property" id="property-{{ property.id }}" aria-labelledby="property-{{ property.id }}-title">
+    <header class="property-header">
+      <div>
+        <h2 id="property-{{ property.id }}-title" class="card-title">{{ property.name }} <span class="badge">{{ t(property_use_labels[property.use]) }}</span></h2>
+        <p class="card-note">{{ country_name(property.country) }} · {{ t("acheté le {date}", date=property.purchase_date | date_fr) }}{% if property.address %} · {{ property.address }}{% endif %}</p>
+      </div>
+      <div class="actions">
+        <a class="icon-btn" href="/properties/{{ property.id }}/edit" title="{{ t("Modifier ce bien") }}"
+           aria-label="{{ t("Modifier le bien {name}", name=property.name) }}">{{ icon("pencil") }}</a>
+        <form method="post" action="/properties/{{ property.id }}/delete" onsubmit="return confirm(this.dataset.confirm)"
+              data-confirm="{{ delete_question(view) | trim }}">
+          <button class="icon-btn icon-btn-danger" type="submit" title="{{ t("Supprimer ce bien") }}"
+                  aria-label="{{ t("Supprimer le bien {name}", name=property.name) }}">{{ icon("trash") }}</button>
+        </form>
+      </div>
+    </header>
+
+    <table class="cost-table">
+      <caption class="sr-only">{{ t("Coût total de {name}", name=property.name) }}</caption>
+      {% if owned %}
+      <thead>
+        <tr><td></td><th scope="col">{{ t("Bien entier") }}</th><th scope="col">{{ t("Votre quote-part ({share} %)", share=property.share_pct | plain) }}</th></tr>
+      </thead>
+      {% endif %}
+      <tbody>
+        {{ cost_line(t("Prix d'achat"), whole.price_eur, owned.price_eur if owned else none) }}
+        {{ cost_line(t("Frais d'achat"), whole.acquisition_eur, owned.acquisition_eur if owned else none) }}
+        {{ cost_line(t("Travaux"), whole.works_eur, owned.works_eur if owned else none) }}
+        {{ cost_line(t("Coût total"), whole.total_eur, owned.total_eur if owned else none, is_total=true) }}
+      </tbody>
+    </table>
+
+    {{ cost_list(property, "acquisition", t("Frais d'achat"), view.acquisition, t("Ajouter des frais"), t("Agent immobilier, notaire, taxe d'achat, expertise… : aucun pour l'instant.")) }}
+    {{ cost_list(property, "works", t("Travaux"), view.works, t("Ajouter des travaux"), t("Aucuns travaux pour l'instant.")) }}
+  </article>
+  {% endfor %}
+  {% endif %}
+</div>
+{% endblock %}

@@ -23,7 +23,7 @@ from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from app.timeutil import utc_now
 
-SCHEMA_VERSION = 10
+SCHEMA_VERSION = 11
 
 
 class Base(DeclarativeBase):
@@ -107,6 +107,10 @@ def init_db(engine: Engine) -> None:
         if version == 9:
             # The same for unit_fees.
             _add_columns(connection, {}, version=10)
+            version = 10
+        if version == 10:
+            # The same for properties and property_costs.
+            _add_columns(connection, {}, version=11)
         connection.commit()
 
     with Session(engine) as session:

@@ -24,8 +24,12 @@ what it cost, what it is worth today and what selling has already earned, in EUR
   creates its DRIP purchase, or is attached to the one you already typed. Income is listed in
   "Dividendes" and on the page of its asset. It counts in the total gain, the total performance and
   the gain of each period, on its payment date; the unrealised and realized P/L stay without it.
-- **CSV imports** (Paramètres): purchases and sales, Envelopes and income, each with a template to
-  download and the same preview. The three exports rebuild everything in an empty database.
+- **Real estate** ("Immobilier", in the navigation): each property with its country, its use, its
+  price and the share you own, its acquisition costs and its works. It shows the total cost and what
+  it is made of, for the whole property and for your share. It is kept apart from the portfolio, and
+  Pécule does not know what a property is worth today.
+- **CSV imports** (Paramètres): purchases and sales, Envelopes, income and properties, each with a
+  template to download and the same preview. The four exports rebuild everything in an empty database.
 - **Dividends** ("Dividendes", in the navigation): what was received this year and in total (net),
   what is expected over 12 months (gross) and the yield on cost; those that should
   have been paid and were not ("En attente"); a chart of the dividends expected month by month,
@@ -303,14 +307,15 @@ start directory.
 
 ## Importing from CSV files
 
-Paramètres groups three imports under "Vos données", each with a template to download. Import them
-in this order:
+Paramètres groups four imports under "Vos données", each with a template to download. Import the
+first three in this order; the properties depend on none of them:
 
 | Import | Page | Format |
 |---|---|---|
 | Accounts ("Importer des comptes") | `/import/envelopes` | the one of `/export/envelopes.csv` |
 | Purchases and sales ("Importer des achats et des ventes") | `/import/transactions` | the one of `/export/transactions.csv` |
 | Dividends, interest and compensation ("Importer des dividendes") | `/income/import` | the one of `/export/income.csv` |
+| Properties ("Importer des biens immobiliers") | `/import/properties` | the one of `/export/properties.csv` |
 
 What they have in common:
 
@@ -319,8 +324,8 @@ What they have in common:
 - The file is in UTF-8. Commas separate the columns, with decimal points and `yyyy-mm-dd` dates;
   or semicolons do, and decimal commas and `dd/mm/yyyy` dates are read too: in a French Excel,
   save as "CSV UTF-8". The order of the columns is free.
-- The example rows of a template are recognised by their account, `EXEMPLE - ligne a supprimer`,
-  and never imported. Put the name of your own account there.
+- The example rows of a template are recognised by their account (or their property),
+  `EXEMPLE - ligne a supprimer`, and never imported. Put your own name there.
 - Importing the same file twice adds nothing.
 - An invalid row is reported with its line number and left out; the others can still be imported.
 
@@ -405,6 +410,23 @@ date_paiement;compte;type;titre;isin;devise;brut;retenue;net;parts_reinvesties;v
 A purchase that comes from a reinvested dividend is read-only, except its quantity (after a stock
 split), and is deleted with its income.
 
+### Properties
+
+One file for the properties, their acquisition costs and their works. `name`, `type`, `date` and
+`amount_eur` are required.
+
+| `type` | What it is | Other columns |
+|---|---|---|
+| `purchase` | a property and its price | `country` (ISO code), `use` (`main_home`, `second_home`, `rental`), `share_pct` (100 when empty), `address` |
+| `acquisition` | one of its acquisition costs | `category`: `estate_agent`, `financial_adviser`, `notary`, `transfer_tax`, `valuation`, `guarantee`, `other`; `note` |
+| `works` | one row of its works | `category`: `kitchen`, `bathroom`, `heating_insulation`, `electricity_plumbing`, `roof_facade`, `floors_walls`, `outdoor`, `other`; `note` |
+
+- `name` is always the name of the property. A cost needs a property that is already stored, or that
+  is in the same file, in any order.
+- The amounts are for the whole property, whatever your share.
+- Names are unique, as for the accounts. Identical costs are counted, as for the purchases: the ones
+  already stored are left out, and an extra copy is imported with a warning.
+
 ## Backup
 
 Everything lives in one file, `data/portfolio.db`. SQLite's online backup is
@@ -423,11 +445,12 @@ To restore, stop the app and copy the backup over `data/portfolio.db`.
 As a second, human-readable safety net, **Paramètres > Exporter CSV** downloads
 every purchase, sale, recorded split and fee in units (also available at `/export/transactions.csv`), and **Exporter les
 comptes** every Envelope with its fees and exit tax (`/export/envelopes.csv`). **Exporter les
-revenus** (`/export/income.csv`) the income. The CSV holds what you typed; prices and rates are a
+revenus** (`/export/income.csv`) the income, **Exporter les biens** (`/export/properties.csv`) the
+properties with their costs and works. The CSV holds what you typed; prices and rates are a
 cache and can always be fetched again.
 
-To rebuild everything in an empty database, import the three files: accounts, then purchases and
-sales, then income. Only the ids and the creation dates are lost. Two
+To rebuild everything in an empty database, import the four files: accounts, then purchases and
+sales, then income, and the properties at any time. Only the ids and the creation dates are lost. Two
 income rows that are identical have to be ticked again. A file holds 500 kB, about 3,000 purchases
 and sales: split a larger one, the oldest rows first.
 
@@ -601,7 +624,7 @@ app/
   tax_rules.py       tax rules per country and year, with their sources
   countries.py       countries an account can be held in
   isin.py            ISIN check digit
-  schemas.py         validation of the purchase, sale and envelope forms
+  schemas.py         validation of the purchase, sale, envelope and property forms
   formatting.py      number, amount and date formatting, per Interface language
   i18n.py            Interface language of the request, t() and plurals
   translations.py    the English catalogue, keyed by the French text
@@ -616,12 +639,14 @@ app/
                      csv_file.py (reading any CSV file), import_templates.py,
                      income.py, income_file.py (CSV format), income_import.py (preview, import),
                      transaction_file.py, transaction_import.py, envelope_import.py (same roles),
+                     properties.py ("Immobilier": total cost), property_import.py,
                      expected.py (published dividends: refresh, what is expected),
                      dividends_page.py (what "Dividendes" shows), sales_page.py (what "Ventes" shows),
                      history_lists.py (their groups by year and filters), tax_report.py (the French
                      Tax report), dutch_report.py (the Dutch one), tax_report_file.py and
                      dutch_report_file.py (their CSV)
-  routers/           pages.py, lots.py, sales.py, splits.py, unit_fees.py, income.py, imports.py, tax.py, settings.py (Paramètres, Comptes),
+  routers/           pages.py, lots.py, sales.py, splits.py, unit_fees.py, income.py, imports.py, tax.py,
+                     properties.py (Immobilier), settings.py (Paramètres, Comptes),
                      fragments.py (HTMX)
   templates/, static/  static/js/format.js: texts and formats of the script
   refresh.py         python -m app.refresh

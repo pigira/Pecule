@@ -34,6 +34,35 @@ DEFAULT_ENVELOPE_NAME = "Compte par défaut"
 REINVESTED = "dividende_reinvesti"
 INCOME_TYPES = ("dividende", "interet", "indemnite", REINVESTED)
 
+# What a Property is used for.
+PROPERTY_USES = ("main_home", "second_home", "rental")
+# What was paid for a Property beside its price: Acquisition costs, or Works.
+ACQUISITION = "acquisition"
+WORKS = "works"
+# The categories of each. Not checked by the database, where adding one would mean rebuilding
+# the table.
+COST_CATEGORIES = {
+    ACQUISITION: (
+        "estate_agent",
+        "financial_adviser",
+        "notary",
+        "transfer_tax",
+        "valuation",
+        "guarantee",
+        "other",
+    ),
+    WORKS: (
+        "kitchen",
+        "bathroom",
+        "heating_insulation",
+        "electricity_plumbing",
+        "roof_facade",
+        "floors_walls",
+        "outdoor",
+        "other",
+    ),
+}
+
 
 class SchemaVersion(Base):
     """Single row holding the schema version, for future migrations."""
@@ -363,3 +392,60 @@ class DividendEvent(Base):
     amount_per_share: Mapped[float | None] = mapped_column(Float, nullable=True)
     currency: Mapped[str] = mapped_column(String(3))
     fetched_at: Mapped[datetime] = mapped_column(DateTime)  # UTC
+
+
+class Property(Base):
+    """A home or other building ("bien"), apart from the portfolio: no Envelope holds it, and none
+    of its amounts counts in a gain. They are in EUR and for the whole Property: the Ownership
+    share is applied when they are shown."""
+
+    __tablename__ = "properties"
+    __table_args__ = (
+        UniqueConstraint("name", name="uq_properties_name"),
+        CheckConstraint(
+            f"use in ({', '.join(repr(code) for code in PROPERTY_USES)})", name="ck_properties_use"
+        ),
+        CheckConstraint("price_eur > 0", name="ck_properties_price"),
+        CheckConstraint("share_pct > 0 and share_pct <= 100", name="ck_properties_share"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(100))
+    country: Mapped[str] = mapped_column(String(2))  # an ISO code of app/countries.py
+    use: Mapped[str] = mapped_column(String(20))
+    purchase_date: Mapped[date] = mapped_column(Date)
+    price_eur: Mapped[float] = mapped_column(Float)
+    share_pct: Mapped[float] = mapped_column(Float, default=100.0)  # Ownership share
+    address: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)
+
+    costs: Mapped[list["PropertyCost"]] = relationship(
+        back_populates="property",
+        cascade="all, delete-orphan",
+        order_by="PropertyCost.cost_date, PropertyCost.id",
+    )
+
+
+class PropertyCost(Base):
+    """One of the Acquisition costs of a Property, or one row of its Works."""
+
+    __tablename__ = "property_costs"
+    __table_args__ = (
+        CheckConstraint(
+            f"kind in ({', '.join(repr(code) for code in COST_CATEGORIES)})",
+            name="ck_property_costs_kind",
+        ),
+        CheckConstraint("amount_eur > 0", name="ck_property_costs_amount"),
+        Index("ix_property_costs_property_date", "property_id", "cost_date"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    property_id: Mapped[int] = mapped_column(ForeignKey("properties.id"))
+    kind: Mapped[str] = mapped_column(String(20))
+    category: Mapped[str] = mapped_column(String(40))  # of COST_CATEGORIES[kind]
+    cost_date: Mapped[date] = mapped_column(Date)
+    amount_eur: Mapped[float] = mapped_column(Float)
+    note: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)
+
+    property: Mapped[Property] = relationship(back_populates="costs")

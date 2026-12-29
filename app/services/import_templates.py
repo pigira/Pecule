@@ -109,6 +109,31 @@ def envelopes_template() -> str:
     )
 
 
+def properties_template() -> str:
+    """A Property held at 50 %, one of its Acquisition costs and one row of its Works."""
+    purchase = {
+        "name": EXAMPLE,
+        "type": "purchase",
+        "date": "2024-03-01",
+        "category": "",
+        "amount_eur": "300000",
+        "note": "",
+        "country": "NL",
+        "use": "main_home",
+        "share_pct": "50",
+        "address": "",
+    }
+    notary = {
+        "name": EXAMPLE,
+        "type": "acquisition",
+        "date": "2024-03-01",
+        "category": "notary",
+        "amount_eur": "1500.50",
+    }
+    kitchen = {**notary, "type": "works", "date": "2024-06-10", "category": "kitchen"}
+    return _csv(",", [purchase, notary, {**kitchen, "amount_eur": "12000", "note": "Exemple"}])
+
+
 def income_template() -> str:
     dividend = {
         **dict.fromkeys(income_file.COLUMNS, ""),

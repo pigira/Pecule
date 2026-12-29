@@ -52,8 +52,11 @@
         <a class="nav-link" href="/fiscalite" {% if active_page == "tax" %}aria-current="page"{% endif %}>
           {{ icon("document") }}<span>{{ t("Fiscalité") }}</span>
         </a>
+        <a class="nav-link" href="/immobilier" {% if active_page == "properties" %}aria-current="page"{% endif %}>
+          {{ icon("home") }}<span>{{ t("Immobilier") }}</span>
+        </a>
         <a class="nav-link" href="/lots/new" {% if active_page == "add" %}aria-current="page"{% endif %}>
-          {{ icon("plus") }}<span>{{ t("Ajouter un achat") }}</span>
+          {{ icon("plus") }}<span class="nav-long">{{ t("Ajouter un achat") }}</span><span class="nav-short" aria-hidden="true">{{ t("Ajouter") }}</span>
         </a>
         <a class="nav-link" href="/settings" {% if active_page == "settings" %}aria-current="page"{% endif %}>
           {{ icon("settings") }}<span>{{ t("Paramètres") }}</span>

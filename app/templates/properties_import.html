@@ -1,0 +1,16 @@
+{% extends "import_upload.html" %}
+{% block title %}{{ t("Importer des biens immobiliers") }}{% endblock %}
+{% block heading %}{{ t("Importer des biens immobiliers") }}{% endblock %}
+{% block note %}{{ t("Vos biens, avec leurs frais d'achat et leurs travaux.") }}{% endblock %}
+{% block preview_url %}/import/properties/preview{% endblock %}
+{% block template_url %}/import/properties/template.csv{% endblock %}
+
+{% block done %}{{ tn(imported, "{count} ligne importée.", "{count} lignes importées.") }} <a href="/immobilier">{{ t("Voir vos biens") }}</a>{% endblock %}
+
+{% block rules %}
+<li>{{ t("Colonnes obligatoires :") }} <code>name</code>, <code>type</code>, <code>date</code>, <code>amount_eur</code>.</li>
+<li>{{ t("<strong>type</strong> : <code>purchase</code> pour un bien et son prix, <code>acquisition</code> pour des frais d'achat, <code>works</code> pour des travaux. <strong>name</strong> est toujours le nom du bien.") }}</li>
+<li>{{ t("Pour un bien : <strong>country</strong> est un code ISO, comme <code>FR</code>, et <strong>use</strong> vaut <code>main_home</code>, <code>second_home</code> ou <code>rental</code>. <strong>share_pct</strong> est votre quote-part, 100 si la case est vide.") }}</li>
+<li>{{ t("Catégories des frais d'achat :") }} {% for code in cost_category_labels.acquisition %}<code>{{ code }}</code>{% if not loop.last %}, {% endif %}{% endfor %}.</li>
+<li>{{ t("Catégories des travaux :") }} {% for code in cost_category_labels.works %}<code>{{ code }}</code>{% if not loop.last %}, {% endif %}{% endfor %}.</li>
+{% endblock %}

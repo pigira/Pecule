@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% from "macros.html" import icon, date_field, describedby, field_error, language_field %}
+{% set page_title = t("Modifier un bien") if property else t("Ajouter un bien") %}
+{% block title %}{{ page_title }}{% endblock %}
+{% block heading %}{{ page_title }}{% endblock %}
+
+{% block content %}
+<form class="lot-form" method="post" action="{{ '/properties/%d' | format(property.id) if property else '/properties' }}" novalidate
+      x-data='dateForm({{ values.get("purchase_date", "") | tojson }})'>
+  {{ language_field() }}
+  {% if errors %}
+  <p class="flash flash-error" role="alert">{{ icon("alert") }}{{ t("Le bien n'a pas été enregistré : corrigez les champs signalés ci-dessous.") }}</p>
+  {% endif %}
+
+  <section class="card form-section" aria-labelledby="property-section-title">
+    <header class="card-header">
+      <h2 id="property-section-title" class="card-title">{{ t("Bien") }}</h2>
+      <p class="card-note">{{ t("Les frais d'achat et les travaux s'ajoutent ensuite, un par un.") }}</p>
+    </header>
+    <div class="form-grid">
+      <div class="field">
+        <label for="name">{{ t("Nom") }}</label>
+        <input id="name" name="name" type="text" maxlength="100" autocomplete="off"
+               placeholder="{{ t("ex. Appartement d'Utrecht") }}" value="{{ values.get('name', '') }}" {{ describedby(errors, "name") }}>
+        {{ field_error(errors, "name") }}
+      </div>
+      <div class="field">
+        <label for="use">{{ t("Usage") }}</label>
+        <select id="use" name="use" {{ describedby(errors, "use") }}>
+          {% for code, label in property_use_labels.items() %}
+          <option value="{{ code }}"{% if values.get("use") == code %} selected{% endif %}>{{ t(label) }}</option>
+          {% endfor %}
+        </select>
+        {{ field_error(errors, "use") }}
+      </div>
+      <div class="field">
+        <label for="country">{{ t("Pays") }}</label>
+        <select id="country" name="country" {{ describedby(errors, "country") }}>
+          <option value="">{{ t("Choisissez un pays") }}</option>
+          {% for code, name in countries %}
+          <option value="{{ code }}"{% if values.get("country") == code %} selected{% endif %}>{{ name }}</option>
+          {% endfor %}
+        </select>
+        {{ field_error(errors, "country") }}
+      </div>
+      <div class="field">
+        <label for="address">{{ t("Adresse") }} <span class="label-note">{{ t("facultatif") }}</span></label>
+        <input id="address" name="address" type="text" maxlength="200" autocomplete="off"
+               value="{{ values.get('address', '') }}" {{ describedby(errors, "address") }}>
+        {{ field_error(errors, "address") }}
+      </div>
+      {{ date_field(errors, t("Date d'achat"), t("Choisir la date d'achat dans un calendrier"), today_iso, name="purchase_date") }}
+      <div class="field">
+        <label for="price_eur">{{ t("Prix d'achat") }} <span class="label-note">€</span></label>
+        <input id="price_eur" name="price_eur" type="text" inputmode="decimal" autocomplete="off"
+               value="{{ values.get('price_eur', '') }}" {{ describedby(errors, "price_eur", hint=true) }}>
+        {{ field_error(errors, "price_eur") }}
+        <p class="hint" id="price_eur-hint">{{ t("Pour le bien entier, sans les frais.") }}</p>
+      </div>
+      <div class="field">
+        <label for="share_pct">{{ t("Votre quote-part") }} <span class="label-note">%</span></label>
+        <input id="share_pct" name="share_pct" type="text" inputmode="decimal" autocomplete="off"
+               value="{{ values.get('share_pct', '') }}" {{ describedby(errors, "share_pct", hint=true) }}>
+        {{ field_error(errors, "share_pct") }}
+        <p class="hint" id="share_pct-hint">{{ t("La part du bien qui vous appartient : 100 si vous êtes seul propriétaire, 50 si vous l'avez acheté à deux à parts égales.") }}</p>
+      </div>
+    </div>
+  </section>
+
+  <div class="form-actions">
+    <button type="submit" class="btn btn-primary">{{ icon("check") }}{{ t("Enregistrer les modifications") if property else t("Enregistrer le bien") }}</button>
+    <a class="btn" href="/immobilier">{{ t("Annuler") }}</a>
+  </div>
+</form>
+{% endblock %}
