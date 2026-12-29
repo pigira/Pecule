@@ -444,6 +444,8 @@ ruff check . && ruff format --check .
 The tests run offline on temporary databases: Yahoo and Frankfurter are replaced
 by fakes, and the mock providers are deterministic.
 
+GitHub runs the same checks on every pull request and on `main` (`.github/workflows/ci.yml`).
+
 ## Check the live providers
 
 ```bash
