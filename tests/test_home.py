@@ -209,7 +209,7 @@ def test_three_key_figures_and_the_rest_on_demand(
     first, more = home(client).split('id="more-figures"')
     assert labels(first) == ["Valeur totale", "Gain YTD", "Gain total"]
     assert labels(more) == [
-        "Investi",
+        "Coût des titres détenus",
         "Plus-value latente",
         "Effet de change total",
         "Coûts estimés",
@@ -221,7 +221,7 @@ def test_three_key_figures_and_the_rest_on_demand(
     first, more = home(client).split('id="more-figures"')
     assert labels(first) == ["Valeur totale", "Gain YTD", "Gain total"]
     assert labels(more) == [
-        "Investi",
+        "Coût des titres détenus",
         "Plus-value latente",
         "Plus-value réalisée",
         "Performance totale",

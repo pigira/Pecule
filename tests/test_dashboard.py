@@ -112,7 +112,7 @@ def test_the_new_cards_appear_with_the_first_sale(
         "Valeur totale",
         "Gain YTD",
         "Gain total",
-        "Investi",
+        "Coût des titres détenus",
         "Plus-value latente",
         "Effet de change total",
         "Coûts estimés",
@@ -124,7 +124,7 @@ def test_the_new_cards_appear_with_the_first_sale(
         "Valeur totale",
         "Gain YTD",
         "Gain total",
-        "Investi",
+        "Coût des titres détenus",
         "Plus-value latente",
         "Plus-value réalisée",
         "Performance totale",
@@ -132,8 +132,8 @@ def test_the_new_cards_appear_with_the_first_sale(
         "Coûts estimés",
     ]
 
-    assert f"1{NNBSP}665,94{NBSP}€" in cards["Investi"]
-    assert "positions ouvertes" in cards["Investi"].lower()
+    assert f"1{NNBSP}665,94{NBSP}€" in cards["Coût des titres détenus"]
+    assert "positions ouvertes" in cards["Coût des titres détenus"].lower()
 
     realized = cards["Plus-value réalisée"]
     assert "Calculée en FIFO, ce n'est pas la plus-value imposable" in realized
@@ -159,7 +159,7 @@ def test_the_cards_with_only_closed_positions(
     sell(session, lot, {**MSFT_SALE, "quantity": "10"})
     cards = kpi_cards(client)
     assert "Effet de change total" not in cards
-    assert f">0,00{NBSP}€" in cards["Investi"]
+    assert f">0,00{NBSP}€" in cards["Coût des titres détenus"]
     # Proceeds 4 994 / 1.10 = 4 540.00, cost 3 670.64: all the performance is realized.
     for label in NEW_CARDS:
         assert f"+869,36{NBSP}€" in cards[label], label

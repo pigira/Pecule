@@ -91,7 +91,7 @@ ENGLISH: dict[str, str] = {
     "latent, réalisé et revenus": "unrealized, realized and income",
     "dont {amount} sans titre": "including {amount} with no asset",
     "Plus de chiffres": "More figures",
-    "Investi": "Invested",
+    "Coût des titres détenus": "Cost of the securities held",
     "Positions ouvertes, frais d'achat inclus": "Open positions, purchase fees included",
     "Plus-value latente": "Unrealized P/L",
     "hors revenus": "excluding income",

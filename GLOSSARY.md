@@ -75,7 +75,7 @@ The gain or loss on open Positions at today's price, counting purchase fees. Div
 _Avoid_: Latent gain, paper gain
 
 **Invested**:
-The cost of the open quantity of all Positions, purchase fees included, at the FX rates of purchase. Sold quantities are not part of it.
+The cost of the open quantity of all Positions, purchase fees included, at the FX rates of purchase. Sold quantities are not part of it. Its card is called "Coût des titres détenus" in the interface.
 _Avoid_: Total invested, capital
 
 **Total performance**:

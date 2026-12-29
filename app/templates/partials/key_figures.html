@@ -34,7 +34,7 @@
   {# `hidden`, not x-show: see the details of a position. #}
   <div class="kpis kpis-more" id="more-figures" :hidden="!$store.ui.isOpen('more-figures')" hidden>
     <article class="card kpi">
-      <h2 class="kpi-label">{{ t("Investi") }}</h2>
+      <h2 class="kpi-label">{{ t("Coût des titres détenus") }}</h2>
       <p class="kpi-value">{{ totals.cost_eur | money }}</p>
       <p class="kpi-sub">{{ t("Positions ouvertes, frais d'achat inclus") }}</p>
     </article>
