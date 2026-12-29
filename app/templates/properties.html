@@ -49,7 +49,7 @@
 {% set gone = [] %}
 {% if view.acquisition %}{% set _ = gone.append(tn(view.acquisition | length, "{count} ligne de frais d'achat", "{count} lignes de frais d'achat")) %}{% endif %}
 {% if view.works %}{% set _ = gone.append(tn(view.works | length, "{count} ligne de travaux", "{count} lignes de travaux")) %}{% endif %}
-{% if view.debt %}{% set _ = gone.append(tn(view.debt.loans | length, "{count} prêt", "{count} prêts")) %}{% endif %}
+{% if view.loans %}{% set _ = gone.append(tn(view.loans.views | length, "{count} prêt", "{count} prêts")) %}{% endif %}
 {{- t("Supprimer le bien « {name} » ?", name=name) }}{% if gone %} {{ t("Seront aussi supprimés : {rows}.", rows=gone | join(", ")) }}{% endif -%}
 {%- endmacro %}
 
@@ -105,7 +105,7 @@
     {{ cost_list(property, "acquisition", t("Frais d'achat"), view.acquisition, t("Ajouter des frais"), t("Agent immobilier, notaire, taxe d'achat, expertise… : aucun pour l'instant.")) }}
     {{ cost_list(property, "works", t("Travaux"), view.works, t("Ajouter des travaux"), t("Aucuns travaux pour l'instant.")) }}
     {{ loans_section(view) }}
-    {% if view.debt %}{{ pocket_section(view) }}{% endif %}
+    {% if view.loans %}{{ pocket_section(view) }}{% endif %}
   </article>
   {% endfor %}
   {% endif %}

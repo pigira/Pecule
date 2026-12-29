@@ -67,6 +67,10 @@ class Entry:
     loan: str = ""  # the name of the Loan, for its row and those of its changes
 
     @property
+    def loan_key(self) -> tuple[str, str]:
+        return self.name, self.loan
+
+    @property
     def is_property(self) -> bool:
         return isinstance(self.form, PropertyForm)
 
@@ -237,7 +241,7 @@ def _plan_loans(rows: list[PlannedRow], stored: dict[str, Property], names: set[
     lines: dict[tuple[str, str], int] = {}  # of the Loans seen in the file
     for row in rows:
         entry = row.entry
-        key = (entry.name, entry.loan)
+        key = entry.loan_key
         known = _stored_loan(stored, entry)
         if entry.name not in names:
             row.status = REFUSED
@@ -263,16 +267,22 @@ def _plan_loan_changes(valid: list[PlannedRow], stored: dict[str, Property]) -> 
     changes: dict[tuple[str, str], list[LoanChange | LoanChangeForm]] = {
         key: list(loan.changes) for key, loan in loans.items()
     }
+    # Their changes were meant for another schedule than the one stored.
+    differing: set[tuple[str, str]] = set()
     for row in valid:
+        key = row.entry.loan_key
         if row.entry.is_loan and row.status == NEW:
-            key = (row.entry.name, row.entry.loan)
             loans[key], changes[key] = row.entry.form, []
+        elif row.entry.is_loan and row.status == REFUSED and key in loans:
+            stored_loan = loans[key]
+            if _loan_values(stored_loan) != _loan_values(row.entry.form):
+                differing.add(key)
     left = Counter((*key, *_change_key(row)) for key, rows in changes.items() for row in rows)
     seen: set[tuple] = set()
     rows = [row for row in valid if row.entry.is_loan_change]
     for row in sorted(rows, key=lambda row: (row.entry.form.change_date, not _is_rate(row))):
         entry = row.entry
-        key = (entry.name, entry.loan)
+        key = entry.loan_key
         if key not in loans:
             row.status = REFUSED
             row.reason = t("Prêt inconnu : « {name} »", name=entry.loan)
@@ -281,6 +291,10 @@ def _plan_loan_changes(valid: list[PlannedRow], stored: dict[str, Property]) -> 
         if left[change_key] > 0:
             left[change_key] -= 1
             row.status = KNOWN
+        elif key in differing:
+            row.status = REFUSED
+            row.reason = t("La ligne de ce prêt est refusée")
+            continue
         else:
             try:
                 check_changes(loans[key], changes[key], entry.form)
@@ -361,12 +375,12 @@ def run_import(
             }
             for entry in entries:
                 if entry.is_loan:
-                    loans[entry.name, entry.loan] = new_loan(properties[entry.name], entry.form)
+                    loans[entry.loan_key] = new_loan(properties[entry.name], entry.form)
             for entry in entries:
                 if entry.is_cost:
                     new_cost(properties[entry.name], entry.form)
                 elif entry.is_loan_change:
-                    new_change(loans[entry.name, entry.loan], entry.form)
+                    new_change(loans[entry.loan_key], entry.form)
             session.commit()
         except Exception:
             session.rollback()

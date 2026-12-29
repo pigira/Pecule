@@ -11,7 +11,7 @@ from app.i18n import N_, name_key, t
 from app.models import ACQUISITION, WORKS, Loan, Property, PropertyCost
 from app.schemas import PropertyCostForm, PropertyForm
 from app.services.errors import FormError
-from app.services.loans import Debt, LoanFigures, debt_of
+from app.services.loans import LoanFigures, PropertyLoans, loans_of
 
 # Labels of models.PROPERTY_USES and COST_CATEGORIES, in the order the forms offer them.
 USE_LABELS = {
@@ -69,7 +69,7 @@ class PropertyView:
     property: Property
     acquisition: list[PropertyCost]
     works: list[PropertyCost]
-    debt: Debt | None  # None without any Loan
+    loans: PropertyLoans | None  # None without any Loan
 
     @property
     def whole(self) -> CostBreakdown:
@@ -86,16 +86,16 @@ class PropertyView:
         return None if share_pct == 100 else self.whole.share(share_pct)
 
     @property
-    def owned_debt(self) -> LoanFigures | None:
+    def owned_loans(self) -> LoanFigures | None:
         """As `owned`; None without any Loan too."""
         share_pct = self.property.share_pct
-        return None if share_pct == 100 or not self.debt else self.debt.whole.share(share_pct)
+        return None if share_pct == 100 or not self.loans else self.loans.whole.share(share_pct)
 
 
-def out_of_pocket(cost: CostBreakdown, debt: LoanFigures) -> float:
+def out_of_pocket(cost: CostBreakdown, loans: LoanFigures) -> float:
     """What the owner has paid without borrowing it, interest apart. Negative when more is still
     owed than the Property cost."""
-    return cost.total_eur - debt.borrowed_eur + debt.repaid_eur
+    return cost.total_eur - loans.borrowed_eur + loans.repaid_eur
 
 
 def all_properties(session: Session, today: date) -> list[PropertyView]:
@@ -110,7 +110,7 @@ def all_properties(session: Session, today: date) -> list[PropertyView]:
             row,
             [cost for cost in row.costs if cost.kind == ACQUISITION],
             [cost for cost in row.costs if cost.kind == WORKS],
-            debt_of(row, today),
+            loans_of(row, today),
         )
         for row in sorted(found, key=lambda row: name_key(row.name))
     ]

@@ -492,8 +492,8 @@ stop updating: Yahoo has no official API and changes without notice.
 ## Calculation rules
 
 All maths is in `app/calc.py` (pure functions, no I/O), except the gains over
-time, in `app/gains.py`, and the expected dividends, in `app/dividends.py`. Per purchase, with
-`r_buy` the FX rate at purchase and `r_now` the current one (both 1 for EUR):
+time, in `app/gains.py`, the expected dividends, in `app/dividends.py`, and the schedule of a loan, in
+`app/loans.py`. Per purchase, with `r_buy` the FX rate at purchase and `r_now` the current one (both 1 for EUR):
 
 ```
 cost_eur   = (qty * unit_price + fees) / r_buy

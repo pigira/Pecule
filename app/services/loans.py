@@ -108,15 +108,15 @@ class LoanView:
 
 
 @dataclass(frozen=True)
-class Debt:
+class PropertyLoans:
     """All the Loans of a Property."""
 
-    loans: list[LoanView]
+    views: list[LoanView]
     today: date
 
     @property
     def whole(self) -> LoanFigures:
-        each = [view.figures for view in self.loans]
+        each = [view.figures for view in self.views]
         return LoanFigures(
             sum(one.borrowed_eur for one in each),
             sum(one.outstanding_eur for one in each),
@@ -127,20 +127,20 @@ class Debt:
     @property
     def next_days(self) -> list[date]:
         """Those of the next instalments, without repetition."""
-        return sorted({view.next_line.day for view in self.loans if view.next_line})
+        return sorted({view.next_line.day for view in self.views if view.next_line})
 
     @property
     def start(self) -> date:
-        return min(view.loan.start_date for view in self.loans)
+        return min(view.loan.start_date for view in self.views)
 
     @property
     def end(self) -> date:
-        return max(view.end for view in self.loans)
+        return max(view.end for view in self.views)
 
     def outstanding_on(self, days: Iterable[date]) -> list[tuple[date, float]]:
         """The Outstanding capital of all the Loans at the end of each day."""
         steps = []
-        for view in self.loans:
+        for view in self.views:
             by_day = {view.loan.start_date: view.loan.amount_eur}
             by_day |= {row.day: row.outstanding for row in view.lines}  # the last one of a day
             steps.append((list(by_day), list(by_day.values())))
@@ -153,8 +153,8 @@ class Debt:
     @property
     def chart(self) -> dict[str, object]:
         """For `loanChart` in app.js. Days are UTC timestamps, in milliseconds."""
-        days = {view.loan.start_date for view in self.loans}
-        days |= {row.day for view in self.loans for row in view.lines}
+        days = {view.loan.start_date for view in self.views}
+        days |= {row.day for view in self.views for row in view.lines}
         if self.start <= self.today <= self.end:
             days.add(self.today)
         return {
@@ -174,11 +174,11 @@ class Debt:
         return self.outstanding_on(sorted({self.start, *year_ends, self.end}))
 
 
-def debt_of(stored: Property, today: date) -> Debt | None:
+def loans_of(stored: Property, today: date) -> PropertyLoans | None:
     """None without any Loan."""
     if not stored.loans:
         return None
-    return Debt(
+    return PropertyLoans(
         [LoanView(loan, loans.schedule(terms_of(loan)), today) for loan in stored.loans], today
     )
 
@@ -224,7 +224,7 @@ def check_changes(
         and any(row.kind == RATE_CHANGE and row.change_date == own.change_date for row in others)
     ):
         raise FormError("change_date", t("Un changement de taux existe déjà à cette date"))
-    terms = terms_of(loan, [*others, own] if own else others)
+    terms = terms_of(loan, [*others, own] if own else others)  # `own` last: see below
     problem = loans.first_problem(terms)
     if problem is None:
         return
@@ -293,7 +293,8 @@ def update_change(session: Session, stored: LoanChange, form: LoanChangeForm) ->
 
 
 def delete_change(session: Session, stored: LoanChange) -> None:
-    """Never refused. A later repayment larger than what is left then repays what is left."""
+    """Refused when a later one would no longer be possible: that one is to be deleted first."""
+    check_changes(stored.loan, [row for row in stored.loan.changes if row is not stored])
     session.delete(stored)
     session.commit()
 

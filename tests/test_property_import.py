@@ -233,8 +233,10 @@ def test_a_known_loan_with_other_values_keeps_its_own(
 ) -> None:
     importer.run(LOAN_FILE)
     text = LOAN_FILE.replace(",1200,", ",2400,") + RATE_ROW.replace("2024-06-01", "2024-07-01")
-    assert "avec d'autres valeurs" in importer.refused(importer.preview(text))[3]
-    assert importer.run(text) == 1
+    refused = importer.refused(importer.preview(text))
+    assert "avec d'autres valeurs" in refused[3]
+    assert "La ligne de ce prêt est refusée" in refused[6]  # it was meant for another schedule
+    assert importer.run(text) == 0
 
 
 def test_an_identical_early_repayment_is_flagged(importer: Importer) -> None:

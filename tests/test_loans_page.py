@@ -71,7 +71,7 @@ def chart(markup: str) -> dict:
 def test_what_has_been_repaid_for_the_whole_and_for_the_share(
     client: TestClient, small: None
 ) -> None:
-    assert table(page(client), "debt-table") == {
+    assert table(page(client), "loans-table") == {
         "Capital restant dû": ["400,00 €", "200,00 €"],
         "Capital remboursé": ["800,00 €", "400,00 €"],
         "Intérêts payés": ["20,00 €", "10,00 €"],
@@ -93,7 +93,7 @@ def test_out_of_pocket_leaves_the_interest_beside(client: TestClient, small: Non
 def test_two_loans_add_up(client: TestClient, small: None) -> None:
     other = {**SMALL, "name": "Second", "start_date": "01/03/2026", "rate_pct": "0"}
     post(client, "/properties/1/loans", {**other, "repayment_type": "interest_only"})
-    figures = table(page(client), "debt-table")
+    figures = table(page(client), "loans-table")
     assert figures["Capital restant dû"][0] == "1 600,00 €"
     assert figures["Capital remboursé"][0] == "800,00 €"
     assert figures["Intérêts payés"][0] == "20,00 €"
@@ -116,7 +116,7 @@ def test_the_chart_and_its_figures_say_the_same(client: TestClient, small: None)
     markup = page(client)
     data = chart(markup)
     assert [amount for _day, amount in data["points"]] == [1200, 800, 400, 400, 0]  # with today
-    assert data["share"] == 0.5
+    assert data["share_ratio"] == 0.5
     assert data["today"] == data["points"][3][0]
     figures = markup.split("Capital restant dû à la fin de chaque année")[1].split("</table>")[0]
     assert "15/01/2026 1 200,00 € 600,00 € 15/04/2026 0,00 € 0,00 €" in text_of(figures)
@@ -127,14 +127,14 @@ def test_a_repaid_loan_has_no_next_instalment(client: TestClient, small: None) -
     freeze_today(date(2026, 4, 15))  # the last one is paid today
     markup = page(client)
     assert "Remboursé depuis le 15/04/2026" in text_of(markup)
-    assert table(markup, "debt-table")["Prochaine échéance"][0] == "0,00 €"
-    assert table(markup, "debt-table")["Intérêts payés"][0] == "24,00 €"
+    assert table(markup, "loans-table")["Prochaine échéance"][0] == "0,00 €"
+    assert table(markup, "loans-table")["Intérêts payés"][0] == "24,00 €"
 
 
 def test_a_property_owned_in_full_shows_its_loans_once(client: TestClient, small: None) -> None:
     post(client, "/properties/1", {**FLAT, "share_pct": "100"})
     markup = page(client)
-    assert table(markup, "debt-table")["Capital restant dû"] == ["400,00 €"]
+    assert table(markup, "loans-table")["Capital restant dû"] == ["400,00 €"]
     assert table(markup, "pocket-table")["Mis de votre poche"] == ["299 600,00 €"]
 
 
@@ -163,7 +163,7 @@ def test_private_mode_hides_the_amounts_of_the_loans(client: TestClient, small: 
     markup = page(client)
     seen = re.sub(r"<script.*?</script>", "", unescape(markup), flags=re.S)
     assert "€" not in seen  # the attributes too
-    assert table(markup, "debt-table")["Capital restant dû"] == [HIDDEN, HIDDEN]
+    assert table(markup, "loans-table")["Capital restant dû"] == [HIDDEN, HIDDEN]
     assert "12 %" in text_of(markup)
 
 
@@ -200,7 +200,7 @@ def test_a_loan_is_added_edited_and_deleted(client: TestClient, flat: None) -> N
     assert re.search(r'value="constant_capital" checked', form)
     answer = post(client, "/loans/1", {**SMALL, "amount_eur": "2400"})
     assert said(answer) == "Prêt modifié : Prêt démo"
-    assert table(page(client), "debt-table")["Capital restant dû"][0] == "800,00 €"
+    assert table(page(client), "loans-table")["Capital restant dû"][0] == "800,00 €"
 
     answer = post(client, "/loans/1/delete")
     assert said(answer) == "Prêt supprimé : Prêt démo"
@@ -325,7 +325,7 @@ def test_a_recorded_change_must_stay_possible(client: TestClient, small: None) -
         answer = post(client, url, values)
         assert answer.status_code == 422, url
         assert impossible in text_of(answer.text)
-    assert table(page(client), "debt-table")["Capital remboursé"][0] == "1 200,00 €"
+    assert table(page(client), "loans-table")["Capital remboursé"][0] == "1 200,00 €"
 
 
 def test_two_loans_of_a_property_cannot_have_the_same_name(client: TestClient, small: None) -> None:
@@ -345,3 +345,22 @@ def test_what_does_not_exist_is_not_found(client: TestClient, small: None) -> No
         "/loan-changes/9/edit",
     ):
         assert client.get(url).status_code == 404, url
+
+
+def test_deleting_a_change_must_leave_the_later_ones_possible(
+    client: TestClient, small: None
+) -> None:
+    """At 24 %, 612.09 € are left on 15/04; without the change of rate, 600.76 €."""
+    terms = {"repayment_type": "constant_instalment", "months": "6", "rate_pct": "1"}
+    post(client, "/loans/1", {**SMALL, **terms})
+    post(client, "/loans/1/changes?kind=rate_change", {**RATE, "change_date": "15/02/2026"})
+    late = {**EARLY, "change_date": "15/04/2026", "amount_eur": "612,09"}
+    assert post(client, "/loans/1/changes?kind=early_repayment", late).status_code == 303
+
+    answer = post(client, "/loan-changes/1/delete")
+    assert said(answer) == (
+        "Rien n'a été supprimé. Le remboursement anticipé du 15/04/2026 ne serait plus possible."
+    )
+    assert client.get("/loan-changes/1/edit").status_code == 200
+    for change in (2, 1):  # the last one first
+        assert "supprimé : Prêt démo" in said(post(client, f"/loan-changes/{change}/delete"))

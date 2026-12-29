@@ -1,5 +1,5 @@
 {# Parts of "Immobilier": the lines of a table of amounts, and the Loans of a Property. #}
-{% from "macros.html" import icon %}
+{% from "macros.html" import icon, info_tip %}
 
 {# One line of a table of amounts: for the whole Property, then for the Ownership share. #}
 {% macro cost_line(label, whole, owned, is_total=false, signed=false) -%}
@@ -20,20 +20,20 @@
 {%- endmacro %}
 
 {# The Outstanding capital over time. The figures under it say the same without the drawing. #}
-{% macro debt_chart(view) -%}
-{% set debt, property = view.debt, view.property %}
+{% macro loans_chart(view) -%}
+{% set loans, property = view.loans, view.property %}
 {% set is_shared = property.share_pct != 100 %}
 {% set ratio = property.share_pct / 100 %}
 <div class="yearly-chart loan-chart" x-data="loanChart">
   <h4 class="yearly-title">{{ t("Capital restant dû dans le temps") }}</h4>
   <p class="history-status" x-show="!canDraw" x-cloak>{{ t("Graphique indisponible hors connexion : les chiffres sont ci-dessous.") }}</p>
   <div class="history-plot" x-show="canDraw">
-    <canvas x-ref="canvas" role="img" aria-label="{{ t("Capital restant dû pour {name}, du {start} au {end} : {amount} aujourd'hui, zéro à la fin. Les chiffres sont dans le tableau qui suit, « Voir les chiffres ».", name=property.name, start=debt.start | date_fr, end=debt.end | date_fr, amount=debt.whole.outstanding_eur | money) }}"></canvas>
+    <canvas x-ref="canvas" role="img" aria-label="{{ t("Capital restant dû pour {name}, du {start} au {end} : {amount} aujourd'hui, zéro à la fin. Les chiffres sont dans le tableau qui suit, « Voir les chiffres ».", name=property.name, start=loans.start | date_fr, end=loans.end | date_fr, amount=loans.whole.outstanding_eur | money) }}"></canvas>
   </div>
   <ul class="history-legend">
     <li><span class="line-key" style="background: var(--series-1)"></span>{{ t("Bien entier") if is_shared else t("Capital restant dû") }}</li>
     {% if is_shared %}<li><span class="line-key" style="background: var(--series-2)"></span>{{ t("Votre quote-part") }}</li>{% endif %}
-    {% if debt.start <= debt.today <= debt.end %}<li><span class="today-key"></span>{{ t("Aujourd'hui") }}</li>{% endif %}
+    {% if loans.start <= loans.today <= loans.end %}<li><span class="today-key"></span>{{ t("Aujourd'hui") }}</li>{% endif %}
   </ul>
   <details class="history-figures">
     <summary>{{ t("Voir les chiffres") }}<span class="sr-only"> – {{ t("Capital restant dû dans le temps") }}, {{ property.name }}</span></summary>
@@ -41,13 +41,13 @@
       <caption class="sr-only">{{ t("Capital restant dû à la fin de chaque année") }}</caption>
       <thead><tr><th scope="col">{{ t("Date") }}</th><th scope="col">{{ t("Bien entier") if is_shared else t("Capital restant dû") }}</th>{% if is_shared %}<th scope="col">{{ t("Votre quote-part") }}</th>{% endif %}</tr></thead>
       <tbody>
-        {% for day, amount in debt.yearly %}
+        {% for day, amount in loans.yearly %}
         <tr><th scope="row">{{ day | date_fr }}</th><td>{{ amount | money }}</td>{% if is_shared %}<td>{{ (amount * ratio) | money }}</td>{% endif %}</tr>
         {% endfor %}
       </tbody>
     </table>
   </details>
-  <script type="application/json" x-ref="data">{{ dict(debt.chart, share=ratio) | tojson }}</script>
+  <script type="application/json" x-ref="data">{{ dict(loans.chart, share_ratio=ratio) | tojson }}</script>
 </div>
 {%- endmacro %}
 
@@ -123,19 +123,19 @@
 
 {# `view`: a services.properties.PropertyView. #}
 {% macro loans_section(view) -%}
-{% set property, debt, owned = view.property, view.debt, view.owned_debt %}
+{% set property, loans, owned = view.property, view.loans, view.owned_loans %}
 <section class="property-costs" id="loans-{{ property.id }}" aria-labelledby="loans-{{ property.id }}-title">
   <div class="property-costs-head">
     <h3 id="loans-{{ property.id }}-title">{{ t("Prêts") }}</h3>
     <a class="btn btn-quiet" href="/properties/{{ property.id }}/loans/new">{{ icon("plus") }}{{ t("Ajouter un prêt") }}<span class="sr-only"> – {{ property.name }}</span></a>
   </div>
-  {% if not debt %}
+  {% if not loans %}
   <p class="card-note">{{ t("Aucun prêt pour l'instant.") }}</p>
   {% else %}
-  {% set whole = debt.whole %}
-  {% set days = debt.next_days %}
+  {% set whole = loans.whole %}
+  {% set days = loans.next_days %}
   {% set next_label %}{{ t("Prochaine échéance") }}{% if days | length == 1 %} <span class="dd-note">{{ t("le {date}", date=days[0] | date_fr) }}</span>{% elif days %} <span class="dd-note">{{ t("de chaque prêt, du {first} au {last}", first=days[0] | date_fr, last=days[-1] | date_fr) }}</span>{% endif %}{% endset %}
-  <table class="cost-table debt-table">
+  <table class="cost-table loans-table">
     <caption class="sr-only">{{ t("Prêts de {name}, aujourd'hui", name=property.name) }}</caption>
     {{ share_head(property) }}
     <tbody>
@@ -145,9 +145,9 @@
       {{ cost_line(next_label, whole.next_eur, owned.next_eur if owned else none) }}
     </tbody>
   </table>
-  <p class="card-note loan-note">{{ t("Au {date}, si chaque échéance a été payée comme prévu : {app} ne suit pas les paiements réels.", date=debt.today | date_fr, app=app_name) }}</p>
-  {{ debt_chart(view) }}
-  {% for one in debt.loans %}{{ loan_item(one) }}{% endfor %}
+  <p class="card-note loan-note">{{ t("Au {date}, si chaque échéance a été payée comme prévu : {app} ne suit pas les paiements réels.", date=loans.today | date_fr, app=app_name) }}</p>
+  {{ loans_chart(view) }}
+  {% for one in loans.views %}{{ loan_item(one) }}{% endfor %}
   {% endif %}
 </section>
 {%- endmacro %}
@@ -155,24 +155,23 @@
 {# "Mis de votre poche": the Total cost without what was borrowed and is still owed. #}
 {% macro pocket_section(view) -%}
 {% set property, cost, owned_cost = view.property, view.whole, view.owned %}
-{% set debt, owned_debt = view.debt.whole, view.owned_debt %}
-{% set paid = out_of_pocket(cost, debt) %}
+{% set loans, owned_loans = view.loans.whole, view.owned_loans %}
+{% set paid = out_of_pocket(cost, loans) %}
 <section class="property-costs" id="pocket-{{ property.id }}" aria-labelledby="pocket-{{ property.id }}-title">
-  <div class="property-costs-head"><h3 id="pocket-{{ property.id }}-title">{{ t("Mis de votre poche") }}</h3></div>
+  <div class="property-costs-head"><div class="title-tip tip-area"><h3 id="pocket-{{ property.id }}-title">{{ t("Mis de votre poche") }}</h3>{{ info_tip(t("Le coût total, moins l'argent emprunté, plus le capital déjà remboursé. Les intérêts sont le prix du prêt : ils n'y sont pas comptés.")) }}</div></div>
   <table class="cost-table pocket-table">
     <caption class="sr-only">{{ t("Mis de votre poche pour {name}", name=property.name) }}</caption>
     {{ share_head(property) }}
     <tbody>
       {{ cost_line(t("Coût total"), cost.total_eur, owned_cost.total_eur if owned_cost else none) }}
-      {{ cost_line(t("Argent emprunté"), -debt.borrowed_eur, -owned_debt.borrowed_eur if owned_debt else none) }}
-      {{ cost_line(t("Capital remboursé"), debt.repaid_eur, owned_debt.repaid_eur if owned_debt else none, signed=true) }}
-      {{ cost_line(t("Mis de votre poche"), paid, out_of_pocket(owned_cost, owned_debt) if owned_debt else none, is_total=true) }}
-      {{ cost_line(t("Intérêts payés, en plus"), debt.interest_eur, owned_debt.interest_eur if owned_debt else none) }}
+      {{ cost_line(t("Argent emprunté"), -loans.borrowed_eur, -owned_loans.borrowed_eur if owned_loans else none) }}
+      {{ cost_line(t("Capital remboursé"), loans.repaid_eur, owned_loans.repaid_eur if owned_loans else none, signed=true) }}
+      {{ cost_line(t("Mis de votre poche"), paid, out_of_pocket(owned_cost, owned_loans) if owned_loans else none, is_total=true) }}
+      {{ cost_line(t("Intérêts payés, en plus"), loans.interest_eur, owned_loans.interest_eur if owned_loans else none) }}
     </tbody>
   </table>
   {% if paid | round(2) < 0 %}
   <p class="notice loan-note">{{ icon("info") }}<span>{{ t("Ce montant est négatif : vous devez encore {amount} de plus que le coût total du bien entier. Une partie de l'argent emprunté a servi à autre chose, ou il manque ici des frais ou des travaux.", amount=(-paid) | money) }}</span></p>
   {% endif %}
-  <p class="card-note loan-note">{{ t("Le coût total, moins l'argent emprunté, plus le capital déjà remboursé. Les intérêts sont le prix du prêt : ils n'y sont pas comptés.") }}</p>
 </section>
 {%- endmacro %}

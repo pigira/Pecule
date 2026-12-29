@@ -1263,7 +1263,7 @@
           if (!this.canDraw) return;
           const styles = getComputedStyle(root);
           const color = (name) => styles.getPropertyValue(name).trim();
-          const { points, share, today } = data;
+          const { points, share_ratio: share, today } = data;
           const [start, end] = [points[0][0], points[points.length - 1][0]];
           let ticks = null;
 

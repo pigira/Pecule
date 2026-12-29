@@ -181,7 +181,10 @@ def update_change(
 def delete_change(change_id: int, session: Session = Depends(get_session)) -> RedirectResponse:
     change = _change_or_404(session, change_id)
     message, anchor = _change_message(CHANGE_DELETED, change), _anchor(change.loan)
-    loans.delete_change(session, change)
+    try:
+        loans.delete_change(session, change)
+    except FormError as exc:
+        message = t("Rien n'a été supprimé. {reason}.", reason=exc.message)
     return back_to(message, anchor)
 
 
