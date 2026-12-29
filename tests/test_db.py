@@ -674,9 +674,76 @@ def test_v10_migration_only_adds_tables(tmp_path: Path) -> None:
 
     assert {table: (columns_of(path, table), rows(path, table)) for table in tables} == before
     assert rows(path, "properties") == rows(path, "property_costs") == []
-    assert rows(path, "schema_version", "version") == [(SCHEMA_VERSION,)] == [(11,)]
+    assert rows(path, "schema_version", "version") == [(SCHEMA_VERSION,)]
     (backup,) = (tmp_path / "backups").iterdir()
     assert backup.name.startswith("old-v10-")
+    assert {table: (columns_of(backup, table), rows(backup, table)) for table in tables} == before
+
+
+# ---- version 12: the tables of the Loans and of their changes ----------------------
+
+V11_DATABASE = (
+    V10_DATABASE.replace(
+        "INSERT INTO schema_version VALUES (10,", "INSERT INTO schema_version VALUES (11,"
+    )
+    + """
+CREATE TABLE properties (
+    id INTEGER NOT NULL,
+    name VARCHAR(100) NOT NULL,
+    country VARCHAR(2) NOT NULL,
+    use VARCHAR(20) NOT NULL,
+    purchase_date DATE NOT NULL,
+    price_eur FLOAT NOT NULL,
+    share_pct FLOAT NOT NULL,
+    address VARCHAR(200),
+    created_at DATETIME NOT NULL,
+    PRIMARY KEY (id),
+    CONSTRAINT uq_properties_name UNIQUE (name),
+    CONSTRAINT ck_properties_use CHECK (use in ('main_home', 'second_home', 'rental')),
+    CONSTRAINT ck_properties_price CHECK (price_eur > 0),
+    CONSTRAINT ck_properties_share CHECK (share_pct > 0 and share_pct <= 100)
+);
+CREATE TABLE property_costs (
+    id INTEGER NOT NULL,
+    property_id INTEGER NOT NULL,
+    kind VARCHAR(20) NOT NULL,
+    category VARCHAR(40) NOT NULL,
+    cost_date DATE NOT NULL,
+    amount_eur FLOAT NOT NULL,
+    note VARCHAR(200),
+    created_at DATETIME NOT NULL,
+    PRIMARY KEY (id),
+    CONSTRAINT ck_property_costs_kind CHECK (kind in ('acquisition', 'works')),
+    CONSTRAINT ck_property_costs_amount CHECK (amount_eur > 0),
+    FOREIGN KEY(property_id) REFERENCES properties (id)
+);
+CREATE INDEX ix_property_costs_property_date ON property_costs (property_id, cost_date);
+INSERT INTO properties VALUES
+    (1, 'Flat', 'NL', 'main_home', '2024-03-01', 300000.0, 50.0, NULL, '2026-12-28 10:00:00');
+INSERT INTO property_costs VALUES
+    (1, 1, 'works', 'kitchen', '2024-06-10', 12000.0, NULL, '2026-12-28 10:00:00');
+"""
+)
+
+
+def test_v11_migration_only_adds_tables(tmp_path: Path) -> None:
+    path = old_database(tmp_path, V11_DATABASE)
+    with closing(sqlite3.connect(path)) as connection:
+        found = connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+        tables = sorted(name for (name,) in found if name != "schema_version")
+    assert len(tables) == 13
+    before = {table: (columns_of(path, table), rows(path, table)) for table in tables}
+    assert all(kept for _, kept in before.values())
+
+    engine = make_engine(f"sqlite:///{path}")
+    init_db(engine)
+    init_db(engine)  # up to date: no second backup
+
+    assert {table: (columns_of(path, table), rows(path, table)) for table in tables} == before
+    assert rows(path, "loans") == rows(path, "loan_changes") == []
+    assert rows(path, "schema_version", "version") == [(SCHEMA_VERSION,)] == [(12,)]
+    (backup,) = (tmp_path / "backups").iterdir()
+    assert backup.name.startswith("old-v11-")
     assert {table: (columns_of(backup, table), rows(backup, table)) for table in tables} == before
 
 
@@ -691,6 +758,8 @@ def test_v10_migration_only_adds_tables(tmp_path: Path) -> None:
         "unit_fees",
         "properties",
         "property_costs",
+        "loans",
+        "loan_changes",
     ],
 )
 @pytest.mark.parametrize(

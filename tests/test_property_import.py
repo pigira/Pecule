@@ -8,7 +8,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app.web import PRIVATE_COOKIE
-from tests.conftest import BASE_URL, Importer
+from tests.conftest import BASE_URL, Importer, text_of
 from tests.test_confirmations import post
 from tests.test_properties import FLAT, KITCHEN, NOTARY, breakdown, page
 from tests.test_round_trip import data_of, empty  # noqa: F401  (a fixture)
@@ -164,7 +164,7 @@ def test_the_template_is_not_imported_until_filled_in(
     assert importer.counts(preview)["Nouvelles lignes"] == 0
     assert set(importer.refused(preview).values()) == {"Ligne d'exemple du modèle"}
     assert importer.run(text) == 0
-    assert importer.run(text.replace(importer.example, "Appartement")) == 3
+    assert importer.run(text.replace(importer.example, "Appartement")) == 6
 
 
 def test_paramètres_offers_the_import_and_the_export(client: TestClient) -> None:
@@ -173,3 +173,73 @@ def test_paramètres_offers_the_import_and_the_export(client: TestClient) -> Non
         assert f'href="{address}"' in settings
     assert 'href="/export/properties.csv"' in settings
     assert "0 bien" in settings
+
+
+# ---- the Loans (GitHub issue #43) --------------------------------------------------
+
+LOAN_HEADER = HEADER.rstrip("\n") + ",loan,months,rate_pct,repayment_type,effect\n"
+LOAN_ROW = "Appartement,loan,2024-03-01,,1200,,,,,,Prêt,12,0,constant_capital,\n"
+RATE_ROW = "Appartement,rate_change,2024-06-01,,,,,,,,Prêt,,3.5,,\n"
+EARLY_ROW = "Appartement,early_repayment,2024-05-01,,500,,,,,,Prêt,,,,shorter_term\n"
+LOAN_FILE = LOAN_HEADER + FLAT_ROW.replace("\n", ",,,,,\n") + LOAN_ROW + RATE_ROW + EARLY_ROW
+
+
+def test_loans_are_imported_with_their_changes_in_any_order(
+    importer: Importer, client: TestClient
+) -> None:
+    header, *rows = LOAN_FILE.splitlines(keepends=True)
+    assert importer.run(header + "".join(reversed(rows))) == 4
+    text = text_of(page(client))
+    assert "Prêt Capital constant" in text
+    assert "Remboursement anticipé 01/05/2024 · Une durée plus courte 500,00 €" in text
+    assert importer.run(LOAN_FILE) == 0
+    assert importer.counts(importer.preview(LOAN_FILE))["Déjà présentes"] == 4
+
+
+def test_the_export_gives_the_loans_back(
+    client: TestClient,
+    importer: Importer,
+    empty: FastAPI,  # noqa: F811
+) -> None:
+    importer.run(LOAN_FILE)
+    exported = client.get("/export/properties.csv").text
+    with TestClient(empty, base_url=BASE_URL) as other:
+        assert Importer(other, "properties").run(exported) == 4
+        assert data_of(other.get("/export/properties.csv").text) == data_of(exported)
+
+
+@pytest.mark.parametrize(
+    ("row", "reason"),
+    [
+        (LOAN_ROW, "Ce prêt est déjà sur la ligne 3"),
+        (LOAN_ROW.replace("Prêt", ""), "loan : Nom requis"),
+        (LOAN_ROW.replace("Prêt,12", "B,0"), "months : Un nombre entier de mois"),
+        (LOAN_ROW.replace("Appartement", "X"), "Bien inconnu : « X »"),
+        (RATE_ROW.replace("Prêt", "B"), "Prêt inconnu : « B »"),
+        (RATE_ROW.replace("3.5", "4"), "Un changement de taux existe déjà à cette date"),
+        (RATE_ROW.replace("2024-06", "2024-03"), "Entre le début du prêt"),
+        (EARLY_ROW.replace("500", "501"), "Dépasse le capital restant dû à cette date"),
+        (EARLY_ROW.replace("shorter_term", "gift"), "effect : Valeur invalide"),
+    ],
+)
+def test_a_refused_row_of_a_loan_says_why(importer: Importer, row: str, reason: str) -> None:
+    refused = importer.refused(importer.preview(LOAN_FILE + row))
+    assert refused.keys() == {6}
+    assert reason in refused[6]
+
+
+def test_a_known_loan_with_other_values_keeps_its_own(
+    importer: Importer, client: TestClient
+) -> None:
+    importer.run(LOAN_FILE)
+    text = LOAN_FILE.replace(",1200,", ",2400,") + RATE_ROW.replace("2024-06-01", "2024-07-01")
+    refused = importer.refused(importer.preview(text))
+    assert "avec d'autres valeurs" in refused[3]
+    assert "La ligne de ce prêt est refusée" in refused[6]  # it was meant for another schedule
+    assert importer.run(text) == 0
+
+
+def test_an_identical_early_repayment_is_flagged(importer: Importer) -> None:
+    text = (LOAN_FILE + EARLY_ROW).replace(",500,", ",50,")
+    assert importer.preview(text).count("Identique à une autre ligne du fichier") == 1
+    assert importer.run(text) == 5

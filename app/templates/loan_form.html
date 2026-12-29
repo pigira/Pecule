@@ -1,0 +1,72 @@
+{# A Loan of a Property. #}
+{% extends "base.html" %}
+{% from "macros.html" import icon, date_field, describedby, field_error, language_field %}
+{% set page_title = t("Modifier un prêt") if loan else t("Ajouter un prêt") %}
+{% block title %}{{ page_title }}{% endblock %}
+{% block heading %}{{ page_title }}{% endblock %}
+
+{% block content %}
+<form class="lot-form" method="post" novalidate
+      action="{{ '/loans/%d' | format(loan.id) if loan else '/properties/%d/loans' | format(property.id) }}"
+      x-data='dateForm({{ values.get("start_date", "") | tojson }})'>
+  {{ language_field() }}
+  {% if errors %}
+  <p class="flash flash-error" role="alert">{{ icon("alert") }}{{ errors.form or t("Rien n'a été enregistré : corrigez les champs signalés ci-dessous.") }}</p>
+  {% endif %}
+
+  <section class="card form-section" aria-labelledby="loan-section-title">
+    <header class="card-header">
+      <h2 id="loan-section-title" class="card-title">{{ property.name }}</h2>
+      <p class="card-note">{{ t("Indiquez le montant pour le bien entier : votre quote-part est calculée.") }}</p>
+    </header>
+    <div class="form-grid">
+      <div class="field">
+        <label for="name">{{ t("Nom") }}</label>
+        <input id="name" name="name" type="text" maxlength="100" autocomplete="off"
+               placeholder="{{ t("ex. Prêt principal") }}" value="{{ values.get('name', '') }}" {{ describedby(errors, "name") }}>
+        {{ field_error(errors, "name") }}
+      </div>
+      <div class="field">
+        <label for="amount_eur">{{ t("Montant emprunté") }} <span class="label-note">€</span></label>
+        <input id="amount_eur" name="amount_eur" type="text" inputmode="decimal" autocomplete="off"
+               value="{{ values.get('amount_eur', '') }}" {{ describedby(errors, "amount_eur") }}>
+        {{ field_error(errors, "amount_eur") }}
+      </div>
+      <div class="field">
+        <label for="rate_pct">{{ t("Taux annuel") }} <span class="label-note">%</span></label>
+        <input id="rate_pct" name="rate_pct" type="text" inputmode="decimal" autocomplete="off"
+               value="{{ values.get('rate_pct', '') }}" {{ describedby(errors, "rate_pct", hint=true) }}>
+        {{ field_error(errors, "rate_pct") }}
+        <p class="hint" id="rate_pct-hint">{{ t("Celui du début. Un changement de taux s'ajoute ensuite, à sa date.") }}</p>
+      </div>
+      <div class="field">
+        <label for="months">{{ t("Durée") }} <span class="label-note">{{ t("en mois") }}</span></label>
+        <input id="months" name="months" type="text" inputmode="numeric" autocomplete="off"
+               value="{{ values.get('months', '') }}" {{ describedby(errors, "months", hint=true) }}>
+        {{ field_error(errors, "months") }}
+        <p class="hint" id="months-hint">{{ t("240 pour 20 ans, 360 pour 30 ans.") }}</p>
+      </div>
+      <div class="field-wide loan-start">
+        {{ date_field(errors, t("Date de début"), t("Choisir la date de début dans un calendrier"), today_iso, name="start_date") }}
+        <p class="hint">{{ t("La première échéance tombe un mois plus tard, puis le même jour chaque mois.") }}</p>
+      </div>
+      <fieldset class="field-wide choice-cards" {{ describedby(errors, "repayment_type") }}>
+        <legend>{{ t("Type de remboursement") }}</legend>
+        {% for code, label in repayment_labels.items() %}
+        <label class="choice-card">
+          <input type="radio" name="repayment_type" value="{{ code }}"{% if values.get("repayment_type") == code %} checked{% endif %}>
+          <span><strong>{{ t(label) }}</strong> <i class="label-note" lang="nl">{{ dutch_names[code] }}</i>
+            <span class="hint">{{ t(repayment_notes[code]) }}</span></span>
+        </label>
+        {% endfor %}
+        {{ field_error(errors, "repayment_type") }}
+      </fieldset>
+    </div>
+  </section>
+
+  <div class="form-actions">
+    <button type="submit" class="btn btn-primary">{{ icon("check") }}{{ t("Enregistrer les modifications") if loan else t("Enregistrer le prêt") }}</button>
+    <a class="btn" href="/immobilier#{{ 'loan-%d' | format(loan.id) if loan else 'loans-%d' | format(property.id) }}">{{ t("Annuler") }}</a>
+  </div>
+</form>
+{% endblock %}

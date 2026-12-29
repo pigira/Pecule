@@ -24,7 +24,16 @@ from app.calc import EUR
 from app.countries import COUNTRIES, OTHER
 from app.i18n import is_english, t
 from app.isin import is_valid_isin, normalize_isin
-from app.models import COST_CATEGORIES, ENVELOPE_TYPES, ORIGINS, PROPERTY_USES
+from app.loans import EFFECTS, LOWER_INSTALMENT, MAX_MONTHS, REPAYMENT_TYPES
+from app.models import (
+    COST_CATEGORIES,
+    EARLY_REPAYMENT,
+    ENVELOPE_TYPES,
+    LOAN_CHANGE_KINDS,
+    ORIGINS,
+    PROPERTY_USES,
+    RATE_CHANGE,
+)
 from app.providers.base import is_iso_currency, parse_currency_input
 
 # fx_source values that mean "the rate came from a provider and was not edited".
@@ -116,6 +125,26 @@ def one_line(value: Any, limit: int) -> str:
 def property_name(value: Any) -> str:
     """The name of a Property, in its form and in the rows of its costs in a CSV file."""
     return one_line(value, 100)
+
+
+def loan_name(value: Any) -> str:
+    """The name of a Loan, in its form and in the rows of a CSV file."""
+    return one_line(value, 100)
+
+
+def check_cents(value: float) -> float:
+    """An amount of a Loan, above zero once rounded: its schedule counts in cents."""
+    return check_positive(round(value, 2))
+
+
+def parse_months(value: Any) -> Any:
+    """The term of a Loan."""
+    months = parse_decimal(value)
+    if months is None:
+        return None
+    if months != int(months) or not 1 <= months <= MAX_MONTHS:
+        raise ValueError(t("Un nombre entier de mois, de 1 à {max}", max=MAX_MONTHS))
+    return int(months)
 
 
 def check_country(value: Any) -> str | None:
@@ -571,6 +600,81 @@ class PropertyCostForm(BaseModel):
     @classmethod
     def _note(cls, value: Any) -> str | None:
         return one_line(value, 200) or None
+
+
+class LoanForm(BaseModel):
+    """A Loan. Its amount is for the whole Property, whatever the Ownership share."""
+
+    name: str
+    amount_eur: RequiredDecimal
+    start_date: DateInput
+    months: Annotated[int, BeforeValidator(parse_months)]
+    rate_pct: RequiredDecimal
+    repayment_type: Literal[REPAYMENT_TYPES]
+
+    @field_validator("name", mode="before")
+    @classmethod
+    def _check_name(cls, value: Any) -> str:
+        name = loan_name(value)
+        if not name:
+            raise ValueError(t("Nom requis"))
+        return name
+
+    @field_validator("amount_eur")
+    @classmethod
+    def _amount(cls, value: float) -> float:
+        return check_cents(value)
+
+    @field_validator("start_date")
+    @classmethod
+    def _not_in_future(cls, value: date, info: ValidationInfo) -> date:
+        if is_in_future(value, info):
+            raise ValueError(t("La date ne peut pas être dans le futur"))
+        return value
+
+    @field_validator("rate_pct")
+    @classmethod
+    def _rate(cls, value: float) -> float:
+        return check_percentage(value)
+
+
+class LoanChangeForm(BaseModel):
+    """A new rate of a Loan, or an early repayment (`kind`). It may be planned: its date may be in
+    the future, within the term of the Loan (services/loans.py)."""
+
+    kind: Literal[LOAN_CHANGE_KINDS]
+    change_date: DateInput
+    rate_pct: OptionalDecimal = Field(default=None, validate_default=True)
+    amount_eur: OptionalDecimal = Field(default=None, validate_default=True)
+    effect: str | None = Field(default=None, validate_default=True)
+
+    @field_validator("rate_pct")
+    @classmethod
+    def _rate(cls, value: float | None, info: ValidationInfo) -> float | None:
+        if info.data.get("kind") != RATE_CHANGE:
+            return None
+        if value is None:
+            raise ValueError(t("Valeur invalide ou manquante"))
+        return check_percentage(value)
+
+    @field_validator("amount_eur")
+    @classmethod
+    def _amount(cls, value: float | None, info: ValidationInfo) -> float | None:
+        if info.data.get("kind") != EARLY_REPAYMENT:
+            return None
+        if value is None:
+            raise ValueError(t("Valeur invalide ou manquante"))
+        return check_cents(value)
+
+    @field_validator("effect")
+    @classmethod
+    def _effect(cls, value: str | None, info: ValidationInfo) -> str | None:
+        """Empty: a lower instalment, the only effect on an interest-only Loan."""
+        if info.data.get("kind") != EARLY_REPAYMENT:
+            return None
+        if value and value not in EFFECTS:
+            raise ValueError(t("Valeur invalide ou manquante"))
+        return value or LOWER_INSTALMENT
 
 
 class TaxDetailsForm(BaseModel):

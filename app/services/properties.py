@@ -1,15 +1,17 @@
-"""Properties ("biens"): what each one cost, with its Acquisition costs and its Works. Apart from
-the portfolio: nothing here is read by its figures."""
+"""Properties ("biens"): what each one cost, with its Acquisition costs and its Works, and how its
+Loans pay for it. Apart from the portfolio: nothing here is read by its figures."""
 
 from dataclasses import dataclass
+from datetime import date
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from app.i18n import N_, name_key, t
-from app.models import ACQUISITION, WORKS, Property, PropertyCost
+from app.models import ACQUISITION, WORKS, Loan, Property, PropertyCost
 from app.schemas import PropertyCostForm, PropertyForm
 from app.services.errors import FormError
+from app.services.loans import LoanFigures, PropertyLoans, loans_of
 
 # Labels of models.PROPERTY_USES and COST_CATEGORIES, in the order the forms offer them.
 USE_LABELS = {
@@ -67,6 +69,7 @@ class PropertyView:
     property: Property
     acquisition: list[PropertyCost]
     works: list[PropertyCost]
+    loans: PropertyLoans | None  # None without any Loan
 
     @property
     def whole(self) -> CostBreakdown:
@@ -82,15 +85,32 @@ class PropertyView:
         share_pct = self.property.share_pct
         return None if share_pct == 100 else self.whole.share(share_pct)
 
+    @property
+    def owned_loans(self) -> LoanFigures | None:
+        """As `owned`; None without any Loan too."""
+        share_pct = self.property.share_pct
+        return None if share_pct == 100 or not self.loans else self.loans.whole.share(share_pct)
 
-def all_properties(session: Session) -> list[PropertyView]:
+
+def out_of_pocket(cost: CostBreakdown, loans: LoanFigures) -> float:
+    """What the owner has paid without borrowing it, interest apart. Negative when more is still
+    owed than the Property cost."""
+    return cost.total_eur - loans.borrowed_eur + loans.repaid_eur
+
+
+def all_properties(session: Session, today: date) -> list[PropertyView]:
     """By name."""
-    found = session.scalars(select(Property).options(selectinload(Property.costs)))
+    found = session.scalars(
+        select(Property).options(
+            selectinload(Property.costs), selectinload(Property.loans).selectinload(Loan.changes)
+        )
+    )
     return [
         PropertyView(
             row,
             [cost for cost in row.costs if cost.kind == ACQUISITION],
             [cost for cost in row.costs if cost.kind == WORKS],
+            loans_of(row, today),
         )
         for row in sorted(found, key=lambda row: name_key(row.name))
     ]
@@ -112,7 +132,7 @@ def update_property(session: Session, stored: Property, form: PropertyForm) -> N
 
 
 def delete_property(session: Session, stored: Property) -> None:
-    """With its Acquisition costs and its Works."""
+    """With its Acquisition costs, its Works and its Loans."""
     session.delete(stored)
     session.commit()
 

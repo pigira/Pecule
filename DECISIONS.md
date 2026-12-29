@@ -502,3 +502,19 @@ GitHub issue #42.
 | 298 | That Pécule does not know the current value is written once at the top of the page, not behind an "i" as in 290. | The issue asks the page to say so. Taking the Total cost for a value is the mistake to avoid. |
 | 299 | One CSV file holds the Properties and their costs, told apart by `type`, like the transactions (#266, #273). A Property whose name is taken is refused when it differs (#188), but still receives the costs of the file that it lacks. Identical costs are counted (#263); each extra copy is flagged, since these rows have no id. | A cost makes no sense without its Property: two files would have to be imported in order. |
 | 300 | On a phone, "Ajouter un achat" is "Ajouter" in the navigation; a screen reader still says it in full. | Six links do not fit on a line of 390 px: "Paramètres" was cut. |
+
+## Loans of a Property
+
+GitHub issue #43.
+
+| # | Decision | Why |
+|---|---|---|
+| 301 | The Loans are in two tables, `loans` and `loan_changes` (changes of rate and Early repayments). The migration to version 12 only adds them. The schedule is worked out on every read (`app/loans.py`), in exact fractions rounded to the cent. | The issue wants only what was typed to be stored. Floats would miss a cent on an amount that ends in half a cent. |
+| 302 | Interest is a twelfth of the yearly rate per month, whatever its number of days. The first instalment falls one month after the start, then on the same day, or on the last day of a shorter month. The last instalment takes the rounding. | It is how the schedule of a mortgage is usually written, and it ends at exactly zero. |
+| 303 | A change on the day of an instalment counts after it. Between two instalments, the interest of that month is counted by days; its instalment stays the same, and the next one is worked out again. | A bank does not change an instalment already announced. Ignoring the days would be wrong by up to a month of interest on the amount repaid. |
+| 304 | A change must fall between the start and the end of the Loan, both excluded, but may be in the future, unlike the other dates (295). An Early repayment cannot exceed the Outstanding capital. What would make a recorded change impossible is refused, with its date, and so is deleting a change that a later one depends on. | The end of a fixed rate is known years ahead. The rule for refusals is that of 274, except for deletions: a recorded repayment larger than what is left would block any later edit of the Loan, and its import. The last change can always be deleted. |
+| 305 | An interest-only Loan offers no choice after an Early repayment: its interest falls. | Its capital is repaid at the end, so there is no instalment to keep for a shorter term. |
+| 306 | "Prochaine échéance" adds up the next instalment of each Loan, with its date or the range of their dates. | Two Loans on different days are still two amounts to pay within the month. |
+| 307 | The term is typed in months, 600 at most, with the usual ones as an example. | A Loan taken over from another one rarely has a whole number of years. |
+| 308 | The chart is in steps, with a dot for today. Its text equivalent is a table with the end of each year. | The Outstanding capital only changes on the day of a payment. The full schedule of each Loan is beside it. |
+| 309 | The Loans are in the CSV file of the Properties, as three more values of `type` and five columns at the end. Their rows are checked against the schedule, the oldest first. When the row of a Loan is refused because a stored one differs, its new changes are refused too, unlike the costs of 299. | The issue does not ask for it, but the export is described as a backup that rebuilds everything. |

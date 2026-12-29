@@ -1487,4 +1487,31 @@ input[type="file"] { max-width: 100%; }
 .property-cost { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .property-amount { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .property :is(.envelope-item, .property-header) .actions { flex: none; margin: 0; padding: 0; border: 0; }
+.cost-table .dd-note { display: block; font-size: 0.75rem; font-weight: 400; }
+.loan-note { margin-top: 10px; }
+.loan-chart { margin: 20px 0 4px; }
+.today-key { display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: var(--series-1); vertical-align: 1px; }
+.loan { margin-top: 16px; padding: 14px 16px; border: 1px solid var(--border); border-radius: var(--radius-small); scroll-margin-top: 90px; }
+.loan .property-header { margin-bottom: 8px; }
+.loan h4 { margin: 0; font-size: 0.9375rem; font-weight: 600; }
+/* On a phone, the buttons go under the amount rather than cut the words. */
+.loan-changes .envelope-item { flex-wrap: wrap; }
+.loan-changes .property-cost { flex-basis: 150px; }
+.property .loan-changes .envelope-item .actions { margin-left: auto; }
+.loan-links { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px 8px; }
+.loan-links > .fold[open] { flex: 1 0 100%; min-width: 0; }
+.loan-schedule { position: relative; max-height: 420px; margin-top: 8px; overflow: auto; }
+.loan-schedule table { margin-top: 0; }
+.loan-schedule thead th { position: sticky; top: 0; z-index: 1; background: var(--surface); }
+.loan-schedule th:first-child { position: sticky; left: 0; background: var(--surface); }
+.loan-schedule thead th:first-child { z-index: 2; }
+.loan-schedule .dd-note { display: block; white-space: normal; }
+.loan-start { display: flex; flex-direction: column; gap: 6px; }
+.choice-cards { display: grid; gap: 8px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.choice-cards legend { margin-bottom: 8px; padding: 0; font-weight: 550; font-size: 0.875rem; }
+.choice-card { display: flex; align-items: flex-start; gap: 12px; padding: 10px 14px; border: 1px solid var(--input-border); border-radius: var(--radius-small); cursor: pointer; }
+.choice-card:has(input:checked) { border-color: var(--focus); background: var(--surface-raised); }
+.choice-card:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
+.choice-card input { flex: none; width: 18px; height: 18px; margin-top: 2px; accent-color: var(--btn-primary); }
+.choice-card .hint { display: block; margin-top: 2px; }
 .empty-icon { width: 72px; height: 72px; color: var(--series-1); stroke-width: 1.25; }

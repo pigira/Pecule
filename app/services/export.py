@@ -10,9 +10,12 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.models import (
+    LOAN,
     PURCHASE,
     Asset,
     Envelope,
+    Loan,
+    LoanChange,
     PriceHistory,
     Property,
     RecordedSplit,
@@ -213,15 +216,28 @@ PROPERTY_COLUMNS = [
     "share_pct",
     "address",
     "created_at",
+    # Added later, for the Loans: last, so older exports keep their columns.
+    "loan",  # its name
+    "months",
+    "rate_pct",
+    "repayment_type",
+    "effect",  # of an early repayment
 ]
 
 
 def properties_csv(session: Session) -> str:
-    """Each Property, followed by its Acquisition costs and its Works."""
+    """Each Property, followed by its Acquisition costs, its Works and its Loans, each with its
+    changes of rate and its early repayments."""
     buffer = io.StringIO()
     writer = csv.DictWriter(buffer, PROPERTY_COLUMNS, restval="", lineterminator="\n")
     writer.writeheader()
-    properties = select(Property).options(selectinload(Property.costs)).order_by(Property.id)
+    properties = (
+        select(Property)
+        .options(
+            selectinload(Property.costs), selectinload(Property.loans).selectinload(Loan.changes)
+        )
+        .order_by(Property.id)
+    )
     for row in session.scalars(properties):
         writer.writerow(
             {
@@ -248,4 +264,34 @@ def properties_csv(session: Session) -> str:
                     "created_at": cost.created_at.isoformat(timespec="seconds"),
                 }
             )
+        for loan in row.loans:
+            writer.writerow(_loan_cells(loan))
+            writer.writerows(_loan_change_cells(change) for change in loan.changes)
     return buffer.getvalue()
+
+
+def _loan_cells(loan: Loan) -> dict[str, object]:
+    return {
+        "name": loan.property.name,
+        "type": LOAN,
+        "date": loan.start_date.isoformat(),
+        "amount_eur": plain_number(loan.amount_eur),
+        "created_at": loan.created_at.isoformat(timespec="seconds"),
+        "loan": loan.name,
+        "months": loan.months,
+        "rate_pct": plain_number(loan.rate_pct),
+        "repayment_type": loan.repayment_type,
+    }
+
+
+def _loan_change_cells(change: LoanChange) -> dict[str, object]:
+    return {
+        "name": change.loan.property.name,
+        "type": change.kind,
+        "date": change.change_date.isoformat(),
+        "amount_eur": plain_number(change.amount_eur),
+        "created_at": change.created_at.isoformat(timespec="seconds"),
+        "loan": change.loan.name,
+        "rate_pct": plain_number(change.rate_pct),
+        "effect": change.effect or "",
+    }

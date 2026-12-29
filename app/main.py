@@ -17,6 +17,7 @@ from app.routers import (
     fragments,
     imports,
     income,
+    loans,
     lots,
     pages,
     properties,
@@ -70,6 +71,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(imports.router)
     app.include_router(tax.router)
     app.include_router(properties.router)
+    app.include_router(loans.router)
     app.include_router(settings_pages.router)
     app.include_router(fragments.router)
     return app

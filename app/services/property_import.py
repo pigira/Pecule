@@ -1,10 +1,10 @@
-"""Importing Properties, their Acquisition costs and their Works: what each row of the file would
-become (the plan, shown as a preview, which writes nothing), then saving it. Works like
-envelope_import.py for the Properties, whose names are unique, and like transaction_import.py
-for the rest: identical rows are counted.
+"""Importing Properties, their Acquisition costs, their Works and their Loans: what each row of the
+file would become (the plan, shown as a preview, which writes nothing), then saving it. Works like
+envelope_import.py for the Properties and the Loans, whose names are unique, and like
+transaction_import.py for the rest: identical rows are counted.
 
-One file for the three kinds of row: `type` tells them apart, and `name` is always that of the
-Property."""
+One file for every kind of row: `type` tells them apart, `name` is always that of the Property,
+and `loan` that of the Loan."""
 
 import hashlib
 from collections import Counter
@@ -18,15 +18,41 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.config import Settings
 from app.i18n import t
-from app.models import COST_CATEGORIES, PURCHASE, Property, PropertyCost
-from app.schemas import PropertyCostForm, PropertyForm, property_name
+from app.models import (
+    COST_CATEGORIES,
+    LOAN,
+    LOAN_CHANGE_KINDS,
+    PURCHASE,
+    RATE_CHANGE,
+    Loan,
+    LoanChange,
+    Property,
+    PropertyCost,
+)
+from app.schemas import (
+    LoanChangeForm,
+    LoanForm,
+    PropertyCostForm,
+    PropertyForm,
+    loan_name,
+    property_name,
+)
 from app.services.csv_file import Cells, FileRow, read_rows, why_invalid
+from app.services.errors import FormError
+from app.services.loans import check_changes, new_change, new_loan
 from app.services.properties import new_cost, new_property
 from app.timeutil import local_today
 
 REQUIRED_COLUMNS = ["name", "type", "date", "amount_eur"]
 # The columns that do not have the name of their field.
-COLUMNS = {"purchase_date": "date", "cost_date": "date", "price_eur": "amount_eur"}
+COLUMNS = {
+    "purchase_date": "date",
+    "cost_date": "date",
+    "start_date": "date",
+    "change_date": "date",
+    "price_eur": "amount_eur",
+}
+LOAN_COLUMNS = {**COLUMNS, "name": "loan"}  # `name` is that of the Property
 
 # What becomes of a row.
 NEW = "new"
@@ -37,11 +63,28 @@ REFUSED = "refused"
 @dataclass(frozen=True)
 class Entry:
     name: str  # of the Property
-    form: PropertyForm | PropertyCostForm
+    form: PropertyForm | PropertyCostForm | LoanForm | LoanChangeForm
+    loan: str = ""  # the name of the Loan, for its row and those of its changes
+
+    @property
+    def loan_key(self) -> tuple[str, str]:
+        return self.name, self.loan
 
     @property
     def is_property(self) -> bool:
         return isinstance(self.form, PropertyForm)
+
+    @property
+    def is_loan(self) -> bool:
+        return isinstance(self.form, LoanForm)
+
+    @property
+    def is_loan_change(self) -> bool:
+        return isinstance(self.form, LoanChangeForm)
+
+    @property
+    def is_cost(self) -> bool:
+        return isinstance(self.form, PropertyCostForm)
 
 
 @dataclass
@@ -87,19 +130,25 @@ def plan_import(session: Session, settings: Settings, text: str) -> ImportPlan:
     names = stored.keys() | {
         row.entry.name for row in valid if row.entry.is_property and row.status == NEW
     }
-    _plan_costs([row for row in valid if not row.entry.is_property], stored, names)
+    _plan_costs([row for row in valid if row.entry.is_cost], stored, names)
+    _plan_loans([row for row in valid if row.entry.is_loan], stored, names)
+    _plan_loan_changes(valid, stored)
     return ImportPlan(planned)
 
 
 def _stored(session: Session) -> dict[str, Property]:
-    found = session.scalars(select(Property).options(selectinload(Property.costs)))
+    found = session.scalars(
+        select(Property).options(
+            selectinload(Property.costs), selectinload(Property.loans).selectinload(Loan.changes)
+        )
+    )
     return {row.name: row for row in found}
 
 
 def _entry(cells: Cells, today: date) -> Entry:
     """Raises ValueError, with a message to show, when the row is invalid."""
     name, kind = property_name(cells.text("name")), cells.text("type").lower()
-    model: type[PropertyForm] | type[PropertyCostForm]
+    loan, columns = "", COLUMNS
     if kind == PURCHASE:
         model = PropertyForm
         values = {
@@ -119,13 +168,34 @@ def _entry(cells: Cells, today: date) -> Entry:
             "amount_eur": cells.real("amount_eur"),
             "note": cells.text("note"),
         }
+    elif kind == LOAN:
+        model, columns = LoanForm, LOAN_COLUMNS
+        loan = loan_name(cells.text("loan"))
+        values = {
+            "name": loan,
+            "amount_eur": cells.real("amount_eur"),
+            "start_date": cells.day("date"),
+            "months": cells.real("months"),
+            "rate_pct": cells.real("rate_pct"),
+            "repayment_type": cells.text("repayment_type").lower(),
+        }
+    elif kind in LOAN_CHANGE_KINDS:
+        model = LoanChangeForm
+        loan = loan_name(cells.text("loan"))
+        values = {
+            "kind": kind,
+            "change_date": cells.day("date"),
+            "rate_pct": cells.real("rate_pct"),
+            "amount_eur": cells.real("amount_eur"),
+            "effect": cells.text("effect").lower(),
+        }
     else:
         raise ValueError(t("Type inconnu : « {type} »", type=kind[:20]))
     try:
         form = model.model_validate({"name": name, **values}, context={"today": today})
     except ValidationError as exc:
-        raise ValueError(why_invalid(exc, COLUMNS)) from None
-    return Entry(name, form)
+        raise ValueError(why_invalid(exc, columns)) from None
+    return Entry(name, form, loan)
 
 
 def _plan_properties(rows: list[PlannedRow], stored: dict[str, Property]) -> None:
@@ -162,21 +232,113 @@ def _plan_costs(rows: list[PlannedRow], stored: dict[str, Property], names: set[
             left[key] -= 1
             row.status = KNOWN
         elif key in seen:
-            row.warnings.append(
-                t(
-                    "Identique à une autre ligne du fichier : "
-                    "vérifiez qu'elle n'a pas été copiée par erreur"
-                )
-            )
+            row.warnings.append(_copy_warning())
         seen.add(key)
+
+
+def _plan_loans(rows: list[PlannedRow], stored: dict[str, Property], names: set[str]) -> None:
+    """As the Properties, within each of them."""
+    lines: dict[tuple[str, str], int] = {}  # of the Loans seen in the file
+    for row in rows:
+        entry = row.entry
+        key = entry.loan_key
+        known = _stored_loan(stored, entry)
+        if entry.name not in names:
+            row.status = REFUSED
+            row.reason = t("Bien inconnu : « {name} »", name=entry.name)
+            continue
+        if key in lines:
+            row.status = REFUSED
+            row.reason = t("Ce prêt est déjà sur la ligne {line}", line=lines[key])
+        elif known is not None and _loan_values(known) == _loan_values(entry.form):
+            row.status = KNOWN
+        elif known is not None:
+            row.status = REFUSED
+            row.reason = t("Un prêt de ce bien porte déjà ce nom, avec d'autres valeurs")
+        lines.setdefault(key, row.row.line)
+
+
+def _plan_loan_changes(valid: list[PlannedRow], stored: dict[str, Property]) -> None:
+    """Counted as the costs, then checked against the schedule, the oldest first: an early
+    repayment depends on those before it."""
+    loans: dict[tuple[str, str], Loan | LoanForm] = {
+        (name, loan.name): loan for name, known in stored.items() for loan in known.loans
+    }
+    changes: dict[tuple[str, str], list[LoanChange | LoanChangeForm]] = {
+        key: list(loan.changes) for key, loan in loans.items()
+    }
+    # Their changes were meant for another schedule than the one stored.
+    differing: set[tuple[str, str]] = set()
+    for row in valid:
+        key = row.entry.loan_key
+        if row.entry.is_loan and row.status == NEW:
+            loans[key], changes[key] = row.entry.form, []
+        elif row.entry.is_loan and row.status == REFUSED and key in loans:
+            stored_loan = loans[key]
+            if _loan_values(stored_loan) != _loan_values(row.entry.form):
+                differing.add(key)
+    left = Counter((*key, *_change_key(row)) for key, rows in changes.items() for row in rows)
+    seen: set[tuple] = set()
+    rows = [row for row in valid if row.entry.is_loan_change]
+    for row in sorted(rows, key=lambda row: (row.entry.form.change_date, not _is_rate(row))):
+        entry = row.entry
+        key = entry.loan_key
+        if key not in loans:
+            row.status = REFUSED
+            row.reason = t("Prêt inconnu : « {name} »", name=entry.loan)
+            continue
+        change_key = (*key, *_change_key(entry.form))
+        if left[change_key] > 0:
+            left[change_key] -= 1
+            row.status = KNOWN
+        elif key in differing:
+            row.status = REFUSED
+            row.reason = t("La ligne de ce prêt est refusée")
+            continue
+        else:
+            try:
+                check_changes(loans[key], changes[key], entry.form)
+            except FormError as exc:
+                row.status, row.reason = REFUSED, exc.message
+                if exc.field == "amount_eur":  # without the amount: the Private mode hides it
+                    row.reason = t("Dépasse le capital restant dû à cette date")
+                continue
+            changes[key].append(entry.form)
+            if change_key in seen:
+                row.warnings.append(_copy_warning())
+        seen.add(change_key)
+
+
+def _is_rate(row: PlannedRow) -> bool:
+    return row.entry.form.kind == RATE_CHANGE
+
+
+def _copy_warning() -> str:
+    return t(
+        "Identique à une autre ligne du fichier : vérifiez qu'elle n'a pas été copiée par erreur"
+    )
+
+
+def _stored_loan(stored: dict[str, Property], entry: Entry) -> Loan | None:
+    known = stored.get(entry.name)
+    loans = known.loans if known else []
+    return next((loan for loan in loans if loan.name == entry.loan), None)
 
 
 def _values(row: Property | PropertyForm) -> list[object]:
     return [_rounded(getattr(row, name)) for name in PropertyForm.model_fields]
 
 
+def _loan_values(row: Loan | LoanForm) -> list[object]:
+    return [_rounded(getattr(row, name)) for name in LoanForm.model_fields]
+
+
 def _cost_key(row: PropertyCost | PropertyCostForm) -> tuple:
     return tuple(_rounded(getattr(row, name)) for name in PropertyCostForm.model_fields)
+
+
+def _change_key(row: LoanChange | LoanChangeForm) -> tuple:
+    return tuple(_rounded(getattr(row, name)) for name in LoanChangeForm.model_fields)
 
 
 def _rounded(value: object) -> object:
@@ -201,14 +363,24 @@ def run_import(
         try:
             properties = _stored(session)
             entries = [row.entry for row in plan.to_import]
-            # The Properties first: their costs may come before them in the file.
+            # The Properties first, then the Loans: their rows may come before them in the file.
             for entry in entries:
                 if entry.is_property:
                     properties[entry.name] = new_property(entry.form)
                     session.add(properties[entry.name])
+            loans = {
+                (name, loan.name): loan
+                for name, known in properties.items()
+                for loan in known.loans
+            }
             for entry in entries:
-                if not entry.is_property:
+                if entry.is_loan:
+                    loans[entry.loan_key] = new_loan(properties[entry.name], entry.form)
+            for entry in entries:
+                if entry.is_cost:
                     new_cost(properties[entry.name], entry.form)
+                elif entry.is_loan_change:
+                    new_change(loans[entry.loan_key], entry.form)
             session.commit()
         except Exception:
             session.rollback()

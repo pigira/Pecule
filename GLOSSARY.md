@@ -242,6 +242,14 @@ _Avoid_: Mortgage, credit
 How a Loan is paid back: constant instalments (the interest falls while the capital repaid rises), constant capital (the instalment falls), or interest only (the capital is repaid at the end).
 _Avoid_: Loan type
 
+**Early repayment**:
+Capital of a Loan repaid at a date beside its instalments. The user chooses what follows: lower instalments, or a shorter term. Called "Remboursement anticipé" in the interface.
+_Avoid_: Extra payment, prepayment
+
 **Outstanding capital**:
 What remains to be repaid on a Loan at a given date. Called "Capital restant dû" in the interface.
 _Avoid_: Debt, balance
+
+**Out of pocket**:
+What the owner has paid for a Property without borrowing it: its Total cost, minus the amounts borrowed, plus the capital repaid. Interest is shown beside it, never in it. Negative when the Outstanding capital exceeds the Total cost. Called "Mis de votre poche" in the interface.
+_Avoid_: Equity, down payment, net value
