@@ -624,9 +624,59 @@ def test_v9_migration_keeps_every_row_and_the_lot_of_every_income(tmp_path: Path
         assert connection.execute(links).fetchall() == [(1, 2)]
         assert connection.execute("PRAGMA foreign_key_check").fetchall() == []
     assert rows(path, "unit_fees") == []
-    assert rows(path, "schema_version", "version") == [(SCHEMA_VERSION,)] == [(10,)]
+    assert rows(path, "schema_version", "version") == [(SCHEMA_VERSION,)]
     (backup,) = (tmp_path / "backups").iterdir()
     assert backup.name.startswith("old-v9-")
+    assert {table: (columns_of(backup, table), rows(backup, table)) for table in tables} == before
+
+
+# ---- version 11: the tables of the Properties and of their costs -------------------
+
+V10_DATABASE = (
+    V9_DATABASE.replace(
+        "INSERT INTO schema_version VALUES (9,", "INSERT INTO schema_version VALUES (10,"
+    )
+    + """
+CREATE TABLE unit_fees (
+    id INTEGER NOT NULL,
+    asset_id INTEGER NOT NULL,
+    envelope_id INTEGER NOT NULL,
+    fee_date DATE NOT NULL,
+    quantity FLOAT NOT NULL,
+    unit_price FLOAT,
+    fx_rate FLOAT,
+    fx_source VARCHAR(20),
+    created_at DATETIME NOT NULL,
+    PRIMARY KEY (id),
+    CONSTRAINT ck_unit_fees_quantity CHECK (quantity > 0),
+    FOREIGN KEY(asset_id) REFERENCES assets (id),
+    FOREIGN KEY(envelope_id) REFERENCES envelopes (id)
+);
+CREATE INDEX ix_unit_fees_asset_date ON unit_fees (asset_id, fee_date);
+INSERT INTO unit_fees VALUES
+    (1, 1, 1, '2026-06-30', 0.05, NULL, NULL, NULL, '2026-12-22 10:00:00');
+"""
+)
+
+
+def test_v10_migration_only_adds_tables(tmp_path: Path) -> None:
+    path = old_database(tmp_path, V10_DATABASE)
+    with closing(sqlite3.connect(path)) as connection:
+        found = connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+        tables = sorted(name for (name,) in found if name != "schema_version")
+    assert len(tables) == 11
+    before = {table: (columns_of(path, table), rows(path, table)) for table in tables}
+    assert all(kept for _, kept in before.values())
+
+    engine = make_engine(f"sqlite:///{path}")
+    init_db(engine)
+    init_db(engine)  # up to date: no second backup
+
+    assert {table: (columns_of(path, table), rows(path, table)) for table in tables} == before
+    assert rows(path, "properties") == rows(path, "property_costs") == []
+    assert rows(path, "schema_version", "version") == [(SCHEMA_VERSION,)] == [(11,)]
+    (backup,) = (tmp_path / "backups").iterdir()
+    assert backup.name.startswith("old-v10-")
     assert {table: (columns_of(backup, table), rows(backup, table)) for table in tables} == before
 
 
@@ -639,6 +689,8 @@ def test_v9_migration_keeps_every_row_and_the_lot_of_every_income(tmp_path: Path
         "tax_details",
         "recorded_splits",
         "unit_fees",
+        "properties",
+        "property_costs",
     ],
 )
 @pytest.mark.parametrize(

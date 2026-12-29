@@ -42,6 +42,7 @@ from app.services.portfolio import (
     build_portfolio,
     last_refresh_at,
 )
+from app.services.properties import CATEGORY_LABELS, USE_LABELS
 from app.timeutil import utc_now
 
 APP_DIR = Path(__file__).parent
@@ -135,6 +136,8 @@ def build_templates(settings: Settings) -> Jinja2Templates:
         gain_labels=GAIN_LABELS,
         income_type_labels=INCOME_TYPE_LABELS,
         country_name=country_name,
+        property_use_labels=USE_LABELS,
+        cost_category_labels=CATEGORY_LABELS,
         dashboard_url=dashboard_url,
         asset_url=asset_url,
         coming_from=coming_from,

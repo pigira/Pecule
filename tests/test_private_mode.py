@@ -108,7 +108,7 @@ def test_forms_hide_nothing(client: TestClient, etf_lot: int) -> None:
 
 
 @pytest.mark.parametrize(
-    "url", ["/", "/assets/1", "/dividendes", "/fiscalite?country=fr&year=2025"]
+    "url", ["/", "/assets/1", "/dividendes", "/fiscalite?country=fr&year=2025", "/immobilier"]
 )
 def test_the_script_knows_the_pages_to_load_again(
     client: TestClient, portfolio: None, url: str

@@ -1,15 +1,24 @@
 """CSV exports of the transactions (with the recorded Share splits and the Fees in units), the
-envelopes and the Income:
+envelopes, the Income and the Properties:
 a plain-text backup of what the owner typed or imported. Each can be imported again
-(transaction_import.py, envelope_import.py, income_import.py)."""
+(transaction_import.py, envelope_import.py, income_import.py, property_import.py)."""
 
 import csv
 import io
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session, joinedload, selectinload
 
-from app.models import Asset, Envelope, PriceHistory, RecordedSplit, Transaction, UnitFee
+from app.models import (
+    PURCHASE,
+    Asset,
+    Envelope,
+    PriceHistory,
+    Property,
+    RecordedSplit,
+    Transaction,
+    UnitFee,
+)
 from app.services import income, income_file
 from app.services.csv_file import plain_number
 from app.services.envelopes import COST_FIELDS
@@ -190,3 +199,53 @@ def envelopes_csv(session: Session) -> str:
 def income_csv(session: Session) -> str:
     """All the Income, the oldest first."""
     return income_file.write(reversed(income.all_income(session)))
+
+
+PROPERTY_COLUMNS = [
+    "name",
+    "type",
+    "date",
+    "category",
+    "amount_eur",
+    "note",
+    "country",
+    "use",
+    "share_pct",
+    "address",
+    "created_at",
+]
+
+
+def properties_csv(session: Session) -> str:
+    """Each Property, followed by its Acquisition costs and its Works."""
+    buffer = io.StringIO()
+    writer = csv.DictWriter(buffer, PROPERTY_COLUMNS, restval="", lineterminator="\n")
+    writer.writeheader()
+    properties = select(Property).options(selectinload(Property.costs)).order_by(Property.id)
+    for row in session.scalars(properties):
+        writer.writerow(
+            {
+                "name": row.name,
+                "type": PURCHASE,
+                "date": row.purchase_date.isoformat(),
+                "amount_eur": plain_number(row.price_eur),
+                "country": row.country,
+                "use": row.use,
+                "share_pct": plain_number(row.share_pct),
+                "address": row.address or "",
+                "created_at": row.created_at.isoformat(timespec="seconds"),
+            }
+        )
+        for cost in row.costs:
+            writer.writerow(
+                {
+                    "name": row.name,
+                    "type": cost.kind,
+                    "date": cost.cost_date.isoformat(),
+                    "category": cost.category,
+                    "amount_eur": plain_number(cost.amount_eur),
+                    "note": cost.note or "",
+                    "created_at": cost.created_at.isoformat(timespec="seconds"),
+                }
+            )
+    return buffer.getvalue()

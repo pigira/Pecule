@@ -1,0 +1,53 @@
+{% extends "import_preview.html" %}
+{% from "macros.html" import icon %}
+{% from "import_macros.html" import count, import_button, refused_section with context %}
+
+{% set new = plan.of_status(names.NEW) %}
+{% set refused = plan.of_status(names.REFUSED) %}
+{% set known = plan.of_status(names.KNOWN) %}
+
+{% macro property_section(id, title, note, rows) -%}
+{% if rows %}
+<section class="card" aria-labelledby="{{ id }}-title">
+  <header class="card-header">
+    <h2 id="{{ id }}-title" class="card-title">{{ title }} ({{ rows | length }})</h2>
+    <p class="card-note">{{ note }}</p>
+  </header>
+  <ul class="envelope-list">
+    {% for row in rows %}
+    {% set form = row.entry.form %}
+    <li class="envelope-item">
+      <div class="property-cost">
+        <strong>{{ row.entry.name }}</strong>
+        <span class="badge">{% if row.entry.is_property %}{{ t("Bien") }}{% elif form.kind == "works" %}{{ t("Travaux") }}{% else %}{{ t("Frais d'achat") }}{% endif %}</span>
+        <span class="dd-note">{{ t("ligne {line}", line=row.row.line) }} ·
+          {% if row.entry.is_property -%}
+          {{ t("acheté le {date}", date=form.purchase_date | date_fr) }} · {{ t(property_use_labels[form.use]) }} · {{ country_name(form.country) }}
+          {%- if form.share_pct != 100 %} · {{ t("Votre quote-part ({share} %)", share=form.share_pct | plain) }}{% endif %}
+          {%- if form.address %} · {{ form.address }}{% endif %}
+          {%- else -%}
+          {{ form.cost_date | date_fr }} · {{ t(cost_category_labels[form.kind][form.category]) }}{% if form.note %} · {{ form.note }}{% endif %}
+          {%- endif %}</span>
+        {% for warning in row.warnings %}<span class="income-warning">{{ icon("alert") }}{{ warning }}</span>{% endfor %}
+      </div>
+      <span class="property-amount">{{ (form.price_eur if row.entry.is_property else form.amount_eur) | money }}</span>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+{%- endmacro %}
+
+{% block counts %}
+{{ count(t("Nouvelles lignes"), new) }}
+{{ count(t("Refusées"), refused) }}
+{{ count(t("Déjà présentes"), known) }}
+{% endblock %}
+
+{% block actions %}{% if new %}{{ import_button() }}{% endif %}{% endblock %}
+
+{% block rows %}
+{{ refused_section(refused, ["name", "type", "date", "category"]) }}
+{{ property_section("new", t("Nouvelles lignes"), t("Elles seront importées."), new) }}
+{{ property_section("known", t("Déjà présentes"), t("Elles ne seront pas importées une seconde fois."), known) }}
+{% endblock %}

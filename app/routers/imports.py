@@ -1,5 +1,5 @@
-"""Importing Envelopes, purchases and Sales from a CSV file, after a preview, and the templates
-of every import. Income has its own pages: income.py."""
+"""Importing Envelopes, purchases and Sales, and Properties from a CSV file, after a preview, and
+the templates of every import. Income has its own pages: income.py."""
 
 from typing import Any
 
@@ -10,11 +10,12 @@ from sqlalchemy.orm import Session
 from app.config import Settings
 from app.db import get_session
 from app.providers.base import FxProvider, PriceProvider
-from app.services import envelope_import, pricing, transaction_import
+from app.services import envelope_import, pricing, property_import, transaction_import
 from app.services.errors import FormError
 from app.services.import_templates import (
     envelopes_template,
     income_template,
+    properties_template,
     transactions_template,
 )
 from app.web import (
@@ -50,6 +51,11 @@ def download_envelopes_template() -> Response:
 @router.get("/income/import/template.csv")
 def download_income_template() -> Response:
     return csv_response("modele-dividendes.csv", income_template())
+
+
+@router.get("/import/properties/template.csv")
+def download_properties_template() -> Response:
+    return csv_response("modele-biens.csv", properties_template())
 
 
 # ---- Envelopes -------------------------------------------------------------------
@@ -151,6 +157,51 @@ def import_transactions(
     return RedirectResponse(f"/import/transactions?imported={len(plan.to_import)}", status_code=303)
 
 
+# ---- Properties ------------------------------------------------------------------
+
+
+@router.get("/import/properties", response_class=HTMLResponse)
+def properties_page(request: Request, session: Session = Depends(get_session)) -> HTMLResponse:
+    return _render_upload(request, session, "properties")
+
+
+@router.post("/import/properties/preview", response_class=HTMLResponse)
+def preview_properties(
+    request: Request,
+    upload: tuple[str, bytes] | None = Depends(read_upload),
+    data: dict[str, str] = Depends(read_form),
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+) -> HTMLResponse:
+    """What the file would import. Writes nothing."""
+    try:
+        data = posted_file(upload, data)
+        plan = property_import.plan_import(session, settings, data["content"])
+    except FormError as exc:
+        return _render_upload(request, session, "properties", error=exc.message)
+    return _render_preview(request, session, "properties", plan, data)
+
+
+@router.post("/import/properties", response_class=HTMLResponse)
+def import_properties(
+    request: Request,
+    data: dict[str, str] = Depends(read_form),
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+):
+    signature = data.get("signature", "")
+    try:
+        plan, is_done = property_import.run_import(
+            session, settings, data.get("content", ""), previewed=signature
+        )
+    except FormError as exc:
+        return _render_upload(request, session, "properties", error=exc.message)
+    if not is_done:
+        error = why_not_done(plan, signature)
+        return _render_preview(request, session, "properties", plan, data, error=error)
+    return RedirectResponse(f"/import/properties?imported={len(plan.to_import)}", status_code=303)
+
+
 # ---- helpers -----------------------------------------------------------------
 
 
@@ -180,6 +231,10 @@ def _render_preview(
         content=data["content"],
         file_name=data.get("file_name", ""),
         error=error,
-        names={"envelopes": envelope_import, "transactions": transaction_import}[kind],
+        names={
+            "envelopes": envelope_import,
+            "transactions": transaction_import,
+            "properties": property_import,
+        }[kind],
     )
     return render(request, f"{kind}_preview.html", context, status_code=422 if error else 200)

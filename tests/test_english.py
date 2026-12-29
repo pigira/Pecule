@@ -136,7 +136,21 @@ def full_portfolio(app: FastAPI, session: Session, settings: Settings, client: T
     session.expire_all()
     client.post("/income/import", data={"content": INCOME, "file_name": "revenus.csv",
                                         "signature": signature(client, INCOME)})  # fmt: skip
+    client.post("/properties", data=PROPERTY)
+    client.post("/properties", data={**PROPERTY, "name": "Studio", "share_pct": "100"})
+    for kind, category in (("acquisition", "notary"), ("acquisition", "other"), ("works", "other")):
+        cost = {"category": category, "cost_date": "02/03/2024", "amount_eur": "10"}
+        client.post(f"/properties/1/costs?kind={kind}", data=cost)
 
+
+PROPERTY = {
+    "name": "Flat",
+    "country": "NL",
+    "use": "main_home",
+    "purchase_date": "01/03/2024",
+    "price_eur": "300000",
+    "share_pct": "50",
+}
 
 INCOME = f"""{COLUMNS}
 2024-06-13;Compte par défaut;dividende;US5949181045;Microsoft;USD;10.00;1.50;8.50;;;test
@@ -169,6 +183,10 @@ PAGES = [
     "/settings/envelopes/1/edit", "/income/import", "/import/envelopes", "/import/transactions",
     "/import/envelopes?imported=2", "/import/transactions?imported=1",
     "/settings/envelopes/999/edit",
+    "/immobilier", "/properties/new", "/properties/1/edit", "/properties/999/edit",
+    "/properties/1/costs/new?kind=acquisition", "/properties/1/costs/new?kind=works",
+    "/properties/1/costs/new?kind=x", "/property-costs/1/edit", "/property-costs/3/edit",
+    "/property-costs/999/edit", "/import/properties", "/import/properties?imported=2",
     "/fragments/listings?isin=IE00B4L5Y983", "/fragments/listings?isin=no",
     "/fragments/fx-rate?currency=USD&trade_date=16/03/2024", "/fragments/fx-rate?currency=USD",
     "/fragments/fx-rate?currency=USD&trade_date=15/03/2024&sale=true",
@@ -203,6 +221,7 @@ def test_no_french_is_left_on_the_empty_pages(client: TestClient) -> None:
         "/settings",
         "/income/import",
         "/import/envelopes",
+        "/immobilier",
         "/lots/new",
     ):
         assert french_left(client.get(url).text) == [], url
@@ -264,6 +283,18 @@ Other,livret,,2099-01-01,300,
 Tax,cto,,,,5
 Compte par défaut,pea,,,,
 """
+BAD_PROPERTIES = """name,type,date,category,amount_eur,country,use,share_pct
+Flat,purchase,2024-03-01,,310000,NL,main_home,50
+House,purchase,2024-03-01,,200000,DE,rental,50
+House,purchase,2024-03-01,,200000,DE,rental,50
+Barn,purchase,2099-03-01,,0,,castle,150
+Barn,works,2024-03-01,kitchen,10,,,
+House,gift,2024-03-01,,10,,,
+House,works,2099-03-01,notary,-1,,,
+House,works,2024-03-01,kitchen,10,,,
+House,works,2024-03-01,kitchen,10,,,
+House,acquisition,2024-03-01,notary,10,,,
+"""
 
 
 def preview_of(client: TestClient, kind: str, content: str):
@@ -280,6 +311,10 @@ def test_no_french_is_left_in_the_imports(client: TestClient, full_portfolio: No
         "envelopes": preview_of(client, "envelopes", BAD_ENVELOPES),
         "transactions": preview_of(client, "transactions", BAD_TRANSACTIONS),
         "known": preview_of(client, "transactions", known),
+        "properties": preview_of(client, "properties", BAD_PROPERTIES),
+        "known properties": preview_of(
+            client, "properties", client.get("/export/properties.csv").text
+        ),
         "changed": client.post("/import/envelopes", data=signature),
     }
     left = {name: french_left(answer.text) for name, answer in answers.items()}
