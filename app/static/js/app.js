@@ -5,7 +5,8 @@
    - What is selected (Tous › Compte › Actif) lives in the address: the server renders
      it. Here: clicks on a whole row, and keeping one's place across a redraw.
    - `valueChart` draws the value, the performance or the Net contributions over time,
-     `allocation` the donut, `incomeChart` the Income of each year, all with Chart.js.
+     `allocation` the donut, `incomeChart` the Income of each year, `loanChart` the
+     Outstanding capital of the Loans of a Property, all with Chart.js.
      The Period and the view of the chart are saved in localStorage.
    - `notice` is a message under the chart that can be hidden, which is saved there too.
    - `lotForm` drives the purchase form, `saleForm` the Sale form (both on top of
@@ -1234,6 +1235,116 @@
       };
     });
 
+    // The Outstanding capital of the Loans of a Property, for the whole of it and for the
+    // Ownership share ("Immobilier"). The table under it holds the figures of each year.
+    Alpine.data("loanChart", function () {
+      // Not reactive, for the same reason as in `allocation` above.
+      let chart = null;
+      let data = null;
+      let onThemeChanged = null;
+
+      return {
+        canDraw: typeof Chart !== "undefined", // false: CDN unreachable, the table remains
+
+        init() {
+          data = JSON.parse(this.$refs.data.textContent);
+          onThemeChanged = () => this.draw();
+          document.addEventListener("pecule:theme-changed", onThemeChanged);
+          this.draw();
+        },
+
+        destroy() {
+          document.removeEventListener("pecule:theme-changed", onThemeChanged);
+          if (chart) chart.destroy();
+          chart = null;
+        },
+
+        draw() {
+          if (!this.canDraw) return;
+          const styles = getComputedStyle(root);
+          const color = (name) => styles.getPropertyValue(name).trim();
+          const { points, share, today } = data;
+          const [start, end] = [points[0][0], points[points.length - 1][0]];
+          let ticks = null;
+
+          const line = (label, ratio, name) => ({
+            label,
+            data: points.map(([time, amount]) => ({ x: time, y: amount * ratio })),
+            borderColor: color(name),
+            backgroundColor: color(name),
+            borderWidth: 2,
+            stepped: true, // it only changes on the days of the points
+            // A dot marks today.
+            pointRadius: points.map(([time]) => (time === today ? 4 : 0)),
+            pointHoverRadius: 4,
+          });
+          const lines = share === 1
+            ? [line(t("Capital restant dû"), 1, "--series-1")]
+            : [line(t("Bien entier"), 1, "--series-1"), line(t("Votre quote-part"), share, "--series-2")];
+
+          if (chart) chart.destroy();
+          chart = new Chart(this.$refs.canvas, {
+            type: "line",
+            data: { datasets: lines },
+            options: {
+              responsive: true,
+              maintainAspectRatio: false,
+              animation: false,
+              interaction: { mode: "index", intersect: false },
+              scales: {
+                x: {
+                  type: "linear",
+                  min: start,
+                  max: end,
+                  grid: { display: false },
+                  border: { color: color("--border-strong") },
+                  afterBuildTicks: (axis) => {
+                    ticks = dateTicks(start, end, Math.max(2, Math.floor(axis.chart.width / 95)));
+                    axis.ticks = ticks.values.map((time) => ({ value: time }));
+                  },
+                  ticks: {
+                    color: color("--muted"),
+                    autoSkip: false,
+                    maxRotation: 0,
+                    callback: (time) => ticks.format.format(time),
+                  },
+                },
+                y: {
+                  beginAtZero: true,
+                  grid: { color: (grid) => color(grid.tick.value === 0 ? "--border-strong" : "--border") },
+                  border: { display: false },
+                  ticks: {
+                    display: !isPrivate(),
+                    color: color("--muted"),
+                    maxTicksLimit: 6,
+                    callback: (tick) => axisMoney(tick, 2),
+                  },
+                },
+              },
+              plugins: {
+                legend: { display: false }, // in HTML, under the chart
+                tooltip: {
+                  backgroundColor: color("--surface-raised"),
+                  borderColor: color("--border-strong"),
+                  borderWidth: 1,
+                  titleColor: color("--text-2"),
+                  bodyColor: color("--text"),
+                  padding: 10,
+                  boxWidth: 12,
+                  boxHeight: 2,
+                  boxPadding: 6,
+                  callbacks: {
+                    title: (items) => formatDate(items[0].parsed.x),
+                    label: (item) => formatAmount(item.raw.y) + "  " + item.dataset.label,
+                  },
+                },
+              },
+            },
+          });
+        },
+      };
+    });
+
     // Quoted units that are a hundredth of a currency -> that currency.
     const MINOR_UNITS = { GBX: "GBP", GBp: "GBP", ZAc: "ZAR", ILA: "ILS" };
 
@@ -1262,7 +1373,7 @@
       isoToFrenchDate: isoToFrenchDate,
     };
 
-    // A form with a date and nothing to work out: a Property, one of its costs.
+    // A form with a date and nothing to work out: a Property, one of its costs, a Loan.
     Alpine.data("dateForm", (tradeDate) => ({ tradeDate, ...dateField }));
 
     // What the purchase form and the Sale form have in common: date, quantity, price,

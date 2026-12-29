@@ -34,6 +34,7 @@ from app.services.curves import GAIN_LABELS
 from app.services.envelopes import ENVELOPE_TYPE_LABELS
 from app.services.errors import FormError
 from app.services.income import TYPE_LABELS as INCOME_TYPE_LABELS
+from app.services.loans import DUTCH_NAMES, EFFECT_LABELS, REPAYMENT_LABELS, REPAYMENT_NOTES
 from app.services.portfolio import (
     ORIGIN_LABELS,
     PortfolioView,
@@ -42,7 +43,7 @@ from app.services.portfolio import (
     build_portfolio,
     last_refresh_at,
 )
-from app.services.properties import CATEGORY_LABELS, USE_LABELS
+from app.services.properties import CATEGORY_LABELS, USE_LABELS, out_of_pocket
 from app.timeutil import utc_now
 
 APP_DIR = Path(__file__).parent
@@ -138,6 +139,11 @@ def build_templates(settings: Settings) -> Jinja2Templates:
         country_name=country_name,
         property_use_labels=USE_LABELS,
         cost_category_labels=CATEGORY_LABELS,
+        repayment_labels=REPAYMENT_LABELS,
+        repayment_notes=REPAYMENT_NOTES,
+        dutch_names=DUTCH_NAMES,
+        effect_labels=EFFECT_LABELS,
+        out_of_pocket=out_of_pocket,
         dashboard_url=dashboard_url,
         asset_url=asset_url,
         coming_from=coming_from,

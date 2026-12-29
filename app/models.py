@@ -18,6 +18,7 @@ from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
+from app.loans import EFFECTS, MAX_MONTHS, REPAYMENT_TYPES
 from app.timeutil import utc_now
 
 ASSET_TYPES = ("etf", "stock", "fund")
@@ -63,6 +64,11 @@ COST_CATEGORIES = {
         "other",
     ),
 }
+# What may happen to a Loan during its term.
+RATE_CHANGE = "rate_change"
+EARLY_REPAYMENT = "early_repayment"
+LOAN_CHANGE_KINDS = (RATE_CHANGE, EARLY_REPAYMENT)
+LOAN = "loan"  # the `type` of a Loan in the CSV file of the Properties
 
 
 class SchemaVersion(Base):
@@ -425,6 +431,11 @@ class Property(Base):
         cascade="all, delete-orphan",
         order_by="PropertyCost.cost_date, PropertyCost.id",
     )
+    loans: Mapped[list["Loan"]] = relationship(
+        back_populates="property",
+        cascade="all, delete-orphan",
+        order_by="Loan.start_date, Loan.id",
+    )
 
 
 class PropertyCost(Base):
@@ -450,3 +461,66 @@ class PropertyCost(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)
 
     property: Mapped[Property] = relationship(back_populates="costs")
+
+
+def _one_of(column: str, values: tuple[str, ...]) -> str:
+    return f"{column} in ({', '.join(repr(value) for value in values)})"
+
+
+class Loan(Base):
+    """Money borrowed for a Property ("prêt"), for the whole of it. Only what was typed: its
+    schedule is worked out on every read (app/loans.py)."""
+
+    __tablename__ = "loans"
+    __table_args__ = (
+        UniqueConstraint("property_id", "name", name="uq_loans_property_name"),
+        CheckConstraint("amount_eur > 0", name="ck_loans_amount"),
+        CheckConstraint(f"months between 1 and {MAX_MONTHS}", name="ck_loans_months"),
+        CheckConstraint("rate_pct >= 0 and rate_pct <= 100", name="ck_loans_rate"),
+        CheckConstraint(_one_of("repayment_type", REPAYMENT_TYPES), name="ck_loans_type"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    property_id: Mapped[int] = mapped_column(ForeignKey("properties.id"))
+    name: Mapped[str] = mapped_column(String(100))
+    amount_eur: Mapped[float] = mapped_column(Float)
+    start_date: Mapped[date] = mapped_column(Date)
+    months: Mapped[int] = mapped_column(Integer)  # the term
+    rate_pct: Mapped[float] = mapped_column(Float)  # yearly, at the start
+    repayment_type: Mapped[str] = mapped_column(String(20))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)
+
+    property: Mapped[Property] = relationship(back_populates="loans")
+    changes: Mapped[list["LoanChange"]] = relationship(
+        back_populates="loan",
+        cascade="all, delete-orphan",
+        order_by="LoanChange.change_date, LoanChange.id",
+    )
+
+
+class LoanChange(Base):
+    """A new rate of a Loan, or an early repayment (`kind`). The columns of the other kind are
+    empty."""
+
+    __tablename__ = "loan_changes"
+    __table_args__ = (
+        CheckConstraint(
+            "(kind = 'rate_change' and rate_pct >= 0 and rate_pct <= 100 and rate_pct is not null"
+            " and amount_eur is null and effect is null) or "
+            "(kind = 'early_repayment' and amount_eur > 0 and amount_eur is not null"
+            f" and rate_pct is null and effect is not null and {_one_of('effect', EFFECTS)})",
+            name="ck_loan_changes_kind",
+        ),
+        Index("ix_loan_changes_loan_date", "loan_id", "change_date"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    loan_id: Mapped[int] = mapped_column(ForeignKey("loans.id"))
+    kind: Mapped[str] = mapped_column(String(20))
+    change_date: Mapped[date] = mapped_column(Date)
+    rate_pct: Mapped[float | None] = mapped_column(Float, nullable=True)
+    amount_eur: Mapped[float | None] = mapped_column(Float, nullable=True)
+    effect: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)
+
+    loan: Mapped[Loan] = relationship(back_populates="changes")

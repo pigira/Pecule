@@ -1,7 +1,7 @@
 {% extends "import_upload.html" %}
 {% block title %}{{ t("Importer des biens immobiliers") }}{% endblock %}
 {% block heading %}{{ t("Importer des biens immobiliers") }}{% endblock %}
-{% block note %}{{ t("Vos biens, avec leurs frais d'achat et leurs travaux.") }}{% endblock %}
+{% block note %}{{ t("Vos biens, avec leurs frais d'achat, leurs travaux et leurs prêts.") }}{% endblock %}
 {% block preview_url %}/import/properties/preview{% endblock %}
 {% block template_url %}/import/properties/template.csv{% endblock %}
 
@@ -13,4 +13,6 @@
 <li>{{ t("Pour un bien : <strong>country</strong> est un code ISO, comme <code>FR</code>, et <strong>use</strong> vaut <code>main_home</code>, <code>second_home</code> ou <code>rental</code>. <strong>share_pct</strong> est votre quote-part, 100 si la case est vide.") }}</li>
 <li>{{ t("Catégories des frais d'achat :") }} {% for code in cost_category_labels.acquisition %}<code>{{ code }}</code>{% if not loop.last %}, {% endif %}{% endfor %}.</li>
 <li>{{ t("Catégories des travaux :") }} {% for code in cost_category_labels.works %}<code>{{ code }}</code>{% if not loop.last %}, {% endif %}{% endfor %}.</li>
+<li>{{ t("Pour un prêt : <strong>type</strong> vaut <code>loan</code>, <strong>loan</strong> est son nom, <strong>months</strong> sa durée en mois et <strong>rate_pct</strong> son taux annuel. <strong>repayment_type</strong> vaut <code>constant_instalment</code> (mensualités constantes), <code>constant_capital</code> (capital constant) ou <code>interest_only</code> (in fine).") }}</li>
+<li>{{ t("Pour un changement de taux : <code>rate_change</code>, avec <strong>loan</strong> et <strong>rate_pct</strong>. Pour un remboursement anticipé : <code>early_repayment</code>, avec <strong>loan</strong>, <strong>amount_eur</strong> et <strong>effect</strong>, qui vaut <code>lower_instalment</code> (échéances plus basses) ou <code>shorter_term</code> (durée plus courte).") }}</li>
 {% endblock %}

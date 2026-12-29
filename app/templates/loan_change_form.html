@@ -1,0 +1,68 @@
+{# A change of rate of a Loan, or an early repayment (`kind`). #}
+{% extends "base.html" %}
+{% from "macros.html" import icon, date_field, describedby, field_error, language_field %}
+{% set is_rate = kind == "rate_change" %}
+{% if change %}
+{% set page_title = t("Modifier un changement de taux") if is_rate else t("Modifier un remboursement anticipé") %}
+{% else %}
+{% set page_title = t("Ajouter un changement de taux") if is_rate else t("Ajouter un remboursement anticipé") %}
+{% endif %}
+{% block title %}{{ page_title }}{% endblock %}
+{% block heading %}{{ page_title }}{% endblock %}
+
+{% block content %}
+<form class="lot-form" method="post" novalidate
+      action="{{ '/loan-changes/%d' | format(change.id) if change else '/loans/%d/changes?kind=%s' | format(loan.id, kind) }}"
+      x-data='dateForm({{ values.get("change_date", "") | tojson }})'>
+  {{ language_field() }}
+  {% if errors %}
+  <p class="flash flash-error" role="alert">{{ icon("alert") }}{{ errors.form or t("Rien n'a été enregistré : corrigez les champs signalés ci-dessous.") }}</p>
+  {% endif %}
+
+  <section class="card form-section" aria-labelledby="change-section-title">
+    <header class="card-header">
+      <h2 id="change-section-title" class="card-title">{{ loan.property.name }} · {{ loan.name }}</h2>
+      <p class="card-note">{% if is_rate %}{{ t("Les échéances suivantes sont recalculées avec le nouveau taux.") }}{% else %}{{ t("Indiquez le montant pour le bien entier : votre quote-part est calculée.") }}{% endif %}</p>
+    </header>
+    <div class="form-grid">
+      {{ date_field(errors, t("Date"), t("Choisir la date dans un calendrier"), last_iso, name="change_date") }}
+      {% if is_rate %}
+      <div class="field">
+        <label for="rate_pct">{{ t("Nouveau taux annuel") }} <span class="label-note">%</span></label>
+        <input id="rate_pct" name="rate_pct" type="text" inputmode="decimal" autocomplete="off"
+               value="{{ values.get('rate_pct', '') }}" {{ describedby(errors, "rate_pct") }}>
+        {{ field_error(errors, "rate_pct") }}
+      </div>
+      {% else %}
+      <div class="field">
+        <label for="amount_eur">{{ t("Capital remboursé") }} <span class="label-note">€</span></label>
+        <input id="amount_eur" name="amount_eur" type="text" inputmode="decimal" autocomplete="off"
+               value="{{ values.get('amount_eur', '') }}" {{ describedby(errors, "amount_eur", hint=true) }}>
+        {{ field_error(errors, "amount_eur") }}
+        <p class="hint" id="amount_eur-hint">{{ t("Sans l'indemnité que la banque peut demander.") }}</p>
+      </div>
+      {% if loan.repayment_type == "interest_only" %}
+      <p class="field-wide hint">{{ t("Ce prêt est in fine : sa durée ne change pas, et les intérêts de chaque mois baissent.") }}</p>
+      {% else %}
+      <fieldset class="field-wide choice-cards" {{ describedby(errors, "effect") }}>
+        <legend>{{ t("Ensuite, vous préférez") }}</legend>
+        {% for code, label in effect_labels.items() %}
+        <label class="choice-card">
+          <input type="radio" name="effect" value="{{ code }}"{% if values.get("effect") == code %} checked{% endif %}>
+          <span><strong>{{ t(label) }}</strong>
+            <span class="hint">{% if code == "lower_instalment" %}{{ t("La fin du prêt ne change pas.") }}{% elif loan.repayment_type == "constant_capital" %}{{ t("La part de capital de chaque mois ne change pas.") }}{% else %}{{ t("Le montant de l'échéance ne change pas.") }}{% endif %}</span></span>
+        </label>
+        {% endfor %}
+        {{ field_error(errors, "effect") }}
+      </fieldset>
+      {% endif %}
+      {% endif %}
+    </div>
+  </section>
+
+  <div class="form-actions">
+    <button type="submit" class="btn btn-primary">{{ icon("check") }}{{ t("Enregistrer les modifications") if change else t("Enregistrer") }}</button>
+    <a class="btn" href="/immobilier#loan-{{ loan.id }}">{{ t("Annuler") }}</a>
+  </div>
+</form>
+{% endblock %}

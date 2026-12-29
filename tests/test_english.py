@@ -92,6 +92,7 @@ NOT_TRANSLATED = (
     r"|Langue / Language|Français|Boursorama|Dividende Démo|revenus\.csv|retenue \(withheld\)"
     r"|EUNL\.DE|Missing columns: [\w, ]+|Invalid number in “brut”|EXEMPLE - ligne a supprimer"
     r"|“prélèvement forfaitaire unique”|“imprimé fiscal unique”|Loi n° 2025-1403"
+    r"|annuïteit"
 )
 FRENCH = re.compile(
     r"[à-öø-ÿœÀ-ÖØ-ßŒ«»]"
@@ -141,6 +142,13 @@ def full_portfolio(app: FastAPI, session: Session, settings: Settings, client: T
     for kind, category in (("acquisition", "notary"), ("acquisition", "other"), ("works", "other")):
         cost = {"category": category, "cost_date": "02/03/2024", "amount_eur": "10"}
         client.post(f"/properties/1/costs?kind={kind}", data=cost)
+    # The first one is larger than the Total cost; the second one is repaid.
+    client.post("/properties/1/loans", data=LOAN)
+    repaid = {"name": "Small", "months": "1", "repayment_type": "interest_only"}
+    client.post("/properties/1/loans", data={**LOAN, **repaid})
+    changed = {"change_date": "01/06/2024", "rate_pct": "4", "amount_eur": "10", "effect": ""}
+    for kind in ("rate_change", "early_repayment"):
+        client.post(f"/loans/1/changes?kind={kind}", data=changed)
 
 
 PROPERTY = {
@@ -150,6 +158,15 @@ PROPERTY = {
     "purchase_date": "01/03/2024",
     "price_eur": "300000",
     "share_pct": "50",
+}
+
+LOAN = {
+    "name": "Main",
+    "amount_eur": "900000",
+    "start_date": "01/03/2024",
+    "months": "360",
+    "rate_pct": "3",
+    "repayment_type": "constant_instalment",
 }
 
 INCOME = f"""{COLUMNS}
@@ -186,6 +203,9 @@ PAGES = [
     "/immobilier", "/properties/new", "/properties/1/edit", "/properties/999/edit",
     "/properties/1/costs/new?kind=acquisition", "/properties/1/costs/new?kind=works",
     "/properties/1/costs/new?kind=x", "/property-costs/1/edit", "/property-costs/3/edit",
+    "/properties/1/loans/new", "/loans/1/edit", "/loans/999/edit",
+    "/loans/1/changes/new?kind=rate_change", "/loans/1/changes/new?kind=early_repayment",
+    "/loans/2/changes/new?kind=early_repayment", "/loan-changes/1/edit", "/loan-changes/2/edit",
     "/property-costs/999/edit", "/import/properties", "/import/properties?imported=2",
     "/fragments/listings?isin=IE00B4L5Y983", "/fragments/listings?isin=no",
     "/fragments/fx-rate?currency=USD&trade_date=16/03/2024", "/fragments/fx-rate?currency=USD",
@@ -283,6 +303,21 @@ Other,livret,,2099-01-01,300,
 Tax,cto,,,,5
 Compte par défaut,pea,,,,
 """
+BAD_LOANS = """name,type,date,amount_eur,loan,months,rate_pct,repayment_type,effect
+Flat,loan,2024-03-01,10,Main,360,3,constant_instalment,
+Flat,loan,2024-03-01,10,New,12,3,constant_capital,
+Flat,loan,2024-03-01,10,New,12,3,constant_capital,
+Flat,loan,2099-03-01,0,,1.5,300,never,
+Barn,loan,2024-03-01,10,New,12,3,constant_capital,
+Flat,rate_change,2024-05-01,,New,,4,,
+Flat,rate_change,2024-05-01,,New,,5,,
+Flat,rate_change,2020-05-01,,New,,5,,
+Flat,early_repayment,2024-06-01,1,New,,,,
+Flat,early_repayment,2024-06-01,1,New,,,,
+Flat,early_repayment,2024-06-01,99,New,,,,shorter_term
+Flat,early_repayment,2024-06-01,,Other,,,,x
+Flat,rate_change,2024-06-01,,Other,,5,,
+"""
 BAD_PROPERTIES = """name,type,date,category,amount_eur,country,use,share_pct
 Flat,purchase,2024-03-01,,310000,NL,main_home,50
 House,purchase,2024-03-01,,200000,DE,rental,50
@@ -312,6 +347,7 @@ def test_no_french_is_left_in_the_imports(client: TestClient, full_portfolio: No
         "transactions": preview_of(client, "transactions", BAD_TRANSACTIONS),
         "known": preview_of(client, "transactions", known),
         "properties": preview_of(client, "properties", BAD_PROPERTIES),
+        "loans": preview_of(client, "properties", BAD_LOANS),
         "known properties": preview_of(
             client, "properties", client.get("/export/properties.csv").text
         ),

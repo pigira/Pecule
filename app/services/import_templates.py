@@ -110,7 +110,8 @@ def envelopes_template() -> str:
 
 
 def properties_template() -> str:
-    """A Property held at 50 %, one of its Acquisition costs and one row of its Works."""
+    """A Property held at 50 %, one of its Acquisition costs, one row of its Works, and a Loan with
+    a change of rate and an early repayment."""
     purchase = {
         "name": EXAMPLE,
         "type": "purchase",
@@ -122,6 +123,11 @@ def properties_template() -> str:
         "use": "main_home",
         "share_pct": "50",
         "address": "",
+        "loan": "",
+        "months": "",
+        "rate_pct": "",
+        "repayment_type": "",
+        "effect": "",
     }
     notary = {
         "name": EXAMPLE,
@@ -131,7 +137,22 @@ def properties_template() -> str:
         "amount_eur": "1500.50",
     }
     kitchen = {**notary, "type": "works", "date": "2024-06-10", "category": "kitchen"}
-    return _csv(",", [purchase, notary, {**kitchen, "amount_eur": "12000", "note": "Exemple"}])
+    kitchen |= {"amount_eur": "12000", "note": "Exemple"}
+    loan = {
+        "name": EXAMPLE,
+        "type": "loan",
+        "date": "2024-03-01",
+        "amount_eur": "250000",
+        "loan": "Exemple",
+        "months": "360",
+        "rate_pct": "3.8",
+        "repayment_type": "constant_instalment",
+    }
+    of_loan = {"name": EXAMPLE, "loan": "Exemple"}
+    rate = {**of_loan, "type": "rate_change", "date": "2025-03-01", "rate_pct": "3.5"}
+    early = {**of_loan, "type": "early_repayment", "date": "2025-09-01", "amount_eur": "10000"}
+    early |= {"effect": "shorter_term"}
+    return _csv(",", [purchase, notary, kitchen, loan, rate, early])
 
 
 def income_template() -> str:

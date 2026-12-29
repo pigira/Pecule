@@ -35,8 +35,12 @@ COST_DELETED = {
 
 
 @router.get("/immobilier", response_class=HTMLResponse)
-def properties_page(request: Request, session: Session = Depends(get_session)) -> HTMLResponse:
-    views = properties.all_properties(session)
+def properties_page(
+    request: Request,
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+) -> HTMLResponse:
+    views = properties.all_properties(session, local_today(settings.display_timezone))
     context = page_context(request, session, "properties", views=views)
     return render(request, "properties.html", context)
 
@@ -61,11 +65,11 @@ def create_property(
     settings: Settings = Depends(get_settings),
 ):
     try:
-        form = PropertyForm.model_validate(data, context=_today(settings))
+        form = PropertyForm.model_validate(data, context=validation_context(settings))
         created = properties.create_property(session, form)
     except (ValidationError, FormError) as exc:
-        return _render_property(request, session, settings, data, errors=_errors(exc))
-    return _back(t("Bien ajouté : {name}", name=created.name), f"property-{created.id}")
+        return _render_property(request, session, settings, data, errors=errors_of(exc))
+    return back_to(t("Bien ajouté : {name}", name=created.name), f"property-{created.id}")
 
 
 @router.get("/properties/{property_id}/edit", response_class=HTMLResponse)
@@ -75,7 +79,7 @@ def edit_property_page(
     session: Session = Depends(get_session),
     settings: Settings = Depends(get_settings),
 ) -> HTMLResponse:
-    stored = _property_or_404(session, property_id)
+    stored = property_or_404(session, property_id)
     values = {
         "name": stored.name,
         "country": stored.country,
@@ -96,24 +100,24 @@ def update_property(
     session: Session = Depends(get_session),
     settings: Settings = Depends(get_settings),
 ):
-    stored = _property_or_404(session, property_id)
+    stored = property_or_404(session, property_id)
     try:
-        form = PropertyForm.model_validate(data, context=_today(settings))
+        form = PropertyForm.model_validate(data, context=validation_context(settings))
         properties.update_property(session, stored, form)
     except (ValidationError, FormError) as exc:
         return _render_property(
-            request, session, settings, data, errors=_errors(exc), stored=stored
+            request, session, settings, data, errors=errors_of(exc), stored=stored
         )
-    return _back(t("Bien modifié : {name}", name=stored.name), f"property-{stored.id}")
+    return back_to(t("Bien modifié : {name}", name=stored.name), f"property-{stored.id}")
 
 
 @router.post("/properties/{property_id}/delete")
 def delete_property(property_id: int, session: Session = Depends(get_session)) -> RedirectResponse:
     """The page has asked for a confirmation, which names what goes with it."""
-    stored = _property_or_404(session, property_id)
+    stored = property_or_404(session, property_id)
     message = t("Bien supprimé : {name}", name=stored.name)
     properties.delete_property(session, stored)
-    return _back(message)
+    return back_to(message)
 
 
 # ---- its Acquisition costs and its Works -------------------------------------
@@ -127,7 +131,7 @@ def new_cost_page(
     session: Session = Depends(get_session),
     settings: Settings = Depends(get_settings),
 ) -> HTMLResponse:
-    stored = _property_or_404(session, property_id)
+    stored = property_or_404(session, property_id)
     return _render_cost(request, session, settings, stored, _known_kind(kind), {})
 
 
@@ -140,14 +144,14 @@ def create_cost(
     session: Session = Depends(get_session),
     settings: Settings = Depends(get_settings),
 ):
-    stored = _property_or_404(session, property_id)
+    stored = property_or_404(session, property_id)
     values = {**data, "kind": _known_kind(kind)}
     try:
-        form = PropertyCostForm.model_validate(values, context=_today(settings))
+        form = PropertyCostForm.model_validate(values, context=validation_context(settings))
     except ValidationError as exc:
-        return _render_cost(request, session, settings, stored, kind, data, errors=_errors(exc))
+        return _render_cost(request, session, settings, stored, kind, data, errors=errors_of(exc))
     created = properties.create_cost(session, stored, form)
-    return _back(_cost_message(COST_ADDED, created), _list_of(created))
+    return back_to(_cost_message(COST_ADDED, created), _list_of(created))
 
 
 @router.get("/property-costs/{cost_id}/edit", response_class=HTMLResponse)
@@ -178,7 +182,7 @@ def update_cost(
     cost = _cost_or_404(session, cost_id)
     try:
         values = {**data, "kind": cost.kind}
-        form = PropertyCostForm.model_validate(values, context=_today(settings))
+        form = PropertyCostForm.model_validate(values, context=validation_context(settings))
     except ValidationError as exc:
         return _render_cost(
             request,
@@ -187,11 +191,11 @@ def update_cost(
             cost.property,
             cost.kind,
             data,
-            errors=_errors(exc),
+            errors=errors_of(exc),
             cost=cost,
         )
     properties.update_cost(session, cost, form)
-    return _back(_cost_message(COST_EDITED, cost), _list_of(cost))
+    return back_to(_cost_message(COST_EDITED, cost), _list_of(cost))
 
 
 @router.post("/property-costs/{cost_id}/delete")
@@ -199,24 +203,24 @@ def delete_cost(cost_id: int, session: Session = Depends(get_session)) -> Redire
     cost = _cost_or_404(session, cost_id)
     message, anchor = _cost_message(COST_DELETED, cost), _list_of(cost)
     properties.delete_cost(session, cost)
-    return _back(message, anchor)
+    return back_to(message, anchor)
 
 
 # ---- helpers -----------------------------------------------------------------
 
 
-def _today(settings: Settings) -> dict[str, object]:
+def validation_context(settings: Settings) -> dict[str, object]:
     """The validation context: "today" is taken in the display time zone."""
     return {"today": local_today(settings.display_timezone)}
 
 
-def _errors(error: ValidationError | FormError) -> dict[str, str]:
+def errors_of(error: ValidationError | FormError) -> dict[str, str]:
     if isinstance(error, FormError):
         return {error.field: error.message}
     return form_errors(error)
 
 
-def _back(message: str, anchor: str = "") -> RedirectResponse:
+def back_to(message: str, anchor: str = "") -> RedirectResponse:
     """To the page, where `anchor` was, after a change that `message` confirms. app.js unfolds
     the list that an anchor names."""
     address = f"/immobilier#{anchor}" if anchor else "/immobilier"
@@ -238,7 +242,7 @@ def _known_kind(kind: str) -> str:
     return kind
 
 
-def _property_or_404(session: Session, property_id: int) -> Property:
+def property_or_404(session: Session, property_id: int) -> Property:
     stored = session.get(Property, property_id)
     if stored is None:
         raise HTTPException(status_code=404, detail=t("Bien introuvable"))

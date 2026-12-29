@@ -1,16 +1,8 @@
 {% extends "base.html" %}
 {% from "macros.html" import icon %}
+{% from "property_macros.html" import cost_line, share_head, loans_section, pocket_section %}
 {% block title %}{{ t("Immobilier") }}{% endblock %}
 {% block heading %}{{ t("Immobilier") }}{% endblock %}
-
-{# One line of "Coût total": for the whole Property, then for the Ownership share. #}
-{% macro cost_line(label, whole, owned, is_total=false) -%}
-<tr{% if is_total %} class="cost-total"{% endif %}>
-  <th scope="row">{{ label }}</th>
-  <td>{{ whole | money }}</td>
-  {% if owned is not none %}<td>{{ owned | money }}</td>{% endif %}
-</tr>
-{%- endmacro %}
 
 {# The Acquisition costs, or the Works. app.js unfolds the list that the address names. #}
 {% macro cost_list(property, kind, title, rows, add_label, empty) -%}
@@ -57,6 +49,7 @@
 {% set gone = [] %}
 {% if view.acquisition %}{% set _ = gone.append(tn(view.acquisition | length, "{count} ligne de frais d'achat", "{count} lignes de frais d'achat")) %}{% endif %}
 {% if view.works %}{% set _ = gone.append(tn(view.works | length, "{count} ligne de travaux", "{count} lignes de travaux")) %}{% endif %}
+{% if view.debt %}{% set _ = gone.append(tn(view.debt.loans | length, "{count} prêt", "{count} prêts")) %}{% endif %}
 {{- t("Supprimer le bien « {name} » ?", name=name) }}{% if gone %} {{ t("Seront aussi supprimés : {rows}.", rows=gone | join(", ")) }}{% endif -%}
 {%- endmacro %}
 
@@ -100,11 +93,7 @@
 
     <table class="cost-table">
       <caption class="sr-only">{{ t("Coût total de {name}", name=property.name) }}</caption>
-      {% if owned %}
-      <thead>
-        <tr><td></td><th scope="col">{{ t("Bien entier") }}</th><th scope="col">{{ t("Votre quote-part ({share} %)", share=property.share_pct | plain) }}</th></tr>
-      </thead>
-      {% endif %}
+      {{ share_head(property) }}
       <tbody>
         {{ cost_line(t("Prix d'achat"), whole.price_eur, owned.price_eur if owned else none) }}
         {{ cost_line(t("Frais d'achat"), whole.acquisition_eur, owned.acquisition_eur if owned else none) }}
@@ -115,6 +104,8 @@
 
     {{ cost_list(property, "acquisition", t("Frais d'achat"), view.acquisition, t("Ajouter des frais"), t("Agent immobilier, notaire, taxe d'achat, expertise… : aucun pour l'instant.")) }}
     {{ cost_list(property, "works", t("Travaux"), view.works, t("Ajouter des travaux"), t("Aucuns travaux pour l'instant.")) }}
+    {{ loans_section(view) }}
+    {% if view.debt %}{{ pocket_section(view) }}{% endif %}
   </article>
   {% endfor %}
   {% endif %}

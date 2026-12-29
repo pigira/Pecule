@@ -28,6 +28,11 @@ what it cost, what it is worth today and what selling has already earned, in EUR
   price and the share you own, its acquisition costs and its works. It shows the total cost and what
   it is made of, for the whole property and for your share. It is kept apart from the portfolio, and
   Pécule does not know what a property is worth today.
+- **Loans** of a property ("Prêts"): constant instalments, constant capital or interest only, with
+  changes of rate and early repayments. The page shows the outstanding capital, today and over time,
+  the capital repaid, the interest paid, the next instalment, the full schedule on demand, and what
+  you paid out of pocket ("Mis de votre poche"). Everything is worked out from the terms of the loan:
+  actual payments are not tracked.
 - **CSV imports** (Paramètres): purchases and sales, Envelopes, income and properties, each with a
   template to download and the same preview. The four exports rebuild everything in an empty database.
 - **Dividends** ("Dividendes", in the navigation): what was received this year and in total (net),
@@ -412,18 +417,23 @@ split), and is deleted with its income.
 
 ### Properties
 
-One file for the properties, their acquisition costs and their works. `name`, `type`, `date` and
-`amount_eur` are required.
+One file for the properties, their acquisition costs, their works and their loans. `name`, `type`, `date` and
+`amount_eur` are required columns.
 
 | `type` | What it is | Other columns |
 |---|---|---|
 | `purchase` | a property and its price | `country` (ISO code), `use` (`main_home`, `second_home`, `rental`), `share_pct` (100 when empty), `address` |
 | `acquisition` | one of its acquisition costs | `category`: `estate_agent`, `financial_adviser`, `notary`, `transfer_tax`, `valuation`, `guarantee`, `other`; `note` |
 | `works` | one row of its works | `category`: `kitchen`, `bathroom`, `heating_insulation`, `electricity_plumbing`, `roof_facade`, `floors_walls`, `outdoor`, `other`; `note` |
+| `loan` | a loan, its amount and its start | `loan` (its name), `months`, `rate_pct` (yearly), `repayment_type`: `constant_instalment`, `constant_capital`, `interest_only` |
+| `rate_change` | a new rate, from that date | `loan`, `rate_pct`; `amount_eur` is empty |
+| `early_repayment` | capital repaid early | `loan`, `effect`: `lower_instalment` (when empty) or `shorter_term` |
 
 - `name` is always the name of the property. A cost needs a property that is already stored, or that
   is in the same file, in any order.
 - The amounts are for the whole property, whatever your share.
+- The name of a loan is unique within its property. A change of rate or an early repayment that the
+  loan cannot have had (outside its term, or more than what is left) is refused.
 - Names are unique, as for the accounts. Identical costs are counted, as for the purchases: the ones
   already stored are left out, and an extra copy is imported with a warning.
 
@@ -446,7 +456,7 @@ As a second, human-readable safety net, **Paramètres > Exporter CSV** downloads
 every purchase, sale, recorded split and fee in units (also available at `/export/transactions.csv`), and **Exporter les
 comptes** every Envelope with its fees and exit tax (`/export/envelopes.csv`). **Exporter les
 revenus** (`/export/income.csv`) the income, **Exporter les biens** (`/export/properties.csv`) the
-properties with their costs and works. The CSV holds what you typed; prices and rates are a
+properties with their costs, works and loans. The CSV holds what you typed; prices and rates are a
 cache and can always be fetched again.
 
 To rebuild everything in an empty database, import the four files: accounts, then purchases and
@@ -621,12 +631,13 @@ app/
   gains.py           Total gain, Period gains and points of the chart (pure)
   dividends.py       expected and pending dividends (pure)
   splits.py          prices around a share split, recorded or published (pure)
+  loans.py           schedule of a loan: instalments, changes of rate, early repayments (pure)
   taxation.py        weighted average price, losses, foreign tax credit (pure)
   box3.py            Dutch notional and actual returns (pure)
   tax_rules.py       tax rules per country and year, with their sources
   countries.py       countries an account can be held in
   isin.py            ISIN check digit
-  schemas.py         validation of the purchase, sale, envelope and property forms
+  schemas.py         validation of the purchase, sale, envelope, property and loan forms
   formatting.py      number, amount and date formatting, per Interface language
   i18n.py            Interface language of the request, t() and plurals
   translations.py    the English catalogue, keyed by the French text
@@ -641,14 +652,14 @@ app/
                      csv_file.py (reading any CSV file), import_templates.py,
                      income.py, income_file.py (CSV format), income_import.py (preview, import),
                      transaction_file.py, transaction_import.py, envelope_import.py (same roles),
-                     properties.py ("Immobilier": total cost), property_import.py,
+                     properties.py ("Immobilier": total cost), loans.py (their loans), property_import.py,
                      expected.py (published dividends: refresh, what is expected),
                      dividends_page.py (what "Dividendes" shows), sales_page.py (what "Ventes" shows),
                      history_lists.py (their groups by year and filters), tax_report.py (the French
                      Tax report), dutch_report.py (the Dutch one), tax_report_file.py and
                      dutch_report_file.py (their CSV)
   routers/           pages.py, lots.py, sales.py, splits.py, unit_fees.py, income.py, imports.py, tax.py,
-                     properties.py (Immobilier), settings.py (Paramètres, Comptes),
+                     properties.py (Immobilier), loans.py, settings.py (Paramètres, Comptes),
                      fragments.py (HTMX)
   templates/, static/  static/js/format.js: texts and formats of the script
   refresh.py         python -m app.refresh
@@ -725,6 +736,8 @@ This report describes the first version, before Envelopes, origins and sales.
   and a failure in the cron command is not shown in the web page.
 - HTMX, Alpine.js and Chart.js load from a CDN: the first page view needs
   Internet access (the browser cache covers later ones).
+- The schedule of a loan can differ from that of the bank by a few cents, or more when the bank counts
+  the exact days of each month. Insurance and penalties are left out.
 - Amounts are floats, rounded for display only: check the tax report before you copy a figure from it.
 - The tax report leaves out the progressive scale, the contribution on high incomes, withdrawals from
   a PEA, an assurance-vie or a PER, and accounts that Pécule does not know.

@@ -19,18 +19,22 @@
     <li class="envelope-item">
       <div class="property-cost">
         <strong>{{ row.entry.name }}</strong>
-        <span class="badge">{% if row.entry.is_property %}{{ t("Bien") }}{% elif form.kind == "works" %}{{ t("Travaux") }}{% else %}{{ t("Frais d'achat") }}{% endif %}</span>
+        <span class="badge">{% if row.entry.is_property %}{{ t("Bien") }}{% elif row.entry.is_loan %}{{ t("Prêt") }}{% elif row.entry.is_loan_change %}{{ t("Changement de taux") if form.kind == "rate_change" else t("Remboursement anticipé") }}{% elif form.kind == "works" %}{{ t("Travaux") }}{% else %}{{ t("Frais d'achat") }}{% endif %}</span>
         <span class="dd-note">{{ t("ligne {line}", line=row.row.line) }} ·
           {% if row.entry.is_property -%}
           {{ t("acheté le {date}", date=form.purchase_date | date_fr) }} · {{ t(property_use_labels[form.use]) }} · {{ country_name(form.country) }}
           {%- if form.share_pct != 100 %} · {{ t("Votre quote-part ({share} %)", share=form.share_pct | plain) }}{% endif %}
           {%- if form.address %} · {{ form.address }}{% endif %}
+          {%- elif row.entry.is_loan -%}
+          {{ form.name }} · {{ form.start_date | date_fr }} · {{ t(repayment_labels[form.repayment_type]) }} · {{ t("{rate} %", rate=form.rate_pct | plain) }} · {{ t("{months} mois", months=form.months) }}
+          {%- elif row.entry.is_loan_change -%}
+          {{ row.entry.loan }} · {{ form.change_date | date_fr }}{% if form.effect %} · {{ t(effect_labels[form.effect]) }}{% endif %}
           {%- else -%}
           {{ form.cost_date | date_fr }} · {{ t(cost_category_labels[form.kind][form.category]) }}{% if form.note %} · {{ form.note }}{% endif %}
           {%- endif %}</span>
         {% for warning in row.warnings %}<span class="income-warning">{{ icon("alert") }}{{ warning }}</span>{% endfor %}
       </div>
-      <span class="property-amount">{{ (form.price_eur if row.entry.is_property else form.amount_eur) | money }}</span>
+      <span class="property-amount">{% if row.entry.is_loan_change and form.kind == "rate_change" %}{{ t("{rate} %", rate=form.rate_pct | plain) }}{% else %}{{ (form.price_eur if row.entry.is_property else form.amount_eur) | money }}{% endif %}</span>
     </li>
     {% endfor %}
   </ul>
@@ -47,7 +51,7 @@
 {% block actions %}{% if new %}{{ import_button() }}{% endif %}{% endblock %}
 
 {% block rows %}
-{{ refused_section(refused, ["name", "type", "date", "category"]) }}
+{{ refused_section(refused, ["name", "type", "loan", "date", "category"]) }}
 {{ property_section("new", t("Nouvelles lignes"), t("Elles seront importées."), new) }}
 {{ property_section("known", t("Déjà présentes"), t("Elles ne seront pas importées une seconde fois."), known) }}
 {% endblock %}
