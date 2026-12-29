@@ -11,5 +11,6 @@ Pécule is kept up to date with the help of an AI tool that reads the Statements
 ## Consequences
 
 - Every update ends with a click in Pécule, however automatic the rest becomes.
-- A Prepared import has to be kept until it is confirmed or discarded. The previews of CSV files are not stored (decision 129 in `DECISIONS.md`): this is an exception to it.
+- The AI tool hands the rows over, but the browser of the user opens the preview: Pécule has to hold them in between. It does so in memory, never in the database (decision 334 in `DECISIONS.md`). The file of a CSV import travels in the page instead (decision 129).
+- A Prepared import is lost when Pécule restarts. Nothing of the portfolio is, and the AI tool can hand it over again.
 - The reading tools that come later do not change this rule: they read, and never write.
