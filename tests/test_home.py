@@ -263,6 +263,6 @@ def test_the_order_of_the_page(
     ]
     assert places == sorted(places)
     assert "hors dividendes" not in html
-    assert "latent, réalisé et revenus" in html.split("Gain total</h2>")[1].split("</article>")[0]
+    assert "Latent, réalisé et revenus" in html.split("Gain total</h2>")[1].split("</article>")[0]
     # The donut no longer repeats the total.
     assert html.count("Valeur totale") == 1

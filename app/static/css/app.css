@@ -655,7 +655,10 @@ input:focus-visible, select:focus-visible { outline-offset: 0; border-color: var
 /* A tip spans its card, whichever side of the page the card is on. */
 .kpi .has-tip { position: static; }
 .kpi .has-tip:hover::after,
-.kpi .has-tip:focus-visible::after { left: 0; right: auto; bottom: calc(100% + 6px); max-width: 100%; }
+.kpi .has-tip:focus-visible::after,
+.kpi .info-tip:focus::after { left: 0; right: auto; bottom: calc(100% + 6px); max-width: 100%; }
+.kpi-head { display: flex; align-items: center; justify-content: space-between; }
+.kpi-head .info-tip { flex: none; margin-right: -6px; }
 .kpi-label { color: var(--text-2); font-size: 0.8125rem; font-weight: 550; }
 /* Large standalone figures keep proportional digits (tabular ones look loose at this size). */
 .kpi-value { font-size: 1.625rem; font-weight: 650; letter-spacing: -0.02em; line-height: 1.2; }

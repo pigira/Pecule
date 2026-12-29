@@ -244,7 +244,8 @@ def test_the_exit_tax_tooltip_says_it_covers_open_positions_only(
     client: TestClient, session: Session, costs_filled_in: None, msft_lot: int
 ) -> None:
     def tip() -> str:
-        annual, exit_cost = re.findall(r'data-tip="([^"]*)"', kpi_cards(client)["Coûts estimés"])
+        tips = re.findall(r'data-tip="([^"]*)"', kpi_cards(client)["Coûts estimés"])
+        _label, annual, exit_cost = tips
         assert "Frais du compte" in annual
         return exit_cost
 

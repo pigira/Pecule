@@ -52,6 +52,7 @@
 
 {# An "i" that explains what stands before it: on hover, on click or tap, and with the keyboard. #}
 {% macro info_tip(text) -%}
+{% set text = text[:1] | upper ~ text[1:] -%}
 <span class="has-tip info-tip" tabindex="0" data-tip="{{ text }}">{{ icon("info") }}<span class="sr-only">{{ t(" : {details}", details=text) }}</span></span>
 {%- endmacro %}
 

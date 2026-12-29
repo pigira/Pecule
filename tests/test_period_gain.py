@@ -274,7 +274,8 @@ def test_each_period_has_its_gain_in_the_key_figure_the_row_and_the_bar(
     gains = build_portfolio(session, settings).progress.gains
     html = page(client)
 
-    key_figure = by_period(element(html, "period-gain", '<p class="kpi-sub">'))
+    card = element(html, "period-gain", '<p class="kpi-sub">')
+    key_figure = by_period(re.sub(r'(?s)<span class="has-tip info-tip".*?</span></span>', "", card))
     labels, figures = key_figure[:7], key_figure[7:]
     assert labels == [
         "Gain 1 semaine",
@@ -405,6 +406,7 @@ def test_the_contributions_explain_how_employer_shares_count(
         client.post("/history")
         section = element(page(client, url), "history", "</section>")
         tips = re.findall(r'data-tip="([^"]*)"', section)
+        tips = [tip for tip in tips if tip.startswith("Ce que vous avez mis")]
         assert len(tips) == 2 and tips[0] == tips[1]  # in "Valeur" and in its own view
         return tips[0]
 

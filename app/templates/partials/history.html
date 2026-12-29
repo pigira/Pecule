@@ -67,12 +67,13 @@
   </ul>
   <p class="card-note" x-show="isDetailed" x-cloak x-text="detailNote"></p>
   {% endif %}
-  <ul class="history-legend" :hidden="isDetailed || $store.ui.chartView !== 'performance'" hidden>
-    <li><span class="line-key" style="background: var(--series-1)"></span>{{ t("Performance") }} <span class="card-note">
+  <ul class="history-legend tip-area" :hidden="isDetailed || $store.ui.chartView !== 'performance'" hidden>
+    {% set performance_tip %}
       {%- if view.progress.base == "contributions" %}{{ t("gain depuis le début de la période, rapporté à la valeur de départ plus la plus forte hausse de l'argent investi net sur la période") }}
       {%- elif view.progress.base == "mixed" %}{{ t("gain depuis le début de la période, rapporté à la valeur de départ plus les achats de la période ; en PEA, PEA-PME et assurance-vie, plus la plus forte hausse de l'argent investi net") }}
       {%- else %}{{ t("gain depuis le début de la période, rapporté à la valeur de départ plus les achats de la période") }}{% endif -%}
-      </span></li>
+    {% endset %}
+    <li><span class="line-key" style="background: var(--series-1)"></span>{{ t("Performance") }} {{ info_tip(performance_tip) }}</li>
   </ul>
   {% set contributions = curve.points[-1].contributions_eur | round(2) %}
   {% set contributions_tip %}{{ t("Ce que vous avez mis dans vos titres, moins ce que les ventes vous ont rendu, frais compris. Racheter avec l'argent d'une vente ne change rien au final.") }}
@@ -82,10 +83,10 @@
   <ul class="history-legend tip-area" :hidden="isDetailed || $store.ui.chartView !== 'contributions'" hidden>
     <li><span class="line-key" style="background: var(--series-2)"></span>{{ t("Argent investi net") }} {{ info_tip(contributions_tip) }}</li>
   </ul>
+  {% set gap_tip = t("L'écart entre la valeur et l'argent investi net, plus les revenus non réinvestis, est le gain total.") if curve.has_income else t("L'écart entre la valeur et l'argent investi net est le gain total.") %}
   <ul class="history-legend tip-area" :hidden="isDetailed || $store.ui.chartView !== 'value'">
-    <li><span class="line-key" style="background: var(--series-1)"></span>{{ t("Valeur") }}</li>
+    <li><span class="line-key" style="background: var(--series-1)"></span>{{ t("Valeur") }} {{ info_tip(gap_tip) }}</li>
     <li><span class="line-key" style="background: var(--series-2)"></span>{{ t("Argent investi net") }} {{ info_tip(contributions_tip) }}</li>
-    <li class="card-note">{% if curve.has_income %}{{ t("L'écart entre les deux, plus les revenus non réinvestis, est le gain total.") }}{% else %}{{ t("L'écart entre les deux est le gain total.") }}{% endif %}</li>
   </ul>
   {% if curve.failed and not curve.is_loading %}
   <div class="history-status history-notice" role="status" x-data="notice" x-show="!isDismissed" x-cloak
