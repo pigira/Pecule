@@ -106,6 +106,8 @@ ENGLISH: dict[str, str] = {
     "{amount} / an": "{amount} / year",
     "sortie {amount}": "exit {amount}",
     "non déduits de la plus-value": "not subtracted from the P/L",
+    # ---- explanations ----
+    "Afficher l'explication": "Show the explanation",
     # ---- value over time ----
     "Évolution": "Progress",
     "Courbe affichée": "Curve shown",

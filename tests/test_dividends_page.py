@@ -52,10 +52,14 @@ def get(client: TestClient, url: str = "/dividendes") -> str:
 
 
 def key_figures(page: str) -> dict[str, tuple[str, str]]:
-    """Label -> value and note under it."""
+    """Label -> value, and note: the explanation of its "i", then what is under the value."""
     cards = re.findall(r'<article class="card kpi".*?</article>', page, re.DOTALL)
-    parts = [re.findall(r"<(?:h2|p) .*?</(?:h2|p)>", card, re.DOTALL) for card in cards]
-    return {text_of(label): (text_of(value), text_of(note)) for label, value, note in parts}
+    figures = {}
+    for card in cards:
+        label, value, *under = re.findall(r"<(?:h2|p) .*?</(?:h2|p)>", card, re.DOTALL)
+        explained = re.findall(r'data-tip="([^"]*)"', card)
+        figures[text_of(label)] = (text_of(value), text_of(" ".join(explained + under)))
+    return figures
 
 
 # ---- key figures -----------------------------------------------------------------
@@ -70,7 +74,7 @@ def test_the_key_figures_of_the_demo(client: TestClient, imported: None) -> None
         "Rendement sur coût": "2,37 %",
     }
     notes = [note for _, note in figures.values()]
-    assert [re.match(r"\w+", note)[0] for note in notes] == ["net", "net", "brut", "brut"]
+    assert [re.match(r"\w+", note)[0] for note in notes] == ["Net", "Net", "Brut", "Brut"]
 
 
 def test_the_page_is_in_the_navigation(client: TestClient) -> None:

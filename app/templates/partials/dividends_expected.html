@@ -1,7 +1,7 @@
 {# What depends on Yahoo: the key figures, the plan and what is pending. Old data is shown at
    once and refreshed once the page is there (POST /dividends), whose answer sends
    "dividends-loaded": this part, and nothing else, is then asked for again. #}
-{% from "macros.html" import icon %}
+{% from "macros.html" import explained_title, icon, info_tip %}
 {% from "portfolio_macros.html" import row_toggle with context %}
 
 {# "3 lignes sans montant, non comptées": the totals leave them out. #}
@@ -103,40 +103,38 @@
     <button type="button" class="link-btn" hx-post="/dividends?retry=1" hx-swap="none" hx-disabled-elt="this">{{ t("Réessayer") }} {{ icon("refresh", "spin-on-request") }}</button>
   </p>
   {% endif %}
+  {% set left_out = not_counted(view.expected.plan, before="") %}
   <section class="kpis kpis-dividends" aria-label="{{ t("Indicateurs clés") }}">
     <article class="card kpi">
-      <h2 class="kpi-label">{{ t("Reçu en {year}", year=view.today.year) }}</h2>
+      <div class="kpi-head"><h2 class="kpi-label">{{ t("Reçu en {year}", year=view.today.year) }}</h2>{{ info_tip(t("net, depuis le 1er janvier")) }}</div>
       <p class="kpi-value">{{ view.received_this_year_eur | money }}</p>
-      <p class="kpi-sub">{{ t("net, depuis le 1er janvier") }}</p>
     </article>
     <article class="card kpi">
-      <h2 class="kpi-label">{{ t("Reçu au total") }}</h2>
+      <div class="kpi-head"><h2 class="kpi-label">{{ t("Reçu au total") }}</h2>{{ info_tip(t("net, tous revenus compris")) }}</div>
       <p class="kpi-value">{{ view.received_eur | money }}</p>
-      <p class="kpi-sub">{{ t("net, tous revenus compris") }}</p>
     </article>
     <article class="card kpi">
-      <h2 class="kpi-label">{{ t("Attendu sur 12 mois") }}</h2>
+      <div class="kpi-head"><h2 class="kpi-label">{{ t("Attendu sur 12 mois") }}</h2>{{ info_tip(t("brut, au taux de change du jour")) }}</div>
       <p class="kpi-value">{{ view.expected.plan_eur | money }}</p>
-      <p class="kpi-sub">{{ t("brut, au taux de change du jour") }}{{ not_counted(view.expected.plan) }}</p>
+      {% if left_out %}<p class="kpi-sub">{{ left_out }}</p>{% endif %}
     </article>
     <article class="card kpi">
-      <h2 class="kpi-label">{{ t("Rendement sur coût") }}</h2>
+      <div class="kpi-head"><h2 class="kpi-label">{{ t("Rendement sur coût") }}</h2>{{ info_tip(t("brut attendu sur 12 mois / coût des positions au planning")) }}</div>
       <p class="kpi-value">{% if view.yield_on_cost is none %}{{ unknown(t("non calculable")) }}{% else %}{{ view.yield_on_cost | pct }}{% endif %}</p>
-      <p class="kpi-sub">{{ t("brut attendu sur 12 mois / coût des positions au planning") }}{{ not_counted(view.expected.plan) }}</p>
+      {% if left_out %}<p class="kpi-sub">{{ left_out }}</p>{% endif %}
     </article>
   </section>
 
   {% if view.expected.pending %}
   <section class="card positions-card" aria-labelledby="pending-title" x-data>
     <header class="card-header">
-      <h2 id="pending-title" class="card-title">{{ t("En attente") }}</h2>
+      {{ explained_title("pending-title", t("En attente"), t("Dividendes détachés qu'aucun revenu importé ne solde. «&nbsp;Non reçu&nbsp;» : plus de 60 jours après le détachement.")) }}
       <p class="card-note">{{ t("{amount} bruts, non compris dans l'attendu", amount=view.expected.pending_eur | money) }}{{ not_counted(view.expected.pending) }}</p>
     </header>
     <table class="positions sales expected">
       {{ columns() }}
       {% for row in view.expected.pending %}{{ dividend_row(row) }}{% endfor %}
     </table>
-    <p class="card-note table-note">{{ t("Dividendes détachés qu'aucun revenu importé ne solde. «&nbsp;Non reçu&nbsp;» : plus de 60 jours après le détachement.") }}</p>
   </section>
   {% endif %}
 

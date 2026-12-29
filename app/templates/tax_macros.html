@@ -1,5 +1,35 @@
 {# The detail tables of a Tax report. Printed, they stay tables whatever the width of the paper. #}
-{% from "macros.html" import folded, gain %}
+{% from "macros.html" import folded, gain, icon %}
+
+{# The "i" of a Tax report: its text is a tip on hover, and a click writes it in the card, where
+   it stays. Around it: an x-data with `isOpen`, and the text itself in `#note_id`. #}
+{% macro note_button(note_id, note) -%}
+{% set tip = note[:1] | upper ~ note[1:] -%}
+<button type="button" class="has-tip info-tip" data-tip="{{ tip }}" @click="isOpen = !isOpen"
+        :aria-expanded="isOpen" aria-expanded="false" aria-controls="{{ note_id }}">{{ icon("info") }}<span class="sr-only">{{ t("Afficher l'explication") }}</span></button>
+{%- endmacro %}
+
+{# The title of a card and its explanation, written out on paper. #}
+{% macro noted_title(id, title, note, printed) -%}
+{% if printed %}
+<h2 id="{{ id }}" class="card-title">{{ title }}</h2>
+<p class="card-note">{{ note }}</p>
+{% else %}
+<div x-data="{ isOpen: false }">
+  <div class="title-tip tip-area"><h2 id="{{ id }}" class="card-title">{{ title }}</h2>{{ note_button(id ~ "-note", note) }}</div>
+  <p class="card-note" id="{{ id }}-note" :hidden="!isOpen" hidden>{{ note }}</p>
+</div>
+{% endif %}
+{%- endmacro %}
+
+{# A key figure and its explanation, written out on paper. #}
+{% macro noted_figure(id, label, value, note, printed) -%}
+<div class="card kpi" x-data="{ isOpen: false }">
+  <div class="kpi-head"><h2 class="kpi-label">{{ label }}</h2>{% if not printed %}{{ note_button(id ~ "-note", note) }}{% endif %}</div>
+  <p class="kpi-value">{{ value }}</p>
+  <p class="kpi-sub" id="{{ id }}-note"{% if not printed %} :hidden="!isOpen" hidden{% endif %}>{{ note }}</p>
+</div>
+{%- endmacro %}
 
 {# A card of reference material: folded on screen, with its `figures` (number of rows, total)
    beside its title; as before on paper. `is_note_shown`: the note matters even when folded. #}

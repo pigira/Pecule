@@ -516,6 +516,21 @@ def test_the_printed_page_is_unfolded(client: TestClient, fictional: dict) -> No
 # ---- the CSV ---------------------------------------------------------------------------
 
 
+def test_the_explanations_are_written_out_on_paper(client: TestClient, fictional: dict) -> None:
+    for text in ("ruts, avant toute retenue", "u prélèvement forfaitaire unique"):
+        assert text in unescape(client.get(PRINT).text)
+        assert re.search(f'data-tip="[^"]*{text}', unescape(client.get(REPORT).text))
+    assert "data-tip" not in client.get(PRINT).text and " hidden" not in client.get(PRINT).text
+
+
+def test_each_explanation_opens_in_its_card(client: TestClient, fictional: dict) -> None:
+    page = client.get(REPORT).text
+    controlled = re.findall(r'class="has-tip info-tip"[^>]*aria-controls="([^"]+)"', page)
+    assert len(controlled) == len(set(controlled)) == 3
+    for note_id in controlled:
+        assert len(re.findall(f'<p [^>]*id="{note_id}" :hidden="!isOpen" hidden>', page)) == 1
+
+
 def test_every_amount_can_be_added_up_from_the_csv(client: TestClient, fictional: dict) -> None:
     answer = client.get(CSV)
     assert answer.headers["content-type"].startswith("text/csv")

@@ -1,7 +1,7 @@
 {# The French Tax report (services/tax_report.FrenchReport). `printed`: on the printable page,
    which has no links to the app and nothing folded. #}
 {% from "macros.html" import icon, gain %}
-{% from "tax_macros.html" import income_figures, income_table, reference_card, sales_table, sources_card with context %}
+{% from "tax_macros.html" import income_figures, noted_figure, noted_title, income_table, reference_card, sales_table, sources_card with context %}
 {% set part_labels = {
   "gains": {"income_tax": N_("Impôt sur les plus-values"), "social": N_("Prélèvements sociaux sur les plus-values")},
   "income": {"income_tax": N_("Impôt sur les dividendes et intérêts"), "social": N_("Prélèvements sociaux sur les dividendes et intérêts")},
@@ -28,11 +28,7 @@
 </div>
 
 <section class="tax-figures" aria-label="{{ t("Chiffres clés") }}">
-  <div class="card kpi">
-    <h2 class="kpi-label">{{ t("Impôt estimé") }}</h2>
-    <p class="kpi-value">{{ report.tax_eur | money }}</p>
-    <p class="kpi-sub">{{ t("impôt et prélèvements sociaux, sur les revenus de {year}", year=report.year) }}</p>
-  </div>
+  {{ noted_figure("tax-due", t("Impôt estimé"), report.tax_eur | money, t("impôt et prélèvements sociaux, sur les revenus de {year}", year=report.year), printed) }}
   {% if report.remaining_eur is not none %}
   <div class="card kpi">
     <h2 class="kpi-label">{{ t("Reste à payer") if report.remaining_eur >= 0 else t("Payé en trop") }}</h2>
@@ -45,11 +41,7 @@
     <p class="kpi-value">{{ report.gains.taxable_eur | money }}</p>
     <p class="kpi-sub">{{ tn(report.sales | length, "{count} vente", "{count} ventes", zero="aucune vente") }}</p>
   </div>
-  <div class="card kpi">
-    <h2 class="kpi-label">{{ t("Dividendes et intérêts") }}</h2>
-    <p class="kpi-value">{{ report.income_eur | money }}</p>
-    <p class="kpi-sub">{{ t("bruts, avant toute retenue") }}</p>
-  </div>
+  {{ noted_figure("tax-received", t("Dividendes et intérêts"), report.income_eur | money, t("bruts, avant toute retenue"), printed) }}
 </section>
 {% if not printed %}
 <p><a class="btn" href="{{ details_url }}">{{ icon("pencil") }}{{ t("Compléter ou corriger mes informations") }}</a></p>
@@ -57,8 +49,7 @@
 
 <section class="card" aria-labelledby="tax-parts-title">
   <header class="card-header">
-    <h2 id="tax-parts-title" class="card-title">{{ t("D'où vient cet impôt") }}</h2>
-    <p class="card-note">{{ t("Au prélèvement forfaitaire unique, le régime appliqué sans choix de votre part.") }}</p>
+    {{ noted_title("tax-parts-title", t("D'où vient cet impôt"), t("Au prélèvement forfaitaire unique, le régime appliqué sans choix de votre part."), printed) }}
   </header>
   {% set largest = report.parts | map(attribute="amount_eur") | max %}
   <ul class="tax-parts">
