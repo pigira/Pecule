@@ -475,3 +475,10 @@ GitHub issues #74, #76 and #77.
 |---|---|---|
 | 284 | When Yahoo knows a security but has no close on the days asked for, the answer is empty, not a failure. When it has none over more than 14 days, the chart names the Asset as without past prices, and does not offer "Réessayer". | After a restart on the Monday after Christmas, only the holiday and the weekend were missing: every Asset concerned was shown as failed, though its history was complete. Some funds in Frankfurt or Munich only have a price of the day: asking again changes nothing. |
 | 285 | The two messages under the chart have a "×", remembered by the browser for each Asset. A failure comes back the next day if it lasts; an Asset without past prices does not. "Historique estimé" has none. | A lasting limit of the source needs to be read once. A failure hidden for good would never be seen again. "Historique estimé" says how to read the figures displayed. |
+
+## Long positions table
+
+| # | Decision | Why |
+|---|---|---|
+| 286 | Beyond 10 positions, the table of the dashboard shows the first 10 in the chosen order, and the selected one. "Voir les N positions" shows them all until the page is loaded again. "Total filtré" still counts them all. | With many positions, the allocation and the sales were far down the page. 10 is also the limit of the purchases and of the fees on the page of an Asset. |
+| 287 | On a phone, the positions are one card with two lines per row, like the lists of 234: the name and the value, then the Envelope and the Period gain. The Unrealized P/L is in the opened row. The headers "Actif", "Valeur" and "Gain" stay above and sort. | One card per position took a quarter of the screen. Two gains do not fit on one line; the Period gain is the one the rest of the page follows. The sort now decides which 10 are shown. |

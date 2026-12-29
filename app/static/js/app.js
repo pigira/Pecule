@@ -444,7 +444,7 @@
   document.addEventListener("alpine:init", function () {
     Alpine.store("ui", {
       theme: root.dataset.theme || "dark",
-      // What is expanded ("more-figures", "plan-detail", "sales-year-2025", "sale-12", "lot-7",
+      // What is expanded ("more-figures", "all-positions", "plan-detail", "sales-year-2025", "sale-12", "lot-7",
       // "asset-fields"). In memory only: it survives a redraw of the page, not a page load.
       opened: openedKeys,
       // The row opened by "Modifier le prix actuel" (Asset id), until the next selection.
@@ -504,6 +504,16 @@
 
       toggle(key, byDefault = false) {
         this.opened[key] = !this.isOpen(key, byDefault);
+      },
+
+      // Folding a long table removes what is above its button: the button stays in place.
+      togglePositions(button) {
+        const top = button.getBoundingClientRect().top;
+        this.toggle("all-positions");
+        if (this.isOpen("all-positions")) return;
+        Alpine.nextTick(function () {
+          window.scrollBy({ top: button.getBoundingClientRect().top - top, behavior: "instant" });
+        });
       },
     });
     openedKeys = Alpine.store("ui").opened; // from now on, the page follows its changes
