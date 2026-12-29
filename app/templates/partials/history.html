@@ -5,7 +5,7 @@
    for it would put the gains of the previous selection back. The buttons inside have
    requests of their own, which inherit neither.
    `page_url`: the address of the page. `chart_key`: the same for a same chart. `gain_ids`: the elements holding a Period gain. #}
-{% from "macros.html" import icon %}
+{% from "macros.html" import icon, info_tip %}
 {# "×" at the end of a notice, for the `notice` component of app.js. #}
 {% macro dismiss_button() %}<button type="button" class="icon-btn" @click="dismiss()" aria-label="{{ t("Masquer ce message") }}" title="{{ t("Masquer ce message") }}">{{ icon("close") }}</button>{% endmacro %}
 {% set selection = view.selection %}
@@ -19,7 +19,7 @@
   <header class="card-header">
     <h2 id="history-title" class="card-title">{{ t("Évolution") }}</h2>
     <div class="segmented" id="chart-views" role="group" aria-label="{{ t("Courbe affichée") }}">
-      {% for code, label in [("value", N_("Valeur")), ("performance", N_("Performance")), ("contributions", N_("Versements"))] %}
+      {% for code, label in [("value", N_("Valeur")), ("performance", N_("Performance")), ("contributions", N_("Argent investi net"))] %}
       <button type="button" @click="$store.ui.chooseChartView('{{ code }}')"
               :aria-pressed="$store.ui.chartView === '{{ code }}'"
               aria-pressed="{{ (code == 'value') | tojson }}">{{ t(label) }}</button>
@@ -67,20 +67,26 @@
   </ul>
   <p class="card-note" x-show="isDetailed" x-cloak x-text="detailNote"></p>
   {% endif %}
-  <ul class="history-legend" :hidden="isDetailed || $store.ui.chartView !== 'performance'" hidden>
-    <li><span class="line-key" style="background: var(--series-1)"></span>{{ t("Performance") }} <span class="card-note">
-      {%- if view.progress.base == "contributions" %}{{ t("gain depuis le début de la période, rapporté à la valeur de départ plus la plus forte hausse des versements sur la période") }}
-      {%- elif view.progress.base == "mixed" %}{{ t("gain depuis le début de la période, rapporté à la valeur de départ plus les achats de la période ; en PEA, PEA-PME et assurance-vie, plus la plus forte hausse des versements") }}
+  <ul class="history-legend tip-area" :hidden="isDetailed || $store.ui.chartView !== 'performance'" hidden>
+    {% set performance_tip %}
+      {%- if view.progress.base == "contributions" %}{{ t("gain depuis le début de la période, rapporté à la valeur de départ plus la plus forte hausse de l'argent investi net sur la période") }}
+      {%- elif view.progress.base == "mixed" %}{{ t("gain depuis le début de la période, rapporté à la valeur de départ plus les achats de la période ; en PEA, PEA-PME et assurance-vie, plus la plus forte hausse de l'argent investi net") }}
       {%- else %}{{ t("gain depuis le début de la période, rapporté à la valeur de départ plus les achats de la période") }}{% endif -%}
-      </span></li>
+    {% endset %}
+    <li><span class="line-key" style="background: var(--series-1)"></span>{{ t("Performance") }} {{ info_tip(performance_tip) }}</li>
   </ul>
-  <ul class="history-legend" :hidden="isDetailed || $store.ui.chartView !== 'contributions'" hidden>
-    <li><span class="line-key" style="background: var(--series-2)"></span>{{ t("Versements") }} <span class="card-note">{{ t("achats moins ventes, frais compris, depuis le premier achat ; négatifs quand les ventes ont rapporté plus que les achats n'ont coûté") }}</span></li>
+  {% set contributions = curve.points[-1].contributions_eur | round(2) %}
+  {% set contributions_tip %}{{ t("Ce que vous avez mis dans vos titres, moins ce que les ventes vous ont rendu, frais compris. Racheter avec l'argent d'une vente ne change rien au final.") }}
+    {%- if "rsu" in curve.origins %} {{ t("Les RSU comptent à leur cours d'acquisition, comme un salaire aussitôt investi.") }}{% endif %}
+    {%- if "espp" in curve.origins %} {{ t("Les achats ESPP comptent au prix payé, décote déduite.") }}{% endif %}
+    {%- if contributions < 0 %} {{ t("Vos ventes vous ont déjà rendu {amount} de plus que vos achats n'ont coûté.", amount=(-contributions) | money) }}{% endif %}{% endset %}
+  <ul class="history-legend tip-area" :hidden="isDetailed || $store.ui.chartView !== 'contributions'" hidden>
+    <li><span class="line-key" style="background: var(--series-2)"></span>{{ t("Argent investi net") }} {{ info_tip(contributions_tip) }}</li>
   </ul>
-  <ul class="history-legend" :hidden="isDetailed || $store.ui.chartView !== 'value'">
-    <li><span class="line-key" style="background: var(--series-1)"></span>{{ t("Valeur") }}</li>
-    <li><span class="line-key" style="background: var(--series-2)"></span>{{ t("Versements") }} <span class="card-note">{{ t("achats moins ventes, frais compris") }}</span></li>
-    <li class="card-note">{% if curve.has_income %}{{ t("L'écart entre les deux, plus les revenus non réinvestis, est le gain total.") }}{% else %}{{ t("L'écart entre les deux est le gain total.") }}{% endif %}</li>
+  {% set gap_tip = t("L'écart entre la valeur et l'argent investi net, plus les revenus non réinvestis, est le gain total.") if curve.has_income else t("L'écart entre la valeur et l'argent investi net est le gain total.") %}
+  <ul class="history-legend tip-area" :hidden="isDetailed || $store.ui.chartView !== 'value'">
+    <li><span class="line-key" style="background: var(--series-1)"></span>{{ t("Valeur") }} {{ info_tip(gap_tip) }}</li>
+    <li><span class="line-key" style="background: var(--series-2)"></span>{{ t("Argent investi net") }} {{ info_tip(contributions_tip) }}</li>
   </ul>
   {% if curve.failed and not curve.is_loading %}
   <div class="history-status history-notice" role="status" x-data="notice" x-show="!isDismissed" x-cloak
@@ -123,8 +129,8 @@
       </tbody>
     </table>
     <table :hidden="isDetailed || $store.ui.chartView !== 'contributions'" hidden>
-      <caption class="sr-only">{{ t("Versements à plusieurs dates, et depuis le début de la période") }}</caption>
-      <thead><tr><th scope="col">{{ t("Date") }}</th><th scope="col">{{ t("Versements") }}</th><th scope="col">{{ t("Sur la période") }}</th></tr></thead>
+      <caption class="sr-only">{{ t("Argent investi net à plusieurs dates, et depuis le début de la période") }}</caption>
+      <thead><tr><th scope="col">{{ t("Date") }}</th><th scope="col">{{ t("Argent investi net") }}</th><th scope="col">{{ t("Sur la période") }}</th></tr></thead>
       <tbody>
         <template x-for="row in rows" :key="row.date">
           <tr><th scope="row" x-text="row.date"></th><td x-text="row.contributions"></td><td x-text="row.paidIn"></td></tr>
@@ -133,8 +139,8 @@
     </table>
     <div class="value-table" :hidden="isDetailed || $store.ui.chartView !== 'value'" tabindex="0" role="region" aria-label="{{ t("Chiffres de la courbe") }}">
     <table>
-      <caption class="sr-only">{% if curve.has_income %}{{ t("Valeur, versements, gain total et revenus à plusieurs dates de la période") }}{% else %}{{ t("Valeur, versements et gain total à plusieurs dates de la période") }}{% endif %}</caption>
-      <thead><tr><th scope="col">{{ t("Date") }}</th><th scope="col">{{ t("Valeur") }}</th><th scope="col">{{ t("Versements") }}</th><th scope="col">{{ t("Gain total") }}</th>{% if curve.has_income %}<th scope="col">{{ t("Dont revenus") }}</th>{% endif %}</tr></thead>
+      <caption class="sr-only">{% if curve.has_income %}{{ t("Valeur, argent investi net, gain total et revenus à plusieurs dates de la période") }}{% else %}{{ t("Valeur, argent investi net et gain total à plusieurs dates de la période") }}{% endif %}</caption>
+      <thead><tr><th scope="col">{{ t("Date") }}</th><th scope="col">{{ t("Valeur") }}</th><th scope="col">{{ t("Argent investi net") }}</th><th scope="col">{{ t("Gain total") }}</th>{% if curve.has_income %}<th scope="col">{{ t("Dont revenus") }}</th>{% endif %}</tr></thead>
       <tbody>
         <template x-for="row in rows" :key="row.date">
           <tr><th scope="row" x-text="row.date"></th><td x-text="row.value"></td><td x-text="row.contributions"></td><td x-text="row.gain"></td>{% if curve.has_income %}<td x-text="row.income"></td>{% endif %}</tr>

@@ -86,6 +86,7 @@ class CurveView:
     # and change a few seconds later.
     is_ready: bool
     parts_base: str  # as `Progress.base`, for the parts
+    origins: set[str]  # of all the Lots of the selection, sold ones included
 
     @property
     def has_income(self) -> bool:
@@ -208,6 +209,12 @@ class Histories:
                 )
                 for part, split in zip(parts, curve.parts, strict=True)
             ],
+            origins={
+                row.origin
+                for asset in selected.assets
+                for row in asset.transactions
+                if row.is_lot and envelope_id in (None, row.envelope_id)
+            },
             estimated_until=selected.estimated_until,
             is_loading=bool(selected.gaps),
             failed=_failed(selected.assets),

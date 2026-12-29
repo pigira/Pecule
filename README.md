@@ -51,15 +51,17 @@ what it cost, what it is worth today and what selling has already earned, in EUR
   a tap opens the rest, unrealized P/L included. Then the allocation donuts
   (by asset, type, currency), and one line each for the sales and the income of the selection, with
   a link to the page that lists them.
-- **Value over time**: the value of the selection and its net contributions ("Versements":
-  purchases minus sales, fees counted) on one chart, over 1 week to 5 years or since the first
+- **Value over time**: the value of the selection and its net contributions ("Argent
+  investi net": purchases minus sales, fees counted) on one chart, over 1 week to 5 years or since the first
   purchase. The gap between the two lines, plus the income that was not reinvested, is the total
   gain; the tooltip states the income. An asset without past prices is
   drawn from the prices you typed, and the chart then says "historique estimé".
 - **Performance over time**: a second view of the same chart, from 0 % at the start of the period
   to the percentage of the key figure.
-- **Net contributions over time** ("Versements"): a third view, with what was put in since the
-  first purchase, and what was added during the period.
+- **Net contributions over time** ("Argent investi net"): a third view, with what was put in since
+  the first purchase, and what was added during the period. The "i" beside the name
+  explains it: RSU count at their price on the vesting date, ESPP purchases at the price paid, and
+  a negative amount means that the sales gave back more than the purchases cost.
 - **"Détailler"** splits any of the three views one level down: the portfolio by Envelope, an
   Envelope by asset. It shows the five largest and "Autres" for the rest, assets sold since
   included. Values and net contributions are stacked up to the total, performances are laid
@@ -679,8 +681,8 @@ This report describes the first version, before Envelopes, origins and sales.
   lowers it at once. In a CTO, in a PER and for a single asset, selling to buy something else counts
   the same money twice, which lowers it too. In a PEA, a PEA-PME or an assurance-vie, it does so only
   when the purchase is dated before the sale that pays for it.
-- Cash is not tracked: a dividend paid in cash and used to buy shares adds to "Versements" like any
-  purchase. The total gain stays right.
+- Cash is not tracked: a dividend paid in cash and used to buy shares adds to "Argent investi net"
+  like any purchase. The total gain stays right.
 - Income without an asset (interest) counts for its Envelope but for no asset: the gains of the
   assets then add up to less than the gain of the Envelope. "Gain total" states that part.
 - "Rechercher la cotation" finds listings on other exchanges by name. They are

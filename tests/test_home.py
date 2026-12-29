@@ -209,7 +209,7 @@ def test_three_key_figures_and_the_rest_on_demand(
     first, more = home(client).split('id="more-figures"')
     assert labels(first) == ["Valeur totale", "Gain YTD", "Gain total"]
     assert labels(more) == [
-        "Investi",
+        "Coût des titres détenus",
         "Plus-value latente",
         "Effet de change total",
         "Coûts estimés",
@@ -221,7 +221,7 @@ def test_three_key_figures_and_the_rest_on_demand(
     first, more = home(client).split('id="more-figures"')
     assert labels(first) == ["Valeur totale", "Gain YTD", "Gain total"]
     assert labels(more) == [
-        "Investi",
+        "Coût des titres détenus",
         "Plus-value latente",
         "Plus-value réalisée",
         "Performance totale",
@@ -263,6 +263,6 @@ def test_the_order_of_the_page(
     ]
     assert places == sorted(places)
     assert "hors dividendes" not in html
-    assert "latent, réalisé et revenus" in html.split("Gain total</h2>")[1].split("</article>")[0]
+    assert "Latent, réalisé et revenus" in html.split("Gain total</h2>")[1].split("</article>")[0]
     # The donut no longer repeats the total.
     assert html.count("Valeur totale") == 1

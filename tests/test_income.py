@@ -689,7 +689,7 @@ def test_the_key_figures_state_the_income(
     assert f"+475,62{NBSP}€" in total
     assert f"dont 21,67{NBSP}€ sans titre" in total
     for label in ("Plus-value latente", "Plus-value réalisée"):
-        assert "hors revenus" in key_figure(page, label)
+        assert "hors revenus" in key_figure(page, label).lower()
     assert "hors dividendes" not in page and "non compris dans les gains" not in page
     # Nothing was sold in this Envelope, but its Total performance is not that of the P/L.
     av = envelope(session, "Demo AV").id
@@ -729,7 +729,7 @@ def test_the_chart_states_the_income(client: TestClient, imported: None) -> None
 def test_the_chart_is_the_same_without_income(client: TestClient) -> None:
     chart = client.get("/").text.split('id="history"')[1].split("</section>")[0]
     assert "revenus" not in chart
-    assert "L'écart entre les deux est le gain total." in unescape(chart)
+    assert "L'écart entre la valeur et l'argent investi net est le gain total." in unescape(chart)
 
 
 def test_private_mode_hides_amounts_and_quantities(

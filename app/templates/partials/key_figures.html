@@ -1,6 +1,6 @@
 {# The key figures of `view`: those of its selection, on the dashboard as on the page of an
    Asset. #}
-{% from "macros.html" import icon, gain, pl, by_period, gain_label, period_gain %}
+{% from "macros.html" import icon, info_tip, gain, pl, by_period, gain_label, period_gain %}
 {% from "portfolio_macros.html" import annual_cost_tip, exit_cost_text, exit_cost_tip, discount_note, realized_fx_note with context %}
 {% set totals = view.totals %}
 {% set selection = view.selection %}
@@ -18,14 +18,14 @@
       </p>
     </article>
     <article class="card kpi" id="period-gain">
-      <h2 class="kpi-label">{{ gain_label() }}</h2>
+      <div class="kpi-head"><h2 class="kpi-label">{{ gain_label() }}</h2>{{ info_tip(t("hors achats et ventes")) }}</div>
       <p class="kpi-value">{{ period_gain(view.progress) }}</p>
-      <p class="kpi-sub">{{ t("hors achats et ventes") }}{% if view.progress.is_ready %}{% call(code) by_period() %}{% if code in view.progress.estimated %} · {{ t("historique estimé") }}{% endif %}{% endcall %}{% endif %}</p>
+      {% if view.progress.is_ready %}<p class="kpi-sub">{% call(code) by_period() %}{% if code in view.progress.estimated %}{{ t("historique estimé") }}{% endif %}{% endcall %}</p>{% endif %}
     </article>
     <article class="card kpi">
-      <h2 class="kpi-label">{{ t("Gain total") }}</h2>
+      <div class="kpi-head"><h2 class="kpi-label">{{ t("Gain total") }}</h2>{{ info_tip(t("latent, réalisé et revenus")) }}</div>
       <p class="kpi-value">{{ gain(total.gain_eur) }}</p>
-      <p class="kpi-sub">{{ t("latent, réalisé et revenus") }}{% if view.income_without_asset_eur is not none %} · {{ t("dont {amount} sans titre", amount=view.income_without_asset_eur | money) }}{% endif %}</p>
+      {% if view.income_without_asset_eur is not none %}<p class="kpi-sub">{{ t("dont {amount} sans titre", amount=view.income_without_asset_eur | money) }}</p>{% endif %}
     </article>
   </div>
   <button type="button" class="btn btn-quiet more-button" id="more-figures-button" aria-controls="more-figures"
@@ -34,52 +34,45 @@
   {# `hidden`, not x-show: see the details of a position. #}
   <div class="kpis kpis-more" id="more-figures" :hidden="!$store.ui.isOpen('more-figures')" hidden>
     <article class="card kpi">
-      <h2 class="kpi-label">{{ t("Investi") }}</h2>
+      <div class="kpi-head"><h2 class="kpi-label">{{ t("Coût des titres détenus") }}</h2>{{ info_tip(t("Positions ouvertes, frais d'achat inclus")) }}</div>
       <p class="kpi-value">{{ totals.cost_eur | money }}</p>
-      <p class="kpi-sub">{{ t("Positions ouvertes, frais d'achat inclus") }}</p>
     </article>
     <article class="card kpi">
-      <h2 class="kpi-label">{{ t("Plus-value latente") }}</h2>
+      <div class="kpi-head"><h2 class="kpi-label">{{ t("Plus-value latente") }}</h2>{% if view.income %}{{ info_tip(t("hors revenus")) }}{% endif %}</div>
       <p class="kpi-value">{{ pl(totals.pl_eur, totals.pl_pct) }}</p>
-      {% if totals.discount_gain_eur or view.income %}<p class="kpi-sub">{% if view.income %}{{ t("hors revenus") }} {% endif %}{{ discount_note(totals) }}</p>{% endif %}
+      {% if totals.discount_gain_eur %}<p class="kpi-sub">{{ discount_note(totals) }}</p>{% endif %}
     </article>
     {% if view.sales %}
     {% set realized = view.realized %}
     <article class="card kpi">
-      <h2 class="kpi-label">{{ t("Plus-value réalisée") }}</h2>
+      {% set tip = t("Calculée en FIFO, hors revenus : ce n'est pas la plus-value imposable") if view.income else t("Calculée en FIFO, ce n'est pas la plus-value imposable") %}
+      <div class="kpi-head"><h2 class="kpi-label">{{ t("Plus-value réalisée") }}</h2>{{ info_tip(tip) }}</div>
       <p class="kpi-value">{{ pl(realized.pl_eur, realized.pl_pct) }}</p>
-      <p class="kpi-sub">
-        {% set tip = t("Calculée en FIFO, ce n'est pas la plus-value imposable") -%}
-        <span class="has-tip" tabindex="0" data-tip="{{ tip }}">{{ t("méthode FIFO") }}<span class="sr-only">{{ t(" : {details}", details=tip) }}</span></span>
-        {% if view.income %}· {{ t("hors revenus") }}{% endif %}
-        {% if view.has_foreign_sale %}{{ realized_fx_note(realized) }}{% endif %}
-      </p>
+      {% if view.has_foreign_sale %}<p class="kpi-sub">{{ realized_fx_note(realized) }}</p>{% endif %}
     </article>
     {% endif %}
     {% if view.sales or view.income %}
     <article class="card kpi">
-      <h2 class="kpi-label">{{ t("Performance totale") }}</h2>
-      <p class="kpi-value">{{ pl(total.gain_eur, total.performance) }}</p>
-      <p class="kpi-sub">
-        {%- if view.progress.base == "contributions" %}{{ t("latent, réalisé et revenus, sur le plus haut niveau des versements") }}
-        {%- elif view.progress.base == "mixed" %}{{ t("latent, réalisé et revenus, sur tous les achats ; en PEA, PEA-PME et assurance-vie, sur le plus haut niveau des versements") }}
+      {% set tip %}
+        {%- if view.progress.base == "contributions" %}{{ t("latent, réalisé et revenus, sur le plus haut niveau de l'argent investi net") }}
+        {%- elif view.progress.base == "mixed" %}{{ t("latent, réalisé et revenus, sur tous les achats ; en PEA, PEA-PME et assurance-vie, sur le plus haut niveau de l'argent investi net") }}
         {%- else %}{{ t("latent, réalisé et revenus, sur tous les achats, vendus compris") }}{% endif -%}
-      </p>
+      {% endset %}
+      <div class="kpi-head"><h2 class="kpi-label">{{ t("Performance totale") }}</h2>{{ info_tip(tip) }}</div>
+      <p class="kpi-value">{{ pl(total.gain_eur, total.performance) }}</p>
     </article>
     {% endif %}
     {% if view.has_foreign %}
     <article class="card kpi">
-      <h2 class="kpi-label">{{ t("Effet de change total") }}</h2>
+      <div class="kpi-head"><h2 class="kpi-label">{{ t("Effet de change total") }}</h2>{{ info_tip(t("inclus dans la plus-value latente")) }}</div>
       <p class="kpi-value">{{ pl(totals.fx_effect_eur, totals.fx_effect_pct) }}</p>
-      <p class="kpi-sub">{{ t("inclus dans la plus-value latente") }}</p>
     </article>
     {% endif %}
     <article class="card kpi">
-      <h2 class="kpi-label">{{ t("Coûts estimés") }}</h2>
+      <div class="kpi-head"><h2 class="kpi-label">{{ t("Coûts estimés") }}</h2>{{ info_tip(t("non déduits de la plus-value")) }}</div>
       <p class="kpi-value"><span class="has-tip" tabindex="0" data-tip="{{ annual_cost_tip(view.costs) }}">{{ t("{amount} / an", amount=view.costs.annual_cost_eur | money) }}<span class="sr-only">{{ t(" : {details}", details=annual_cost_tip(view.costs)) }}</span></span></p>
       <p class="kpi-sub">
         <span class="has-tip" tabindex="0" data-tip="{{ exit_cost_tip(view) }}">{{ t("sortie {amount}", amount=exit_cost_text(view.costs)) }}<span class="sr-only">{{ t(" : {details}", details=exit_cost_tip(view)) }}</span></span>
-        · {{ t("non déduits de la plus-value") }}
       </p>
     </article>
   </div>
