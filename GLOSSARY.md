@@ -144,6 +144,20 @@ _Avoid_: Forecast income, future dividend
 An Expected dividend whose Ex-dividend date has passed. Beyond 60 days it is reported as not received, but a later payment still settles it. Called "En attente" in the interface.
 _Avoid_: Late dividend, missing dividend
 
+## Monthly update
+
+**Statement**:
+A file issued by a broker that gives one or more operations of an Envelope: an order confirmation, a dividend notice, a list of transactions, whatever its format, its language and the name the broker gives it. Called "Relevé" in the interface.
+_Avoid_: Report (see Tax report), document
+
+**Prepared import**:
+Operations that an AI tool has read in Statements and handed to Pécule, waiting for the user to check them. It holds either purchases and Sales, or Income, and there is only one at a time. It counts in no figure until the user confirms it in Pécule. Called "Import à valider" in the interface.
+_Avoid_: Pending import (see Pending dividend), draft, automatic import
+
+**Complete until**:
+The date up to which an Envelope is known to have all its operations in Pécule. It has one for its purchases and Sales, and one for its Income. Each can be later than the last operation, when nothing happened since. Called "À jour au" in the interface.
+_Avoid_: Last operation, last update, last refresh (about the prices)
+
 ## Estimated costs
 
 Estimates shown beside the P/L, never subtracted from it, always at today's values.
