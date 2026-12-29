@@ -360,7 +360,8 @@ button, input, select { font: inherit; color: inherit; }
 /* Tooltip for elements carrying data-tip (shown on hover and on keyboard focus). */
 .has-tip { position: relative; cursor: help; }
 .has-tip:hover::after,
-.has-tip:focus-visible::after {
+.has-tip:focus-visible::after,
+.info-tip:focus::after {
   content: attr(data-tip);
   position: absolute;
   right: 0;
@@ -387,7 +388,15 @@ button, input, select { font: inherit; color: inherit; }
 .tip-area { position: relative; }
 .tip-area .has-tip { position: static; }
 .tip-area .has-tip:hover::after,
-.tip-area .has-tip:focus-visible::after { left: 0; right: auto; max-width: min(320px, 100%); }
+.tip-area .has-tip:focus-visible::after,
+.tip-area .info-tip:focus::after { left: 0; right: auto; max-width: min(320px, 100%); }
+
+/* The "i" of the `info_tip` macro. Its text also stays after a click. */
+.info-tip { display: inline-flex; vertical-align: middle; padding: 4px; margin: -4px 0; border-radius: 50%; color: var(--muted); }
+.info-tip .icon { width: 16px; height: 16px; }
+.info-tip:is(:hover, :focus) { color: var(--text); }
+/* Beside "Détailler" the legend is narrow on a phone: the text may be wider than it. */
+.history-legend .info-tip:is(:hover, :focus)::after { max-width: min(320px, 100vw - 90px); }
 
 /* Segmented control (donut tabs, periods) */
 .segmented {
@@ -997,6 +1006,8 @@ a.asset-name:hover { color: var(--link); }
   .periods { display: flex; flex-wrap: wrap; width: 100%; }
   .history .card-header { gap: 10px 16px; }
   .periods button { flex: 1 0 auto; min-width: 0; padding: 3px 8px; }
+  #chart-views { display: flex; width: 100%; }
+  #chart-views button { flex: 1 1 auto; min-width: 0; padding: 3px 4px; }
   .history-figures { font-size: 0.75rem; }
   .detail-button { margin-bottom: 8px; }
   .history-parts { flex-direction: column; align-items: stretch; clear: both; }

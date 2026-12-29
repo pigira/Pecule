@@ -331,8 +331,8 @@ def test_the_texts_say_what_a_percentage_is_measured_on(
         return card, element(html, "history", "</section>")
 
     card, legend = texts(f"/?envelope={pea.id}")
-    assert "sur le plus haut niveau des versements" in card and "achats" not in card
-    assert "plus la plus forte hausse des versements sur la période" in legend
+    assert "sur le plus haut niveau de l'argent investi net" in card and "achats" not in card
+    assert "plus la plus forte hausse de l'argent investi net sur la période" in legend
 
     legend = element(page(client, f"/?envelope={pea.id}&asset={other}"), "history", "</section>")
     assert "plus les achats de la période" in legend and "plus forte hausse" not in legend
@@ -387,8 +387,49 @@ def test_the_chart_offers_three_views(client: TestClient, etf_lot: int) -> None:
     client.post("/history")
     section = element(page(client), "history", "</section>")
     views = element(section, "chart-views", "</div>")
-    assert re.findall(r">([^<>]+)</button>", views) == ["Valeur", "Performance", "Versements"]
+    assert re.findall(r">([^<>]+)</button>", views) == [
+        "Valeur",
+        "Performance",
+        "Argent investi net",
+    ]
     assert "depuis le début de la période" in section.split("Voir les chiffres")[1]
     data = json.loads(section.split('x-ref="data">')[1].split("</script>")[0])
     assert set(data["gains"]) == set(PERIODS)
     assert len(data["gains"]["all"]) == len(data["points"])
+
+
+def test_the_contributions_explain_how_employer_shares_count(
+    client: TestClient, session: Session, settings: Settings, pea: Envelope
+) -> None:
+    def explanation(url: str = "/") -> str:
+        client.post("/history")
+        section = element(page(client, url), "history", "</section>")
+        tips = re.findall(r'data-tip="([^"]*)"', section)
+        assert len(tips) == 2 and tips[0] == tips[1]  # in "Valeur" and in its own view
+        return tips[0]
+
+    add_lot(session, settings, EUR_ETF_LOT)
+    assert "RSU" not in explanation() and "ESPP" not in explanation()
+
+    add_lot(session, settings, {**MSFT_LOT_A, "origin": "rsu", "envelope_id": str(pea.id)})
+    assert "Les RSU comptent à leur cours d'acquisition" in explanation()
+    assert "ESPP" not in explanation()
+    assert "RSU" not in explanation("/?envelope=1")  # they are in the other Envelope
+
+
+def test_negative_contributions_are_explained_in_words(
+    client: TestClient, session: Session, settings: Settings
+) -> None:
+    lot = add_lot(session, settings, {**EUR_ETF_LOT, "fees": "0"})
+    client.post("/history")
+    assert "Vos ventes vous ont déjà rendu" not in page(client)
+
+    bought = session.get(Transaction, lot)
+    paid = bought.quantity * bought.unit_price
+    sell(session, lot, {**ETF_SALE, "quantity": "1", "unit_price": "5000", "fees": "0"})
+    text = f"rendu {format_money(5000 - paid)} de plus que vos achats n'ont coûté."
+    assert text in element(page(client), "history", "</section>")
+
+    client.cookies.set("pecule_private", "1")
+    hidden = element(page(client), "history", "</section>")
+    assert "rendu ••• de plus" in hidden and text not in hidden

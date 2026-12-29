@@ -87,7 +87,7 @@ Unrealized P/L plus Realized P/L plus Income, in EUR. It is the current value mi
 _Avoid_: Overall gain, total P/L
 
 **Net contributions**:
-Everything ever bought minus everything ever sold, fees counted: reinvesting the proceeds of a Sale adds nothing, and neither does a Lot paid for by a recorded Reinvested dividend. Income never lowers it. An RSU Lot counts as capital like any other, at its Purchase price. Called "Versements" in the interface. Not the cash wired to a broker, which is not tracked, and not Invested, which ignores Sales proceeds.
+Everything ever bought minus everything ever sold, fees counted: reinvesting the proceeds of a Sale adds nothing, and neither does a Lot paid for by a recorded Reinvested dividend. Income never lowers it. An RSU Lot counts as capital like any other, at its Purchase price. Called "Argent investi net" in the interface. Negative once the Sales have given back more than the purchases cost. Not the cash wired to a broker, which is not tracked, and not Invested, which ignores Sales proceeds.
 _Avoid_: Deposits, payments
 
 **Period**:

@@ -738,7 +738,7 @@
             );
           } else if (view === "contributions") {
             this.summary = t(
-              "Du {from} au {to} : versements de {first} à {last}, soit {paid}. Le détail figure sous le graphique.",
+              "Du {from} au {to} : argent investi net de {first} à {last}, soit {paid}. Le détail figure sous le graphique.",
               {
                 ...dates, first: formatAmount(first.contributions),
                 last: formatAmount(last.contributions), paid: paidIn(last),
@@ -746,7 +746,7 @@
             );
           } else {
             this.summary = t(
-              "Du {from} au {to} : valeur de {firstValue} à {lastValue}, versements de {first} à {last}. Le détail figure sous le graphique.",
+              "Du {from} au {to} : valeur de {firstValue} à {lastValue}, argent investi net de {first} à {last}. Le détail figure sous le graphique.",
               {
                 ...dates, firstValue: formatAmount(first.value), lastValue: formatAmount(last.value),
                 first: formatAmount(first.contributions), last: formatAmount(last.contributions),
@@ -764,8 +764,8 @@
               view === "performance"
                 ? {
                     purchases: t("Chaque courbe est rapportée à ses propres achats : les pourcentages ne s'additionnent pas."),
-                    contributions: t("Chaque courbe est rapportée au plus haut niveau de ses propres versements : les pourcentages ne s'additionnent pas."),
-                    mixed: t("Chaque courbe est rapportée à ses propres achats ou, en PEA, PEA-PME et assurance-vie, au plus haut niveau de ses versements : les pourcentages ne s'additionnent pas."),
+                    contributions: t("Chaque courbe est rapportée au plus haut niveau de son propre argent investi net : les pourcentages ne s'additionnent pas."),
+                    mixed: t("Chaque courbe est rapportée à ses propres achats ou, en PEA, PEA-PME et assurance-vie, au plus haut niveau de son argent investi net : les pourcentages ne s'additionnent pas."),
                   }[data.partsBase]
                 : isBelowZero
                   ? t("Sous zéro : des ventes ont rapporté plus que les achats n'ont coûté. Le total est ce qui est au-dessus de zéro, moins ce qui est en dessous.")
@@ -850,11 +850,11 @@
             performance.fill = { target: { value: 0 }, above: wash, below: wash };
             lines = [performance];
           } else if (view === "contributions") {
-            lines = [line(t("Versements"), "contributions", "--series-2")]; // its colour in "Valeur"
+            lines = [line(t("Argent investi net"), "contributions", "--series-2")]; // its colour in "Valeur"
           } else {
             const value = line(t("Valeur"), "value", "--series-1");
             value.fill = { target: 1, above: wash, below: wash };
-            lines = [value, line(t("Versements"), "contributions", "--series-2")];
+            lines = [value, line(t("Argent investi net"), "contributions", "--series-2")];
           }
 
           if (chart) chart.destroy();
@@ -991,7 +991,7 @@
           return { datasets, places, smallestRoom: 9 }; // a number may touch the next line
         },
 
-        // "Valeur" and "Versements" one level down: areas stacked up from zero. Net
+        // "Valeur" and "Argent investi net" one level down: areas stacked up from zero. Net
         // contributions can be negative: such a part is stacked down from zero instead. The
         // line of the total is what is above zero minus what is below.
         partAreas(points, line) {
