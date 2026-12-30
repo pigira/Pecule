@@ -118,6 +118,12 @@ def test_a_treaty_can_stop_within_a_year(
         ("KZ", "dividende", 2023, 10),
         ("KG", "dividende", 2022, 10),
         ("KG", "dividende", 2023, 15),
+        # The text of the notices, until 2022: only the interest of "obligations participatives",
+        # which Pécule cannot tell; and 10 % on dividends, below the 17.7 % of the table.
+        ("NL", "interet", 2022, 0),
+        ("NL", "interet", 2023, 10),
+        ("PH", "dividende", 2022, 10),
+        ("PH", "dividende", 2023, 15),
         ("XK", "dividende", 2024, 15),
         ("MD", "dividende", 2024, 0),
         ("MD", "dividende", 2025, 10),

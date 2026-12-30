@@ -44,7 +44,7 @@ class TreatyRate:
 
 @dataclass(frozen=True)
 class TreatyEnd:
-    """A treaty that stopped within the year, in whole or in part."""
+    """A treaty that stopped within the year, or whose rates were suspended."""
 
     day: date  # the first one without it
     rate: TreatyRate | None  # from that day on, as in `FrenchRules.treaty_rates`
@@ -77,6 +77,14 @@ class FrenchRules:
             if self.has_treaty_ended(country, day)
             else self.treaty_rates.get(country)
         )
+
+    def is_share_box_open_to(self, country: str, day: date) -> bool:
+        """Whether the dividends of its shares go with those of French ones."""
+        return country in EUROPEAN_UNION or self.treaty_rate(country, day) is not None
+
+    @property
+    def has_two_social_rates(self) -> bool:
+        return self.social_rate_on_gains != self.social_rate_on_income
 
     def has_treaty_ended(self, country: str, day: date) -> bool:
         """Within the year of these rules: not for a treaty that was already over before it."""
@@ -180,7 +188,7 @@ _GAIN_SOURCES = (
         f"{_BOFIP}/2841-PGP.html/identifiant=BOI-RPPM-PVBMI-20-10-40-20250410",
     ),
 )
-_ACCOUNTS_ABROAD = Source(
+_FOREIGN_ENVELOPES_SOURCE = Source(
     N_("Comptes hors de France"),
     "BOI-CF-CPF-30-20",
     f"{_BOFIP}/580-PGP.html/identifiant=BOI-CF-CPF-30-20-20210526",
@@ -225,7 +233,7 @@ FRANCE_2025 = FrenchRules(
             "Notice 2047-NOT",
             f"{_NOTICES}/notices2025/2047/notice2047.pdf",
         ),
-        _ACCOUNTS_ABROAD,
+        _FOREIGN_ENVELOPES_SOURCE,
         Source(
             N_("Case des comptes hors de France"),
             "Service-Public A18891",
@@ -252,7 +260,7 @@ TREATY_RATES_2024 = _amended(
 )
 TREATY_RATES_2023 = _amended(TREATY_RATES_2024, "BF:-/- GR:12.8/10 RU:15/0", without="DK")
 TREATY_RATES_2022 = _amended(
-    TREATY_RATES_2023, "CL:-/- KG:10/10 MW:0/0 TH:-/- ZM:0/0", without="CO"
+    TREATY_RATES_2023, "CL:-/- KG:10/10 MW:0/0 NL:15/- PH:10/15 TH:-/- ZM:0/0", without="CO"
 )
 # Those of 2021 and 2020 give the same rates as the one of 2022.
 TREATY_RATES_2021 = TREATY_RATES_2022
@@ -270,19 +278,13 @@ TREATY_ENDS_2024 = {
     "NE": TreatyEnd(date(2024, 6, 5), None),
 }
 
-# No box 8PL: it appears in the return of 2025.
+# Read for these years: the same as in 2025, without 8PL, which appears in that one.
 BOXES_2022_TO_2024 = {
-    SHARE_DIVIDENDS: Box("2DC", "2042", N_("Dividendes d'actions")),
-    OTHER_DISTRIBUTIONS: Box("2TS", "2042", N_("Autres revenus distribués (ETF, fonds…)")),
-    INTEREST: Box("2TR", "2042", N_("Intérêts")),
-    CREDIT_IN_FRANCE: Box("2AB", "2042", N_("Crédit d'impôt étranger, comptes en France")),
-    CREDIT_ABROAD: Box("8VL", "2042 C", N_("Crédit d'impôt étranger, comptes hors de France")),
-    GAIN: Box("3VG", "2042 C", N_("Plus-value imposable")),
-    LOSS: Box("3VH", "2042 C", N_("Moins-value de l'année, à reporter")),
-    FOREIGN_ENVELOPES: Box("8UU", "2042", N_("Comptes hors de France")),
-    FOREIGN_INSURANCE: Box("8TT", "2042", N_("Contrats d'assurance-vie hors de France")),
+    name: replace(box, is_confirmed=True)
+    for name, box in BOXES_2025.items()
+    if name != CREDIT_BASE_ABROAD
 }
-# The return of these two years could not be read for the boxes of the accounts abroad.
+# The return of these two years could not be read for the boxes of the Envelopes abroad.
 BOXES_2020_AND_2021 = BOXES_2022_TO_2024 | {
     name: replace(BOXES_2022_TO_2024[name], is_confirmed=False)
     for name in (FOREIGN_ENVELOPES, FOREIGN_INSURANCE)
@@ -320,7 +322,7 @@ def _french_rules_before_2025(
                 "Notice 2047-NOT",
                 f"{_NOTICES}/notices{year}/2047/notice2047.pdf",
             ),
-            _ACCOUNTS_ABROAD,
+            _FOREIGN_ENVELOPES_SOURCE,
             *more_sources,
         ),
     )
@@ -334,7 +336,7 @@ def _treaty_end_source(document: str) -> Source:
     return Source(N_("Convention arrêtée en cours d'année"), document, url)
 
 
-def _accounts_box_source(year: int, url: str) -> Source:
+def _envelopes_box_source(year: int, url: str) -> Source:
     return Source(N_("Case des comptes hors de France"), f"Brochure IR {year + 1}", url)
 
 
@@ -345,7 +347,7 @@ FRANCE_2022 = _french_rules_before_2025(
     TREATY_RATES_2022,
     BOXES_2022_TO_2024,
     # No longer on the site of the tax authority: the copy of 12 May 2023.
-    _accounts_box_source(
+    _envelopes_box_source(
         2022,
         "https://web.archive.org/web/20230512013733/"
         f"{_BROCHURES}/ir_2023/pdf_integral/Brochure-IR-2023.pdf",
@@ -355,7 +357,7 @@ FRANCE_2023 = _french_rules_before_2025(
     2023,
     TREATY_RATES_2023,
     BOXES_2022_TO_2024,
-    _accounts_box_source(2023, f"{_BROCHURES}/ir_2024/pdf_integral/Brochure-IR-2024.pdf"),
+    _envelopes_box_source(2023, f"{_BROCHURES}/ir_2024/pdf_integral/Brochure-IR-2024.pdf"),
     _treaty_end_source("BOI-INT-CVB-RUS"),
     _treaty_end_source("BOI-INT-CVB-BFA"),
     treaty_ends=TREATY_ENDS_2023,
@@ -364,7 +366,7 @@ FRANCE_2024 = _french_rules_before_2025(
     2024,
     TREATY_RATES_2024,
     BOXES_2022_TO_2024,
-    _accounts_box_source(2024, f"{_BROCHURES}/ir_2025/pdf_integral/Brochure-IR-2025.pdf"),
+    _envelopes_box_source(2024, f"{_BROCHURES}/ir_2025/pdf_integral/Brochure-IR-2025.pdf"),
     _treaty_end_source("BOI-INT-CVB-MLI"),
     _treaty_end_source("BOI-INT-CVB-BLR"),
     _treaty_end_source("BOI-INT-CVB-NER"),

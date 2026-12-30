@@ -44,7 +44,7 @@ class IncomeRow:
     # No Asset tells a share from a fund, and the box depends on it: counted as a share.
     is_type_unknown: bool = False
     # Taxed abroad, and paid once the treaty had stopped within the year: no credit is counted.
-    is_after_treaty_end: bool = False
+    lost_credit_to_treaty_end: bool = False
 
     @property
     def net_eur(self) -> float:
@@ -166,8 +166,8 @@ class FrenchReport:
         return sum(row.is_type_unknown for row in self.income)
 
     @property
-    def paid_after_treaty_end(self) -> int:
-        return sum(row.is_after_treaty_end for row in self.income)
+    def credits_lost_to_treaty_end(self) -> int:
+        return sum(row.lost_credit_to_treaty_end for row in self.income)
 
     @property
     def has_income_abroad(self) -> bool:
@@ -335,7 +335,7 @@ def _income_row(
     is_type_unknown = False
     if not is_dividend:
         box = tax_rules.INTEREST
-    elif types <= {"stock"} and (treaty or source in tax_rules.EUROPEAN_UNION):
+    elif types <= {"stock"} and rules.is_share_box_open_to(source, income.pay_date):
         box = tax_rules.SHARE_DIVIDENDS
         is_type_unknown = not types
     else:
@@ -355,7 +355,8 @@ def _income_row(
         credit_box,
         net_box,
         is_type_unknown,
-        is_after_treaty_end=withheld_eur > 0 and rules.has_treaty_ended(source, income.pay_date),
+        lost_credit_to_treaty_end=withheld_eur > 0
+        and rules.has_treaty_ended(source, income.pay_date),
     )
 
 
