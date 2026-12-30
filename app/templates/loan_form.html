@@ -61,6 +61,18 @@
         {% endfor %}
         {{ field_error(errors, "repayment_type") }}
       </fieldset>
+      <div class="field-wide loan-start">
+        <div class="field">
+          <label for="interest_deductible">{{ t("Intérêts déductibles aux Pays-Bas") }}</label>
+          <select id="interest_deductible" name="interest_deductible" {{ describedby(errors, "interest_deductible", hint=true) }}>
+            {% for value, label in [("", N_("Selon le type et la durée")), ("yes", N_("Oui")), ("no", N_("Non"))] %}
+            <option value="{{ value }}"{% if values.get("interest_deductible", "") == value %} selected{% endif %}>{{ t(label) }}</option>
+            {% endfor %}
+          </select>
+          {{ field_error(errors, "interest_deductible") }}
+        </div>
+        <p class="hint" id="interest_deductible-hint">{{ t("Ne sert qu'au rapport fiscal. Sans réponse, Pécule compte les intérêts d'un prêt remboursé en 360 mois au plus, par mensualités ou capital constants. Répondez « Oui » pour un prêt in fine d'avant 2013 qui garde ce droit.") }}</p>
+      </div>
     </div>
   </section>
 

@@ -1,0 +1,49 @@
+{# The WOZ value of a Property on 1 January of a year, or the interest of a Loan (`loan`) in one. #}
+{% extends "base.html" %}
+{% from "macros.html" import icon, describedby, field_error, language_field %}
+{% if loan %}
+{% set page_title = t("Modifier les intérêts d'une année") if row else t("Ajouter les intérêts d'une année") %}
+{% set action = "/loan-interests/%d" | format(row.id) if row else "/loans/%d/interests" | format(loan.id) %}
+{% else %}
+{% set page_title = t("Modifier une valeur WOZ") if row else t("Ajouter une valeur WOZ") %}
+{% set action = "/woz-values/%d" | format(row.id) if row else "/properties/%d/woz-values" | format(property.id) %}
+{% endif %}
+{% block title %}{{ page_title }}{% endblock %}
+{% block heading %}{{ page_title }}{% endblock %}
+
+{% block content %}
+<form class="lot-form" method="post" novalidate action="{{ action }}">
+  {{ language_field() }}
+  {% if errors %}
+  <p class="flash flash-error" role="alert">{{ icon("alert") }}{{ t("Rien n'a été enregistré : corrigez les champs signalés ci-dessous.") }}</p>
+  {% endif %}
+
+  <section class="card form-section" aria-labelledby="amount-section-title">
+    <header class="card-header">
+      <h2 id="amount-section-title" class="card-title">{{ property.name }}{% if loan %} · {{ loan.name }}{% endif %}</h2>
+      <p class="card-note">{{ t("Indiquez le montant pour le bien entier : votre quote-part est calculée.") }}</p>
+    </header>
+    <div class="form-grid">
+      <div class="field">
+        <label for="year">{% if loan %}{{ t("Année") }}{% else %}{{ t("Date d'évaluation : 1er janvier") }}{% endif %}</label>
+        <input id="year" name="year" type="text" inputmode="numeric" maxlength="4" autocomplete="off"
+               placeholder="{{ t("aaaa") }}" value="{{ values.get('year', '') }}" {{ describedby(errors, "year", hint=true) }}>
+        {{ field_error(errors, "year") }}
+        <p class="hint" id="year-hint">{% if loan %}{{ t("Celle où les intérêts ont été payés.") }}{% else %}{{ t("L'année de la date d'évaluation (waardepeildatum), écrite sur l'avis de la commune. Le rapport de 2026 utilise celle du 1er janvier 2025.") }}{% endif %}</p>
+      </div>
+      <div class="field">
+        <label for="amount_eur">{{ t("Intérêts payés") if loan else t("Valeur WOZ") }} <span class="label-note">€</span></label>
+        <input id="amount_eur" name="amount_eur" type="text" inputmode="decimal" autocomplete="off"
+               value="{{ values.get('amount_eur', '') }}" {{ describedby(errors, "amount_eur", hint=true) }}>
+        {{ field_error(errors, "amount_eur") }}
+        <p class="hint" id="amount_eur-hint">{% if loan %}{{ t("Le montant du relevé annuel (jaaropgave) de la banque. Dans le rapport fiscal, il remplace celui de l'échéancier pour cette année seulement.") }}{% else %}{{ t("Avec le garage ou la cave, s'ils ont leur propre valeur.") }}{% endif %}</p>
+      </div>
+    </div>
+  </section>
+
+  <div class="form-actions">
+    <button type="submit" class="btn btn-primary">{{ icon("check") }}{{ t("Enregistrer les modifications") if row else t("Enregistrer") }}</button>
+    <a class="btn" href="/immobilier#{{ "loan-%d" | format(loan.id) if loan else "woz-%d" | format(property.id) }}">{{ t("Annuler") }}</a>
+  </div>
+</form>
+{% endblock %}

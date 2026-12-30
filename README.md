@@ -26,8 +26,9 @@ what it cost, what it is worth today and what selling has already earned, in EUR
   the gain of each period, on its payment date; the unrealised and realized P/L stay without it.
 - **Real estate** ("Immobilier", in the navigation): each property with its country, its use, its
   price and the share you own, its acquisition costs and its works. It shows the total cost and what
-  it is made of, for the whole property and for your share. It is kept apart from the portfolio, and
-  Pécule does not know what a property is worth today.
+  it is made of, for the whole property and for your share. A main home in the Netherlands also
+  keeps its WOZ value of each year and the date you moved in, for the Tax report. It is kept apart
+  from the portfolio, and Pécule does not know what a property is worth today.
 - **Loans** of a property ("Prêts"): constant instalments, constant capital or interest only, with
   changes of rate and early repayments. The page shows the outstanding capital, today and over time,
   the capital repaid, the interest paid, the next instalment, the full schedule on demand, and what
@@ -46,7 +47,8 @@ what it cost, what it is worth today and what selling has already earned, in EUR
   The sales, the income and the official sources are folded, with their number and total; a click on
   an amount to declare opens its rows.
   It prints (or saves as a PDF from the browser) and downloads as a CSV. For now: France, income of
-  2020 to 2025, and the Netherlands, box 3 of 2026. Always an estimate to check: see [Tax report](#tax-report).
+  2020 to 2025, and the Netherlands, 2026: box 3 and
+  the main home (box 1); the main home only for 2027. Always an estimate to check: see [Tax report](#tax-report).
 - **Page of an asset** ("Ouvrir la fiche", in the expanded row and the "⋯" menu, or its name in
   "Ventes"): "Ajouter un achat" and "Vendre" at the top, the same key figures and chart as the
   dashboard, its position in each Envelope, all its purchases with subtotals by origin, all its
@@ -417,23 +419,27 @@ split), and is deleted with its income.
 
 ### Properties
 
-One file for the properties, their acquisition costs, their works and their loans. `name`, `type`, `date` and
+One file for the properties, their acquisition costs, their works, their loans and their WOZ values. `name`, `type`, `date` and
 `amount_eur` are required columns.
 
 | `type` | What it is | Other columns |
 |---|---|---|
-| `purchase` | a property and its price | `country` (ISO code), `use` (`main_home`, `second_home`, `rental`), `share_pct` (100 when empty), `address` |
-| `acquisition` | one of its acquisition costs | `category`: `estate_agent`, `financial_adviser`, `notary`, `transfer_tax`, `valuation`, `guarantee`, `other`; `note` |
+| `purchase` | a property and its price | `country` (ISO code), `use` (`main_home`, `second_home`, `rental`), `share_pct` (100 when empty), `address`, `main_home_since` (the date you were registered there) |
+| `acquisition` | one of its acquisition costs | `category`: `estate_agent`, `financial_adviser`, `notary_loan_deed`, `notary_purchase_deed`, `transfer_tax`, `valuation`, `guarantee`, `other`; `note` |
 | `works` | one row of its works | `category`: `kitchen`, `bathroom`, `heating_insulation`, `electricity_plumbing`, `roof_facade`, `floors_walls`, `outdoor`, `other`; `note` |
-| `loan` | a loan, its amount and its start | `loan` (its name), `months`, `rate_pct` (yearly), `repayment_type`: `constant_instalment`, `constant_capital`, `interest_only` |
+| `loan` | a loan, its amount and its start | `loan` (its name), `months`, `rate_pct` (yearly), `repayment_type`: `constant_instalment`, `constant_capital`, `interest_only`; `interest_deductible`: `yes`, `no`, or empty when Pécule works it out |
 | `rate_change` | a new rate, from that date | `loan`, `rate_pct`; `amount_eur` is empty |
 | `early_repayment` | capital repaid early | `loan`, `effect`: `lower_instalment` (when empty) or `shorter_term` |
+| `woz_value` | the WOZ value on a 1 January, the `date` | |
+| `loan_interest` | the interest of a year according to the bank; only the year of `date` counts | `loan` |
 
 - `name` is always the name of the property. A cost needs a property that is already stored, or that
   is in the same file, in any order.
 - The amounts are for the whole property, whatever your share.
 - The name of a loan is unique within its property. A change of rate or an early repayment that the
   loan cannot have had (outside its term, or more than what is left) is refused.
+- Files made before `notary` was split in two are still accepted: such a cost is "à préciser", and
+  counts in no report until you say which deed it paid for.
 - Names are unique, as for the accounts. Identical costs are counted, as for the purchases: the ones
   already stored are left out, and an extra copy is imported with a warning.
 
@@ -600,7 +606,7 @@ gain, `credit_box` for the credit, `net_box` for the net amount (in 2025 only). 
 negative; the box holds it without its sign. `to_check` is `asset_type` for a dividend from a security
 that Pécule does not know: it is counted as one from a share, and may be one from a fund.
 
-For the Netherlands, what is taxed is the wealth held on 1 January, in every account. The page shows
+For the Netherlands, box 3 taxes the wealth held on 1 January, in every account. The page shows
 the tax on both returns, each with its steps:
 
 ```
@@ -622,6 +628,31 @@ tax      = 36 % of either
   computations, in the order of the page) and `missing_price`, `missing_rate`, `missing_detail`.
   `to_check` flags a provisional rate, an FX rate counted as 1, and the `lower` of both taxes.
 
+A main home in the Netherlands belongs to box 1, with the income from work. The report gives the
+amounts to declare, not a tax:
+
+```
+home balance = WOZ value * rate * days as main home / days of the year
+               - loan interest - costs that served to obtain the loan
+to declare   = home balance - deduction for a small debt, when the balance is above zero
+```
+
+- The WOZ value is the one on 1 January of the year before. Type it in "Immobilier": when it is
+  missing, the report says so, and never uses the price instead.
+- The days count from the date you were registered there, or from the purchase when it is empty.
+- The interest comes from the schedule, by payment date. Type the amount of the bank for a year to
+  replace it: the report says which one it used.
+- A loan counts when it is repaid in full within 360 months, at least as fast as with constant
+  instalments. You can correct this on the loan, for example for one from before 2013.
+- The financial adviser, the valuation, the guarantee and the deed of the loan count once, the year
+  they were paid. What does not count, or is to be checked, is listed.
+- With a tax partner all year, the whole balance is shown, to divide as you both wish. Otherwise, you
+  declare your share.
+- For 2027, only the main home is worked out: box 3 will come later.
+- In the CSV, the rows of the home have its name in `property`: `home_woz_value`, `missing_woz_value`,
+  `home_since`, `home_loan_interest`, `home_cost`, and `home_step` for the steps, with the whole
+  property in `amount_eur` and your part in `declared_eur`.
+
 ## Project layout
 
 ```
@@ -635,6 +666,7 @@ app/
   splits.py          prices around a share split, recorded or published (pure)
   loans.py           schedule of a loan: instalments, changes of rate, early repayments (pure)
   taxation.py        weighted average price, losses, foreign tax credit (pure)
+  box1.py            Dutch home balance: notional amount, interest, costs (pure)
   box3.py            Dutch notional and actual returns (pure)
   tax_rules.py       tax rules per country and year, with their sources
   countries.py       countries an account can be held in
@@ -658,10 +690,12 @@ app/
                      expected.py (published dividends: refresh, what is expected),
                      dividends_page.py (what "Dividendes" shows), sales_page.py (what "Ventes" shows),
                      history_lists.py (their groups by year and filters), tax_report.py (the French
-                     Tax report), dutch_report.py (the Dutch one), tax_report_file.py and
+                     Tax report), dutch_report.py (the Dutch one), dutch_home.py
+                     (its main home), tax_report_file.py and
                      dutch_report_file.py (their CSV)
   routers/           pages.py, lots.py, sales.py, splits.py, unit_fees.py, income.py, imports.py, tax.py,
-                     properties.py (Immobilier), loans.py, settings.py (Paramètres, Comptes),
+                     properties.py (Immobilier), loans.py, yearly_amounts.py (WOZ values,
+                     interest of a year), settings.py (Paramètres, Comptes),
                      fragments.py (HTMX)
   templates/, static/  static/js/format.js: texts and formats of the script
   refresh.py         python -m app.refresh
@@ -743,8 +777,9 @@ This report describes the first version, before Envelopes, origins and sales.
 - Amounts are floats, rounded for display only: check the tax report before you copy a figure from it.
 - The tax report leaves out the progressive scale, the contribution on high incomes, withdrawals from
   a PEA, an assurance-vie or a PER, and accounts that Pécule does not know.
-- The Dutch tax report assumes a whole year in the Netherlands. It leaves out the main home (box 1),
-  green investments, unvested shares and credits carried over from earlier years.
+- The Dutch tax report assumes a whole year in the Netherlands. It leaves out green investments, unvested shares and credits carried over from earlier years.
+  For the main home, it leaves out ground rent, penalties of the bank, the loan of a former home, and
+  a home bought or left with someone who was a tax partner for a part of the year only.
 
 ## License
 

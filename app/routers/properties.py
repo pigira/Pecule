@@ -88,6 +88,7 @@ def edit_property_page(
         "price_eur": format_input_number(stored.price_eur),
         "share_pct": format_input_number(stored.share_pct),
         "address": stored.address or "",
+        "main_home_since": format_date(stored.main_home_since) if stored.main_home_since else "",
     }
     return _render_property(request, session, settings, values, stored=stored)
 

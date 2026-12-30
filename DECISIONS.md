@@ -361,7 +361,7 @@ GitHub issue #41. The rules were read in December 2026, for the wealth of 1 Janu
 | 221 | The report compares both taxes and says which is lower, as a fact. | The choice belongs to the taxpayer, and this is no tax advice. |
 | 222 | With a tax partner, the tax is that of both together. | How they share it changes the total by the rounding only. |
 | 223 | The tax page opens on the last full year, or on the latest year with rules when that one has none. | In 2026, the Dutch page would otherwise open on 2025, which has no report. |
-| 224 | No rules after 2026. The reform is now announced for 1 January 2029. | [Rijksoverheid](https://www.rijksoverheid.nl/themas/werk/inkomstenbelasting/plannen-werkelijk-rendement-box-3), read in December 2026. Other official pages still say 2028. |
+| 224 | No box 3 rules after 2026 (the main home has those of 2027: #335). The reform is now announced for 1 January 2029. | [Rijksoverheid](https://www.rijksoverheid.nl/themas/werk/inkomstenbelasting/plannen-werkelijk-rendement-box-3), read in December 2026. Other official pages still say 2028. |
 | 225 | In Private mode, the share of the wealth that is taxed is hidden; the allowance and the debt threshold are not. | An exception to 122: beside the allowance, that share gives the wealth. The two amounts are written in the law. |
 | 226 | The last price and the last rate of a past year are replaced by the close when they were read on that very day. Not while they are the current price of an Asset still held. | An exception to 83: a price read during the session of 31 December would value the whole portfolio on 1 January. The other days only draw a curve. |
 | 227 | The interest on savings may be negative: it holds the FX result of the accounts in another currency. | The questions on the form "Opgaaf werkelijk rendement" count that result, a loss with a minus sign. |
@@ -534,6 +534,28 @@ GitHub issue #43.
 | 307 | The term is typed in months, 600 at most, with the usual ones as an example. | A Loan taken over from another one rarely has a whole number of years. |
 | 308 | The chart is in steps, with a dot for today. Its text equivalent is a table with the end of each year. | The Outstanding capital only changes on the day of a payment. The full schedule of each Loan is beside it. |
 | 309 | The Loans are in the CSV file of the Properties, as three more values of `type` and five columns at the end. Their rows are checked against the schedule, the oldest first. When the row of a Loan is refused because a stored one differs, its new changes are refused too, unlike the costs of 299. | The issue does not ask for it, but the export is described as a backup that rebuilds everything. |
+
+## Main home in the Dutch Tax report
+
+First part of the box 1 work (GitHub issue #44). The amounts to declare only: no tax is estimated,
+and no income from work is asked.
+
+| # | Decision | Reason |
+|---|---|---|
+| 335 | Years 2026 and 2027. For 2027 the report holds the main home only, and says that box 3 is not worked out yet (amends 211 and 224). | The rules of the home are published for 2027. Those of box 3 are not read yet. |
+| 336 | Rates: 0.35 % of the WOZ value up to 1,350,000 EUR in 2026 and 1,370,000 EUR in 2027. Above, 4,725 EUR and 4,795 EUR, plus 2.35 % of what exceeds it. The deduction for a small debt is 71.867 % in 2026 and 67.067 % in 2027. | [Regulation for 2026](https://zoek.officielebekendmakingen.nl/stcrt-2025-40487.html) and [for 2027](https://zoek.officielebekendmakingen.nl/stcrt-2026-43889.html), articles 3.112 and 3.123a. The page of the tax office for 2027 says 4,950 EUR: 0.35 % of 1,370,000 is 4,795, so that page is wrong. |
+| 337 | The notional amount is rounded down to the euro, the interest and the costs up, each after the Ownership share is applied. The deduction for a small debt is rounded to the nearest euro. | The notes of the paper returns (M and C forms of 2025) ask for whole euros and allow rounding in one's favour. The nearest euro gives the three official examples of the deduction. |
+| 338 | The notional amount counts by days, from "Résidence principale depuis" or, when it is empty, from the purchase date; never before the purchase. The first day is not counted. | The official example counts 107 days from 15 September. A tenant who buys their home was registered there before owning it. |
+| 339 | Interest and costs of the year of the purchase count from the purchase, not from the registration; the report asks to check them when the registration came later. | A home that is empty or being built, waiting for its owner, already gives the right to deduct. Pécule does not know whether it was. |
+| 340 | The WOZ value is typed, one per year, and dated 1 January. The report of a year reads the one of the year before, and names it when it is missing. No other year and no price stands for it. | The issue. It is the date the tax office uses, and a wrong value would go unseen. |
+| 341 | The interest comes from the schedule, by payment date. An amount typed for a year replaces it for that year and that Loan only. | The bank counts days, and gives the amount to declare on its yearly statement. |
+| 342 | A Loan gives the right to deduct when it is repaid in full within 360 months, by constant instalments or constant capital. "Intérêts déductibles" on the Loan corrects that, both ways. | The condition of the law since 2013. An older interest-only Loan may keep the right, and a part of a Loan may have paid for something else. |
+| 343 | The financial adviser, the valuation, the guarantee and the deed of the Loan count once, the year they are paid, when a Loan of the Property gives the right to deduct. The estate agent, the transfer tax, the deed of purchase and the Works never do. "Autre" is listed, to be checked. | They are deducted because they served to obtain the Loan. The first instalment can fall the year after: the costs do not wait for it. |
+| 344 | The notary has two categories, the deed of the Loan and the deed of purchase. The costs already stored keep the old one, shown as "à préciser" and offered to them only. They count in no report until corrected. | Only the first can be deducted, and nothing says which one an old row paid for. |
+| 345 | With a tax partner all year, the report shows the whole balance and says that both parts must add up to 100 %. Otherwise it applies the Ownership share. The deduction for a small debt follows the same division. | [Fiscaal partnerschap 2026](https://www.belastingdienst.nl/wps/wcm/connect/fisin/fisin2026/fiscaal_partnerschap), section 1.5.1: any division is allowed between partners. The best one is another issue. |
+| 346 | WOZ values and typed interest have a table each. The migration to version 13 adds them, and two empty columns: `properties.main_home_since` and `loans.interest_deductible`. | Nothing stored is changed. An empty column means that Pécule works it out, and the report says so. |
+| 347 | The CSV of the Properties has two more columns and two more types. An older file is accepted, and a stored row completed since is still recognised in it. | Otherwise, importing an old export again would add its notary costs a second time. |
+| 348 | The page offers next year as soon as its rules are known, but still opens on the last full year (223). | 2027 can be prepared before it begins. |
 
 ## Monthly update with an AI tool
 

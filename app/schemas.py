@@ -147,6 +147,36 @@ def parse_months(value: Any) -> Any:
     return int(months)
 
 
+FIRST_YEAR = 1990  # no WOZ value and no Loan of the app is older
+
+
+def parse_year(value: Any) -> Any:
+    """A calendar year."""
+    year = parse_decimal(value)
+    if year is None or isinstance(year, date):
+        return None
+    if year != int(year) or not FIRST_YEAR <= year <= 9999:
+        raise ValueError(t("Année invalide"))
+    return int(year)
+
+
+def check_past_year(year: int, info: ValidationInfo) -> int:
+    """This year at the latest."""
+    if is_in_future(date(year, 1, 1), info):
+        raise ValueError(t("L'année ne peut pas être dans le futur"))
+    return year
+
+
+def parse_yes_or_no(value: Any) -> Any:
+    """Empty: not specified."""
+    if not isinstance(value, str):
+        return value
+    text = value.strip().lower()
+    if text not in ("", "yes", "no"):
+        raise ValueError(t("Valeur invalide ou manquante"))
+    return None if text == "" else text == "yes"
+
+
 def check_country(value: Any) -> str | None:
     """An ISO code of app/countries.py; None when it was left empty."""
     code = str(value or "").strip().upper()
@@ -527,6 +557,7 @@ class PropertyForm(BaseModel):
     price_eur: RequiredDecimal
     share_pct: OptionalDecimal = Field(default=None, validate_default=True)
     address: str | None = None
+    main_home_since: OptionalDate = None
 
     @field_validator("name", mode="before")
     @classmethod
@@ -549,6 +580,14 @@ class PropertyForm(BaseModel):
     def _not_in_future(cls, value: date, info: ValidationInfo) -> date:
         if is_in_future(value, info):
             raise ValueError(t("La date d'achat ne peut pas être dans le futur"))
+        return value
+
+    @field_validator("main_home_since")
+    @classmethod
+    def _registration(cls, value: date | None, info: ValidationInfo) -> date | None:
+        """It may come before the purchase, for a former tenant."""
+        if value is not None and is_in_future(value, info):
+            raise ValueError(t("La date ne peut pas être dans le futur"))
         return value
 
     @field_validator("price_eur")
@@ -602,6 +641,40 @@ class PropertyCostForm(BaseModel):
         return one_line(value, 200) or None
 
 
+class WozValueForm(BaseModel):
+    """The WOZ value of a Property on 1 January of a year, for the whole of it."""
+
+    year: Annotated[int, BeforeValidator(parse_year)]
+    amount_eur: RequiredDecimal
+
+    @field_validator("year")
+    @classmethod
+    def _past(cls, value: int, info: ValidationInfo) -> int:
+        return check_past_year(value, info)
+
+    @field_validator("amount_eur")
+    @classmethod
+    def _amount(cls, value: float) -> float:
+        return check_positive(value)
+
+
+class LoanInterestForm(BaseModel):
+    """The interest paid on a Loan in one year, for the whole of it. Zero is an amount."""
+
+    year: Annotated[int, BeforeValidator(parse_year)]
+    amount_eur: RequiredDecimal
+
+    @field_validator("year")
+    @classmethod
+    def _past(cls, value: int, info: ValidationInfo) -> int:
+        return check_past_year(value, info)
+
+    @field_validator("amount_eur")
+    @classmethod
+    def _amount(cls, value: float) -> float:
+        return check_not_negative(value)
+
+
 class LoanForm(BaseModel):
     """A Loan. Its amount is for the whole Property, whatever the Ownership share."""
 
@@ -611,6 +684,7 @@ class LoanForm(BaseModel):
     months: Annotated[int, BeforeValidator(parse_months)]
     rate_pct: RequiredDecimal
     repayment_type: Literal[REPAYMENT_TYPES]
+    interest_deductible: Annotated[bool | None, BeforeValidator(parse_yes_or_no)] = None
 
     @field_validator("name", mode="before")
     @classmethod

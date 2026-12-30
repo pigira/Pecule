@@ -19,14 +19,19 @@
     <li class="envelope-item">
       <div class="property-cost">
         <strong>{{ row.entry.name }}</strong>
-        <span class="badge">{% if row.entry.is_property %}{{ t("Bien") }}{% elif row.entry.is_loan %}{{ t("Prêt") }}{% elif row.entry.is_loan_change %}{{ t("Changement de taux") if form.kind == "rate_change" else t("Remboursement anticipé") }}{% elif form.kind == "works" %}{{ t("Travaux") }}{% else %}{{ t("Frais d'achat") }}{% endif %}</span>
+        <span class="badge">{% if row.entry.is_property %}{{ t("Bien") }}{% elif row.entry.is_loan %}{{ t("Prêt") }}{% elif row.entry.is_loan_change %}{{ t("Changement de taux") if form.kind == "rate_change" else t("Remboursement anticipé") }}{% elif row.entry.is_woz_value %}{{ t("Valeur WOZ") }}{% elif row.entry.is_loan_interest %}{{ t("Intérêts d'une année") }}{% elif form.kind == "works" %}{{ t("Travaux") }}{% else %}{{ t("Frais d'achat") }}{% endif %}</span>
         <span class="dd-note">{{ t("ligne {line}", line=row.row.line) }} ·
           {% if row.entry.is_property -%}
           {{ t("acheté le {date}", date=form.purchase_date | date_fr) }} · {{ t(property_use_labels[form.use]) }} · {{ country_name(form.country) }}
           {%- if form.share_pct != 100 %} · {{ t("Votre quote-part ({share} %)", share=form.share_pct | plain) }}{% endif %}
+          {%- if form.main_home_since %} · {{ t("résidence principale depuis le {date}", date=form.main_home_since | date_fr) }}{% endif %}
           {%- if form.address %} · {{ form.address }}{% endif %}
+          {%- elif row.entry.is_woz_value -%}
+          {{ t("Au 1er janvier {year}", year=form.year) }}
+          {%- elif row.entry.is_loan_interest -%}
+          {{ row.entry.loan }} · {{ t("Intérêts de {year}, selon la banque", year=form.year) }}
           {%- elif row.entry.is_loan -%}
-          {{ form.name }} · {{ form.start_date | date_fr }} · {{ t(repayment_labels[form.repayment_type]) }} · {{ t("{rate} %", rate=form.rate_pct | plain) }} · {{ t("{months} mois", months=form.months) }}
+          {{ form.name }} · {{ form.start_date | date_fr }} · {{ t(repayment_labels[form.repayment_type]) }} · {{ t("{rate} %", rate=form.rate_pct | plain) }} · {{ t("{months} mois", months=form.months) }}{% if form.interest_deductible is not none %} · {{ t("intérêts déductibles") if form.interest_deductible else t("intérêts non déductibles") }}{% endif %}
           {%- elif row.entry.is_loan_change -%}
           {{ row.entry.loan }} · {{ form.change_date | date_fr }}{% if form.effect %} · {{ t(effect_labels[form.effect]) }}{% endif %}
           {%- else -%}

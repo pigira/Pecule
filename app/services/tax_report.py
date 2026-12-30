@@ -209,14 +209,17 @@ def foreign_box(envelope: Envelope) -> str:
 
 
 def year_choices(session: Session, settings: Settings, country: str) -> list[int]:
-    """The latest first: every year with a transaction, some Income or rules, to this one."""
+    """The latest first: every year with a transaction, some Income or rules, to this one, or to the
+    next one when its rules are known."""
     this_year = local_today(settings.display_timezone).year
     firsts = [
         session.scalar(select(func.min(Transaction.trade_date))),
         session.scalar(select(func.min(Income.pay_date))),
     ]
-    years = [day.year for day in firsts if day] + tax_rules.years_with_rules(country)
-    return list(range(this_year, min([this_year - 1, *years]) - 1, -1))
+    known = tax_rules.years_with_rules(country)
+    years = [day.year for day in firsts if day] + known
+    last = this_year + 1 if this_year + 1 in known else this_year
+    return list(range(last, min([this_year - 1, *years]) - 1, -1))
 
 
 def build(session: Session, settings: Settings, country: str, year: int) -> FrenchReport | None:

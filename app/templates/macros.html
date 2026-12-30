@@ -166,9 +166,9 @@
 
 {# `calendar_label`: the name of the button that opens the calendar. Whatever its `name`, the
    field is the `tradeDate` of the Alpine component. #}
-{% macro date_field(errors, label, calendar_label, today_iso, name="trade_date") -%}
+{% macro date_field(errors, label, calendar_label, today_iso, name="trade_date", note=none) -%}
 <div class="field">
-  <label for="{{ name }}">{{ label }}</label>
+  <label for="{{ name }}">{{ label }}{% if note %} <span class="label-note">{{ note }}</span>{% endif %}</label>
   <div class="input-row date-row">
     {# A text field, not <input type="date">: the latter follows the browser
        language and would show mm/dd/yyyy in an English browser. #}

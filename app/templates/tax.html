@@ -36,7 +36,7 @@
   </section>
 
   {% if report %}
-  {% include "partials/dutch_report.html" if report.country == "nl" else "partials/tax_report.html" %}
+  {% include report_partial(report) %}
   {% elif country %}
   <section class="card empty-state">
     <h2>{{ t("Pas encore de règles pour {year}", year=year) }}</h2>

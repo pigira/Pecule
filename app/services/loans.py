@@ -13,8 +13,8 @@ from app import loans
 from app.formatting import format_date, format_money
 from app.i18n import N_, t
 from app.loans import EarlyRepayment, Line, LoanTerms, RateChange
-from app.models import RATE_CHANGE, Loan, LoanChange, Property
-from app.schemas import LoanChangeForm, LoanForm
+from app.models import RATE_CHANGE, Loan, LoanChange, LoanInterest, Property
+from app.schemas import LoanChangeForm, LoanForm, LoanInterestForm
 from app.services.errors import FormError
 
 # In the order the form offers them, with the Dutch name: that of the contract.
@@ -299,6 +299,38 @@ def delete_change(session: Session, stored: LoanChange) -> None:
     session.commit()
 
 
+def create_interest(session: Session, loan: Loan, form: LoanInterestForm) -> LoanInterest:
+    """One per year, from the year the Loan starts."""
+    check_interest(loan, loan.interests, form)
+    created = new_interest(loan, form)
+    session.commit()
+    return created
+
+
+def update_interest(session: Session, stored: LoanInterest, form: LoanInterestForm) -> None:
+    others = [row for row in stored.loan.interests if row is not stored]
+    check_interest(stored.loan, others, form)
+    _apply(stored, form)
+    session.commit()
+
+
+def delete_interest(session: Session, stored: LoanInterest) -> None:
+    session.delete(stored)
+    session.commit()
+
+
+def check_interest(
+    loan: Loan | LoanForm,
+    others: Iterable[LoanInterest | LoanInterestForm],
+    own: LoanInterestForm,
+) -> None:
+    """Raises FormError."""
+    if own.year < loan.start_date.year:
+        raise FormError("year", t("Ce prêt ne commence qu'en {year}", year=loan.start_date.year))
+    if any(row.year == own.year for row in others):
+        raise FormError("year", t("Il y a déjà un montant pour cette année"))
+
+
 def new_loan(parent: Property, form: LoanForm) -> Loan:
     """Added to its Property, not saved."""
     created = Loan()
@@ -315,7 +347,17 @@ def new_change(loan: Loan, form: LoanChangeForm) -> LoanChange:
     return created
 
 
-def _apply(row: Loan | LoanChange, form: LoanForm | LoanChangeForm) -> None:
+def new_interest(loan: Loan, form: LoanInterestForm) -> LoanInterest:
+    """Added to its Loan, not saved."""
+    created = LoanInterest()
+    _apply(created, form)
+    loan.interests.append(created)
+    return created
+
+
+def _apply(
+    row: Loan | LoanChange | LoanInterest, form: LoanForm | LoanChangeForm | LoanInterestForm
+) -> None:
     """The fields of a form have the names of the columns."""
     for name in type(form).model_fields:
         setattr(row, name, getattr(form, name))

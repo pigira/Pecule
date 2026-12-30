@@ -43,11 +43,16 @@ WORKS = "works"
 PURCHASE = "purchase"  # the `type` of a Property in its CSV file, where a cost has its kind
 # The categories of each. Not checked by the database, where adding one would mean rebuilding
 # the table.
+NOTARY = "notary"  # from before the two below: which deed it paid for is not known
+NOTARY_LOAN = "notary_loan_deed"
+NOTARY_PURCHASE = "notary_purchase_deed"
 COST_CATEGORIES = {
     ACQUISITION: (
         "estate_agent",
         "financial_adviser",
-        "notary",
+        NOTARY_LOAN,
+        NOTARY_PURCHASE,
+        NOTARY,
         "transfer_tax",
         "valuation",
         "guarantee",
@@ -69,6 +74,8 @@ RATE_CHANGE = "rate_change"
 EARLY_REPAYMENT = "early_repayment"
 LOAN_CHANGE_KINDS = (RATE_CHANGE, EARLY_REPAYMENT)
 LOAN = "loan"  # the `type` of a Loan in the CSV file of the Properties
+WOZ_VALUE = "woz_value"  # the same for a WOZ value
+LOAN_INTEREST = "loan_interest"  # and for the interest of a year, from the lender
 
 
 class SchemaVersion(Base):
@@ -425,6 +432,8 @@ class Property(Base):
     share_pct: Mapped[float] = mapped_column(Float, default=100.0)  # Ownership share
     address: Mapped[str | None] = mapped_column(String(200), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)
+    # The day of registration at the address; empty: the purchase date stands for it.
+    main_home_since: Mapped[date | None] = mapped_column(Date, nullable=True)
 
     costs: Mapped[list["PropertyCost"]] = relationship(
         back_populates="property",
@@ -435,6 +444,9 @@ class Property(Base):
         back_populates="property",
         cascade="all, delete-orphan",
         order_by="Loan.start_date, Loan.id",
+    )
+    woz_values: Mapped[list["WozValue"]] = relationship(
+        back_populates="property", cascade="all, delete-orphan", order_by="WozValue.year"
     )
 
 
@@ -463,6 +475,24 @@ class PropertyCost(Base):
     property: Mapped[Property] = relationship(back_populates="costs")
 
 
+class WozValue(Base):
+    """The WOZ value of a Property on 1 January of a year, one per year."""
+
+    __tablename__ = "woz_values"
+    __table_args__ = (
+        UniqueConstraint("property_id", "year", name="uq_woz_values_property_year"),
+        CheckConstraint("amount_eur > 0", name="ck_woz_values_amount"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    property_id: Mapped[int] = mapped_column(ForeignKey("properties.id"))
+    year: Mapped[int] = mapped_column(Integer)  # of the valuation date
+    amount_eur: Mapped[float] = mapped_column(Float)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)
+
+    property: Mapped[Property] = relationship(back_populates="woz_values")
+
+
 def _one_of(column: str, values: tuple[str, ...]) -> str:
     return f"{column} in ({', '.join(repr(value) for value in values)})"
 
@@ -489,12 +519,17 @@ class Loan(Base):
     rate_pct: Mapped[float] = mapped_column(Float)  # yearly, at the start
     repayment_type: Mapped[str] = mapped_column(String(20))
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)
+    # Whether its interest can be deducted in the Netherlands; empty: worked out from its terms.
+    interest_deductible: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
 
     property: Mapped[Property] = relationship(back_populates="loans")
     changes: Mapped[list["LoanChange"]] = relationship(
         back_populates="loan",
         cascade="all, delete-orphan",
         order_by="LoanChange.change_date, LoanChange.id",
+    )
+    interests: Mapped[list["LoanInterest"]] = relationship(
+        back_populates="loan", cascade="all, delete-orphan", order_by="LoanInterest.year"
     )
 
 
@@ -524,3 +559,22 @@ class LoanChange(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)
 
     loan: Mapped[Loan] = relationship(back_populates="changes")
+
+
+class LoanInterest(Base):
+    """The interest paid on a Loan in one year, from the annual statement of the lender. In the Tax
+    report, it replaces that of the schedule."""
+
+    __tablename__ = "loan_interests"
+    __table_args__ = (
+        UniqueConstraint("loan_id", "year", name="uq_loan_interests_loan_year"),
+        CheckConstraint("amount_eur >= 0", name="ck_loan_interests_amount"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    loan_id: Mapped[int] = mapped_column(ForeignKey("loans.id"))
+    year: Mapped[int] = mapped_column(Integer)
+    amount_eur: Mapped[float] = mapped_column(Float)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)
+
+    loan: Mapped[Loan] = relationship(back_populates="interests")

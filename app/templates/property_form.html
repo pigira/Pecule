@@ -64,6 +64,10 @@
         {{ field_error(errors, "share_pct") }}
         <p class="hint" id="share_pct-hint">{{ t("La part du bien qui vous appartient : 100 si vous êtes seul propriétaire, 50 si vous l'avez acheté à deux à parts égales.") }}</p>
       </div>
+      <div class="field-wide loan-start" x-data='dateForm({{ values.get("main_home_since", "") | tojson }})'>
+        {{ date_field(errors, t("Résidence principale depuis"), t("Choisir la date d'inscription dans un calendrier"), today_iso, name="main_home_since", note=t("facultatif")) }}
+        <p class="hint">{{ t("Le jour de votre inscription à cette adresse à la commune. Il ne sert qu'au rapport fiscal néerlandais. Si le champ est vide, la date d'achat compte.") }}</p>
+      </div>
     </div>
   </section>
 

@@ -1,5 +1,5 @@
-"""Importing Properties, their Acquisition costs, their Works and their Loans: what each row of the
-file would become (the plan, shown as a preview, which writes nothing), then saving it. Works like
+"""Importing Properties, their WOZ values, their costs and their Loans: what each row of the file
+would become (the plan, shown as a preview, which writes nothing), then saving it. Works like
 envelope_import.py for the Properties and the Loans, whose names are unique, and like
 transaction_import.py for the rest: identical rows are counted.
 
@@ -22,25 +22,40 @@ from app.models import (
     COST_CATEGORIES,
     LOAN,
     LOAN_CHANGE_KINDS,
+    LOAN_INTEREST,
+    NOTARY,
+    NOTARY_LOAN,
+    NOTARY_PURCHASE,
     PURCHASE,
     RATE_CHANGE,
+    WOZ_VALUE,
     Loan,
     LoanChange,
+    LoanInterest,
     Property,
     PropertyCost,
+    WozValue,
 )
 from app.schemas import (
     LoanChangeForm,
     LoanForm,
+    LoanInterestForm,
     PropertyCostForm,
     PropertyForm,
+    WozValueForm,
     loan_name,
     property_name,
 )
 from app.services.csv_file import Cells, FileRow, read_rows, why_invalid
 from app.services.errors import FormError
-from app.services.loans import check_changes, new_change, new_loan
-from app.services.properties import new_cost, new_property
+from app.services.loans import (
+    check_changes,
+    check_interest,
+    new_change,
+    new_interest,
+    new_loan,
+)
+from app.services.properties import new_cost, new_property, new_woz_value
 from app.timeutil import local_today
 
 REQUIRED_COLUMNS = ["name", "type", "date", "amount_eur"]
@@ -50,6 +65,7 @@ COLUMNS = {
     "cost_date": "date",
     "start_date": "date",
     "change_date": "date",
+    "year": "date",
     "price_eur": "amount_eur",
 }
 LOAN_COLUMNS = {**COLUMNS, "name": "loan"}  # `name` is that of the Property
@@ -63,8 +79,15 @@ REFUSED = "refused"
 @dataclass(frozen=True)
 class Entry:
     name: str  # of the Property
-    form: PropertyForm | PropertyCostForm | LoanForm | LoanChangeForm
-    loan: str = ""  # the name of the Loan, for its row and those of its changes
+    form: (
+        PropertyForm
+        | PropertyCostForm
+        | WozValueForm
+        | LoanForm
+        | LoanChangeForm
+        | LoanInterestForm
+    )
+    loan: str = ""  # the name of the Loan, for its row and those that depend on it
 
     @property
     def loan_key(self) -> tuple[str, str]:
@@ -81,6 +104,14 @@ class Entry:
     @property
     def is_loan_change(self) -> bool:
         return isinstance(self.form, LoanChangeForm)
+
+    @property
+    def is_woz_value(self) -> bool:
+        return isinstance(self.form, WozValueForm)
+
+    @property
+    def is_loan_interest(self) -> bool:
+        return isinstance(self.form, LoanInterestForm)
 
     @property
     def is_cost(self) -> bool:
@@ -131,15 +162,20 @@ def plan_import(session: Session, settings: Settings, text: str) -> ImportPlan:
         row.entry.name for row in valid if row.entry.is_property and row.status == NEW
     }
     _plan_costs([row for row in valid if row.entry.is_cost], stored, names)
+    _plan_woz_values([row for row in valid if row.entry.is_woz_value], stored, names)
     _plan_loans([row for row in valid if row.entry.is_loan], stored, names)
     _plan_loan_changes(valid, stored)
+    _plan_loan_interests(valid, stored)
     return ImportPlan(planned)
 
 
 def _stored(session: Session) -> dict[str, Property]:
     found = session.scalars(
         select(Property).options(
-            selectinload(Property.costs), selectinload(Property.loans).selectinload(Loan.changes)
+            selectinload(Property.costs),
+            selectinload(Property.woz_values),
+            selectinload(Property.loans).selectinload(Loan.changes),
+            selectinload(Property.loans).selectinload(Loan.interests),
         )
     )
     return {row.name: row for row in found}
@@ -158,7 +194,14 @@ def _entry(cells: Cells, today: date) -> Entry:
             "price_eur": cells.real("amount_eur"),
             "share_pct": cells.real("share_pct"),
             "address": cells.text("address"),
+            "main_home_since": cells.day("main_home_since"),
         }
+    elif kind == WOZ_VALUE:
+        model = WozValueForm
+        day = cells.day("date")
+        if day is not None and (day.month, day.day) != (1, 1):
+            raise ValueError(t("Une valeur WOZ est celle d'un 1er janvier"))
+        values = {"year": day and day.year, "amount_eur": cells.real("amount_eur")}
     elif kind in COST_CATEGORIES:
         model = PropertyCostForm
         values = {
@@ -178,7 +221,13 @@ def _entry(cells: Cells, today: date) -> Entry:
             "months": cells.real("months"),
             "rate_pct": cells.real("rate_pct"),
             "repayment_type": cells.text("repayment_type").lower(),
+            "interest_deductible": cells.text("interest_deductible"),
         }
+    elif kind == LOAN_INTEREST:
+        model = LoanInterestForm
+        loan = loan_name(cells.text("loan"))
+        day = cells.day("date")  # any day of the year
+        values = {"year": day and day.year, "amount_eur": cells.real("amount_eur")}
     elif kind in LOAN_CHANGE_KINDS:
         model = LoanChangeForm
         loan = loan_name(cells.text("loan"))
@@ -206,7 +255,7 @@ def _plan_properties(rows: list[PlannedRow], stored: dict[str, Property]) -> Non
         if name in lines:
             row.status = REFUSED
             row.reason = t("Ce nom est déjà sur la ligne {line}", line=lines[name])
-        elif known is not None and _values(known) == _values(row.entry.form):
+        elif known is not None and _is_same(known, row.entry.form):
             row.status = KNOWN
         elif known is not None:
             row.status = REFUSED
@@ -221,19 +270,85 @@ def _plan_costs(rows: list[PlannedRow], stored: dict[str, Property], names: set[
         (name, *_cost_key(cost)) for name, known in stored.items() for cost in known.costs
     )
     seen: set[tuple] = set()
-    for row in rows:
+    # The notary costs that do not say which deed they paid for come last: see below.
+    for row in sorted(rows, key=lambda row: row.entry.form.category == NOTARY):
         name = row.entry.name
         if name not in names:
             row.status = REFUSED
             row.reason = t("Bien inconnu : « {name} »", name=name)
             continue
         key = (name, *_cost_key(row.entry.form))
+        if row.entry.form.category == NOTARY and not left[key]:
+            # An older file: the stored row may have been specified since.
+            specified = [
+                (name, *_cost_key(row.entry.form.model_copy(update={"category": category})))
+                for category in (NOTARY_LOAN, NOTARY_PURCHASE)
+            ]
+            key = next((other for other in specified if left[other]), key)
         if left[key] > 0:
             left[key] -= 1
             row.status = KNOWN
         elif key in seen:
             row.warnings.append(_copy_warning())
         seen.add(key)
+
+
+def _plan_woz_values(rows: list[PlannedRow], stored: dict[str, Property], names: set[str]) -> None:
+    """One per Property and per year."""
+    known = {(name, woz.year): woz for name, row in stored.items() for woz in row.woz_values}
+    lines: dict[tuple[str, int], int] = {}
+    for row in rows:
+        if row.entry.name not in names:
+            row.status = REFUSED
+            row.reason = t("Bien inconnu : « {name} »", name=row.entry.name)
+            continue
+        key = (row.entry.name, row.entry.form.year)
+        _plan_yearly(row, known.get(key), lines.get(key))
+        lines.setdefault(key, row.row.line)
+
+
+def _plan_loan_interests(valid: list[PlannedRow], stored: dict[str, Property]) -> None:
+    """One per Loan and per year."""
+    loans: dict[tuple[str, str], Loan | LoanForm] = {
+        row.entry.loan_key: row.entry.form
+        for row in valid
+        if row.entry.is_loan and row.status == NEW
+    }
+    known: dict[tuple[tuple[str, str], int], LoanInterest] = {}
+    for name, parent in stored.items():
+        for loan in parent.loans:
+            loans[name, loan.name] = loan
+            known |= {((name, loan.name), row.year): row for row in loan.interests}
+    lines: dict[tuple[tuple[str, str], int], int] = {}
+    for row in valid:
+        entry = row.entry
+        if not entry.is_loan_interest:
+            continue
+        loan = loans.get(entry.loan_key)
+        if loan is None:
+            row.status = REFUSED
+            row.reason = t("Prêt inconnu : « {name} »", name=entry.loan)
+            continue
+        key = (entry.loan_key, entry.form.year)
+        _plan_yearly(row, known.get(key), lines.get(key))
+        lines.setdefault(key, row.row.line)
+        if row.status == NEW:
+            try:
+                check_interest(loan, [], entry.form)
+            except FormError as exc:
+                row.status, row.reason = REFUSED, exc.message
+
+
+def _plan_yearly(row: PlannedRow, known: WozValue | LoanInterest | None, line: int | None) -> None:
+    """`line`: that of the same year in the file."""
+    if line is not None:
+        row.status = REFUSED
+        row.reason = t("Cette année est déjà sur la ligne {line}", line=line)
+    elif known is not None and _rounded(known.amount_eur) == _rounded(row.entry.form.amount_eur):
+        row.status = KNOWN
+    elif known is not None:
+        row.status = REFUSED
+        row.reason = t("Un autre montant est déjà enregistré pour cette année")
 
 
 def _plan_loans(rows: list[PlannedRow], stored: dict[str, Property], names: set[str]) -> None:
@@ -250,7 +365,7 @@ def _plan_loans(rows: list[PlannedRow], stored: dict[str, Property], names: set[
         if key in lines:
             row.status = REFUSED
             row.reason = t("Ce prêt est déjà sur la ligne {line}", line=lines[key])
-        elif known is not None and _loan_values(known) == _loan_values(entry.form):
+        elif known is not None and _is_same(known, entry.form):
             row.status = KNOWN
         elif known is not None:
             row.status = REFUSED
@@ -275,7 +390,7 @@ def _plan_loan_changes(valid: list[PlannedRow], stored: dict[str, Property]) -> 
             loans[key], changes[key] = row.entry.form, []
         elif row.entry.is_loan and row.status == REFUSED and key in loans:
             stored_loan = loans[key]
-            if _loan_values(stored_loan) != _loan_values(row.entry.form):
+            if not _is_same(stored_loan, row.entry.form):
                 differing.add(key)
     left = Counter((*key, *_change_key(row)) for key, rows in changes.items() for row in rows)
     seen: set[tuple] = set()
@@ -325,12 +440,16 @@ def _stored_loan(stored: dict[str, Property], entry: Entry) -> Loan | None:
     return next((loan for loan in loans if loan.name == entry.loan), None)
 
 
-def _values(row: Property | PropertyForm) -> list[object]:
-    return [_rounded(getattr(row, name)) for name in PropertyForm.model_fields]
+# Added after the first files: one that leaves them empty says nothing about them.
+LATER_FIELDS = ("main_home_since", "interest_deductible")
 
 
-def _loan_values(row: Loan | LoanForm) -> list[object]:
-    return [_rounded(getattr(row, name)) for name in LoanForm.model_fields]
+def _is_same(stored: Property | Loan, form: PropertyForm | LoanForm) -> bool:
+    return all(
+        _rounded(getattr(stored, name)) == _rounded(getattr(form, name))
+        for name in type(form).model_fields
+        if name not in LATER_FIELDS or getattr(form, name) is not None
+    )
 
 
 def _cost_key(row: PropertyCost | PropertyCostForm) -> tuple:
@@ -381,6 +500,10 @@ def run_import(
                     new_cost(properties[entry.name], entry.form)
                 elif entry.is_loan_change:
                     new_change(loans[entry.loan_key], entry.form)
+                elif entry.is_loan_interest:
+                    new_interest(loans[entry.loan_key], entry.form)
+                elif entry.is_woz_value:
+                    new_woz_value(properties[entry.name], entry.form)
             session.commit()
         except Exception:
             session.rollback()

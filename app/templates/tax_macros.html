@@ -58,10 +58,15 @@
 {{ tn(rows | length, "{count} revenu, {amount} bruts", "{count} revenus, {amount} bruts", amount=rows | map(attribute="gross_eur") | sum | money) }}
 {%- endmacro %}
 
-{% macro sources_card(rules, year, printed) -%}
-{% call reference_card("sources", t("Sources officielles"), tn(rules.sources | length, "{count} source", "{count} sources"), t("Règles des revenus de {year}", year=year), printed) %}
+{# "Revenus 2026, à déclarer en 2027": the two years are easily confused. #}
+{% macro declared_year(year) -%}
+<p class="tax-year"><strong>{{ t("Revenus {year}, à déclarer en {next}", year=year, next=year + 1) }}</strong></p>
+{%- endmacro %}
+
+{% macro sources_card(sources, year, printed) -%}
+{% call reference_card("sources", t("Sources officielles"), tn(sources | length, "{count} source", "{count} sources"), t("Règles des revenus de {year}", year=year), printed) %}
   <ul class="tax-sources">
-    {% for source in rules.sources %}
+    {% for source in sources %}
     <li><a href="{{ source.url }}" target="_blank" rel="noopener noreferrer">{{ source.name }}</a> – {{ t(source.subject) }}</li>
     {% endfor %}
   </ul>

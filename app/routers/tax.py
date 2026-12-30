@@ -14,7 +14,9 @@ from app.db import get_session
 from app.formatting import format_input_number
 from app.schemas import form_errors
 from app.services import dutch_report, dutch_report_file, tax_report, tax_report_file
-from app.tax_rules import FRANCE, TAX_COUNTRIES, rules_of, years_with_rules
+from app.services.dutch_home import HomeOnlyReport
+from app.tax_rules import FRANCE, TAX_COUNTRIES, HomeRules, rules_of, years_with_rules
+from app.timeutil import local_today
 from app.web import (
     COOKIE_SECONDS,
     csv_response,
@@ -25,7 +27,7 @@ from app.web import (
     render,
 )
 
-Report = tax_report.FrenchReport | dutch_report.DutchReport
+Report = tax_report.FrenchReport | dutch_report.DutchReport | HomeOnlyReport
 
 router = APIRouter(prefix="/fiscalite")
 
@@ -36,6 +38,15 @@ YEAR_COOKIE = "pecule_tax_year"
 
 def tax_url(country: str, year: int, page: str = "") -> str:
     return f"/fiscalite{page}?country={country}&year={year}"
+
+
+def report_partial(report: Report) -> str:
+    """The template that shows it."""
+    if isinstance(report, HomeOnlyReport):
+        return "partials/dutch_home_report.html"
+    if isinstance(report, dutch_report.DutchReport):
+        return "partials/dutch_report.html"
+    return "partials/tax_report.html"
 
 
 def _build(session: Session, settings: Settings, country: str, year: int) -> Report | None:
@@ -62,9 +73,11 @@ def tax_page(
     country = country or last_country
     years = tax_report.year_choices(session, settings, country or "")
     known_years = years_with_rules(country or "")
-    default = years[1]  # the last full one
+    this_year = local_today(settings.display_timezone).year
+    default = this_year - 1  # the last full one
     if known_years and default not in known_years:
-        default = known_years[-1]
+        # The latest that has begun; the next one is only shown when it is asked for.
+        default = max((y for y in known_years if y <= this_year), default=known_years[0])
     year = next((y for y in (year, last_year) if y in years), default)
 
     report = _build(session, settings, country, year) if country else None
@@ -79,6 +92,7 @@ def tax_page(
         tax_countries=TAX_COUNTRIES,
         known_years=known_years,
         tax_url=tax_url,
+        report_partial=report_partial,
         printed=False,
     )
     response = render(request, "tax.html", context)
@@ -102,6 +116,7 @@ def printable_page(
         "report": report,
         "tax_countries": TAX_COUNTRIES,
         "tax_url": tax_url,
+        "report_partial": report_partial,
         "printed": True,
     }
     return render(request, "tax_print.html", context, hide_amounts=False)
@@ -117,6 +132,8 @@ def report_csv(
     if report is None:
         return _back_to_page(request)
     name = f"rapport-fiscal-{report.country}-{report.year}.csv"
+    if isinstance(report, HomeOnlyReport):
+        return csv_response(name, dutch_report_file.home_csv(report))
     if isinstance(report, dutch_report.DutchReport):
         return csv_response(name, dutch_report_file.report_csv(report))
     return csv_response(name, tax_report_file.report_csv(report))
@@ -183,6 +200,8 @@ def _render_details(
         errors=errors or {},
         country=country,
         year=year,
+        # For a year with the main home only, nothing else is asked.
+        is_home_only=isinstance(rules_of(country, year), HomeRules),
         action=tax_url(country, year, "/details"),
         back_url=tax_url(country, year),
     )

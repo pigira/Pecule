@@ -8,8 +8,18 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from app.i18n import N_, name_key, t
-from app.models import ACQUISITION, WORKS, Loan, Property, PropertyCost
-from app.schemas import PropertyCostForm, PropertyForm
+from app.models import (
+    ACQUISITION,
+    NOTARY,
+    NOTARY_LOAN,
+    NOTARY_PURCHASE,
+    WORKS,
+    Loan,
+    Property,
+    PropertyCost,
+    WozValue,
+)
+from app.schemas import PropertyCostForm, PropertyForm, WozValueForm
 from app.services.errors import FormError
 from app.services.loans import LoanFigures, PropertyLoans, loans_of
 
@@ -23,7 +33,9 @@ CATEGORY_LABELS = {
     ACQUISITION: {
         "estate_agent": N_("Agent immobilier (makelaar)"),
         "financial_adviser": N_("Conseiller financier"),
-        "notary": N_("Notaire"),
+        NOTARY_LOAN: N_("Notaire : acte de prêt"),
+        NOTARY_PURCHASE: N_("Notaire : acte d'achat"),
+        NOTARY: N_("Notaire (à préciser)"),
         "transfer_tax": N_("Taxe d'achat"),
         "valuation": N_("Expertise"),
         "guarantee": N_("Garantie"),
@@ -102,7 +114,10 @@ def all_properties(session: Session, today: date) -> list[PropertyView]:
     """By name."""
     found = session.scalars(
         select(Property).options(
-            selectinload(Property.costs), selectinload(Property.loans).selectinload(Loan.changes)
+            selectinload(Property.costs),
+            selectinload(Property.woz_values),
+            selectinload(Property.loans).selectinload(Loan.changes),
+            selectinload(Property.loans).selectinload(Loan.interests),
         )
     )
     return [
@@ -153,6 +168,25 @@ def delete_cost(session: Session, stored: PropertyCost) -> None:
     session.commit()
 
 
+def create_woz_value(session: Session, stored: Property, form: WozValueForm) -> WozValue:
+    """One per year."""
+    _check_year_is_free(stored, form.year)
+    created = new_woz_value(stored, form)
+    session.commit()
+    return created
+
+
+def update_woz_value(session: Session, stored: WozValue, form: WozValueForm) -> None:
+    _check_year_is_free(stored.property, form.year, own=stored)
+    _apply(stored, form)
+    session.commit()
+
+
+def delete_woz_value(session: Session, stored: WozValue) -> None:
+    session.delete(stored)
+    session.commit()
+
+
 def new_property(form: PropertyForm) -> Property:
     """Not saved."""
     created = Property()
@@ -168,7 +202,22 @@ def new_cost(parent: Property, form: PropertyCostForm) -> PropertyCost:
     return created
 
 
-def _apply(row: Property | PropertyCost, form: PropertyForm | PropertyCostForm) -> None:
+def new_woz_value(parent: Property, form: WozValueForm) -> WozValue:
+    """Added to its Property, not saved."""
+    created = WozValue()
+    _apply(created, form)
+    parent.woz_values.append(created)
+    return created
+
+
+def _check_year_is_free(parent: Property, year: int, own: WozValue | None = None) -> None:
+    if any(row.year == year and row is not own for row in parent.woz_values):
+        raise FormError("year", t("Il y a déjà un montant pour cette année"))
+
+
+def _apply(
+    row: Property | PropertyCost | WozValue, form: PropertyForm | PropertyCostForm | WozValueForm
+) -> None:
     """The fields of a form have the names of the columns."""
     for name in type(form).model_fields:
         setattr(row, name, getattr(form, name))

@@ -726,6 +726,15 @@ INSERT INTO property_costs VALUES
 )
 
 
+def with_empty_columns(
+    table: str, columns: str, kept: list[tuple], added: dict[str, str]
+) -> tuple[str, list[tuple]]:
+    """A table as version 13 leaves it: its new column at the end, empty."""
+    if table not in added:
+        return columns, kept
+    return f"{columns}, {added[table]}", [(*row, None) for row in kept]
+
+
 def test_v11_migration_only_adds_tables(tmp_path: Path) -> None:
     path = old_database(tmp_path, V11_DATABASE)
     with closing(sqlite3.connect(path)) as connection:
@@ -739,11 +748,83 @@ def test_v11_migration_only_adds_tables(tmp_path: Path) -> None:
     init_db(engine)
     init_db(engine)  # up to date: no second backup
 
-    assert {table: (columns_of(path, table), rows(path, table)) for table in tables} == before
+    assert {table: (columns_of(path, table), rows(path, table)) for table in tables} == {
+        table: with_empty_columns(table, *found, {"properties": "main_home_since"})
+        for table, found in before.items()
+    }
     assert rows(path, "loans") == rows(path, "loan_changes") == []
-    assert rows(path, "schema_version", "version") == [(SCHEMA_VERSION,)] == [(12,)]
+    assert rows(path, "schema_version", "version") == [(SCHEMA_VERSION,)]
     (backup,) = (tmp_path / "backups").iterdir()
     assert backup.name.startswith("old-v11-")
+    assert {table: (columns_of(backup, table), rows(backup, table)) for table in tables} == before
+
+
+# ---- version 13: the main home in the Dutch Tax report -----------------------------
+
+V12_DATABASE = (
+    V11_DATABASE.replace(
+        "INSERT INTO schema_version VALUES (11,", "INSERT INTO schema_version VALUES (12,"
+    )
+    + """
+CREATE TABLE loans (
+    id INTEGER NOT NULL,
+    property_id INTEGER NOT NULL,
+    name VARCHAR(100) NOT NULL,
+    amount_eur FLOAT NOT NULL,
+    start_date DATE NOT NULL,
+    months INTEGER NOT NULL,
+    rate_pct FLOAT NOT NULL,
+    repayment_type VARCHAR(20) NOT NULL,
+    created_at DATETIME NOT NULL,
+    PRIMARY KEY (id),
+    CONSTRAINT uq_loans_property_name UNIQUE (property_id, name),
+    FOREIGN KEY(property_id) REFERENCES properties (id)
+);
+CREATE TABLE loan_changes (
+    id INTEGER NOT NULL,
+    loan_id INTEGER NOT NULL,
+    kind VARCHAR(20) NOT NULL,
+    change_date DATE NOT NULL,
+    rate_pct FLOAT,
+    amount_eur FLOAT,
+    effect VARCHAR(20),
+    created_at DATETIME NOT NULL,
+    PRIMARY KEY (id),
+    FOREIGN KEY(loan_id) REFERENCES loans (id)
+);
+INSERT INTO property_costs VALUES
+    (2, 1, 'acquisition', 'notary', '2024-03-02', 1500.5, 'Deeds', '2026-12-28 10:00:00');
+INSERT INTO loans VALUES
+    (1, 1, 'Main', 250000.0, '2024-03-01', 360, 3.8, 'constant_instalment', '2026-12-29 10:00:00');
+INSERT INTO loan_changes VALUES
+    (1, 1, 'rate_change', '2025-03-01', 3.5, NULL, NULL, '2026-12-29 10:00:00');
+"""
+)
+
+
+def test_v12_migration_adds_two_columns_and_two_tables(tmp_path: Path) -> None:
+    path = old_database(tmp_path, V12_DATABASE)
+    with closing(sqlite3.connect(path)) as connection:
+        found = connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+        tables = sorted(name for (name,) in found if name != "schema_version")
+    assert len(tables) == 15
+    before = {table: (columns_of(path, table), rows(path, table)) for table in tables}
+    assert all(kept for _, kept in before.values())
+
+    engine = make_engine(f"sqlite:///{path}")
+    init_db(engine)
+    init_db(engine)  # up to date: no second backup
+
+    added = {"properties": "main_home_since", "loans": "interest_deductible"}
+    assert {table: (columns_of(path, table), rows(path, table)) for table in tables} == {
+        table: with_empty_columns(table, *found, added) for table, found in before.items()
+    }
+    # A notary cost keeps its category, which now asks which deed it paid for.
+    assert "notary" in {row[3] for row in rows(path, "property_costs")}
+    assert rows(path, "woz_values") == rows(path, "loan_interests") == []
+    assert rows(path, "schema_version", "version") == [(SCHEMA_VERSION,)] == [(13,)]
+    (backup,) = (tmp_path / "backups").iterdir()
+    assert backup.name.startswith("old-v12-")
     assert {table: (columns_of(backup, table), rows(backup, table)) for table in tables} == before
 
 
@@ -760,6 +841,8 @@ def test_v11_migration_only_adds_tables(tmp_path: Path) -> None:
         "property_costs",
         "loans",
         "loan_changes",
+        "woz_values",
+        "loan_interests",
     ],
 )
 @pytest.mark.parametrize(

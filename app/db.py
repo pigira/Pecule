@@ -23,7 +23,7 @@ from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from app.timeutil import utc_now
 
-SCHEMA_VERSION = 12
+SCHEMA_VERSION = 13
 
 
 class Base(DeclarativeBase):
@@ -115,6 +115,9 @@ def init_db(engine: Engine) -> None:
         if version == 11:
             # The same for loans and loan_changes.
             _add_columns(connection, {}, version=12)
+            version = 12
+        if version == 12:
+            _add_columns(connection, V13_COLUMNS, version=13)
         connection.commit()
 
     with Session(engine) as session:
@@ -262,6 +265,15 @@ V4_COLUMNS = {
 # ---- version 7 -> 8: country of envelopes (and a new table, tax_details) ----------
 
 V8_COLUMNS = {"envelopes": {"country": "VARCHAR(2)"}}
+
+
+# ---- version 12 -> 13: the main home in the Dutch Tax report (and two new tables, woz_values
+# and loan_interests). The notary costs keep their category, which now means "not specified".
+
+V13_COLUMNS = {
+    "properties": {"main_home_since": "DATE"},
+    "loans": {"interest_deductible": "BOOLEAN"},
+}
 
 
 def _add_columns(connection: Connection, tables: dict[str, dict[str, str]], version: int) -> None:

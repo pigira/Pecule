@@ -1,0 +1,236 @@
+"""The main home (box 1) in the Dutch Tax report of a year: its Home balance, what it is made of
+and what is missing. Derived on every read, never stored."""
+
+from dataclasses import dataclass
+from datetime import date
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session, selectinload
+
+from app import box1, countries, loans
+from app.box1 import HomeBalance
+from app.config import Settings
+from app.i18n import name_key
+from app.models import ACQUISITION, NOTARY, NOTARY_LOAN, Loan, Property, PropertyCost, WozValue
+from app.schemas import DutchTaxDetailsForm
+from app.services import tax_report
+from app.services.loans import terms_of
+from app.tax_rules import HOME_RULES, HomeRules
+from app.timeutil import local_today
+
+# What is paid once to obtain a Loan. Not the estate agent, the purchase deed nor the transfer tax.
+LOAN_COSTS = ("financial_adviser", "valuation", "guarantee", NOTARY_LOAN)
+
+
+def is_deductible(loan: Loan) -> bool:
+    """Whether its interest is: what the user says, else what its terms give."""
+    if loan.interest_deductible is not None:
+        return loan.interest_deductible
+    return box1.is_repaid_in_time(loan.repayment_type, loan.months)
+
+
+@dataclass(frozen=True)
+class LoanYear:
+    """The interest of a Loan in the year, for the whole Property."""
+
+    loan: Loan
+    interest_eur: float
+    is_typed: bool  # from the lender, instead of the schedule
+
+    @property
+    def is_deductible(self) -> bool:
+        return is_deductible(self.loan)
+
+
+@dataclass(frozen=True)
+class HomeYear:
+    """A main home in one year. The amounts are for the whole Property, but for `declared`."""
+
+    property: Property
+    year: int
+    woz: WozValue | None  # on 1 January of the year before
+    start: date  # from which the notional amount counts
+    days: int
+    days_in_year: int
+    loans: list[LoanYear]
+    costs: list[PropertyCost]  # the Acquisition costs paid in the year
+    has_partner: bool
+    whole: HomeBalance
+    declared: HomeBalance  # the same for the owner; with a Tax partner, for both together
+
+    @property
+    def woz_year(self) -> int:
+        return self.year - 1
+
+    @property
+    def lacks_woz(self) -> bool:
+        """Nothing is asked for when no day counts."""
+        return self.woz is None and self.days > 0
+
+    @property
+    def is_start_assumed(self) -> bool:
+        return self.property.main_home_since is None
+
+    @property
+    def moved_in_later(self) -> bool:
+        """Bought before it was the main home: something may be deducted here for days that do not
+        give the right to it."""
+        return self.start > max(self.property.purchase_date, date(self.year, 1, 1))
+
+    @property
+    def deductible_loans(self) -> list[LoanYear]:
+        return [row for row in self.loans if row.is_deductible]
+
+    @property
+    def other_loans(self) -> list[LoanYear]:
+        return [row for row in self.loans if not row.is_deductible]
+
+    @property
+    def loan_costs(self) -> list[PropertyCost]:
+        return [cost for cost in self.costs if cost.category in LOAN_COSTS]
+
+    @property
+    def deducted_costs(self) -> list[PropertyCost]:
+        return _deducted(self.property, self.costs)
+
+    @property
+    def costs_without_loan(self) -> list[PropertyCost]:
+        """Those of a Loan, when none gives the right to deduct."""
+        return [] if self.deducted_costs else self.loan_costs
+
+    @property
+    def unspecified_notary(self) -> list[PropertyCost]:
+        return [cost for cost in self.costs if cost.category == NOTARY]
+
+    @property
+    def other_costs(self) -> list[PropertyCost]:
+        return [cost for cost in self.costs if cost.category == "other"]
+
+    @property
+    def is_shared(self) -> bool:
+        """The owner declares a part of the balance only."""
+        return not self.has_partner and self.property.share_pct != 100
+
+
+@dataclass(frozen=True)
+class HomePart:
+    """What the report says of the main home. Usually one, or none."""
+
+    rules: HomeRules
+    year: int
+    homes: list[HomeYear]
+    is_in_progress: bool  # some interest is planned, not paid yet
+
+    @property
+    def has_missing(self) -> bool:
+        return any(home.lacks_woz or home.unspecified_notary for home in self.homes)
+
+
+@dataclass(frozen=True)
+class HomeOnlyReport:
+    """The Dutch Tax report of a year whose box 3 is not worked out yet."""
+
+    country: str
+    year: int
+    rules: HomeRules
+    details: DutchTaxDetailsForm
+    home: HomePart
+
+    @property
+    def missing_details(self) -> list[str]:
+        """What the owner declares depends on it."""
+        return ["partner"] if self.home.homes and self.details.partner is None else []
+
+    @property
+    def is_complete(self) -> bool:
+        return not (self.missing_details or self.home.has_missing)
+
+
+def build(session: Session, settings: Settings, country: str, year: int) -> HomeOnlyReport:
+    details = tax_report.read_details(session, country, year)
+    assert isinstance(details, DutchTaxDetailsForm)
+    today = local_today(settings.display_timezone)
+    part = home_part(session, year, today, bool(details.partner))
+    return HomeOnlyReport(country, year, part.rules, details, part)
+
+
+def home_part(session: Session, year: int, today: date, has_partner: bool) -> HomePart:
+    rules = HOME_RULES[year]
+    found = session.scalars(
+        select(Property)
+        .where(Property.country == countries.NETHERLANDS, Property.use == "main_home")
+        .options(
+            selectinload(Property.costs),
+            selectinload(Property.woz_values),
+            selectinload(Property.loans).selectinload(Loan.changes),
+            selectinload(Property.loans).selectinload(Loan.interests),
+        )
+    )
+    homes = [
+        _home_year(row, year, rules, has_partner)
+        for row in sorted(found, key=lambda row: name_key(row.name))
+        # A valuation may be paid the year before the purchase.
+        if row.purchase_date.year <= year or _costs_of(row, year)
+    ]
+    return HomePart(rules, year, homes, today <= date(year, 12, 31))
+
+
+def _home_year(row: Property, year: int, rules: HomeRules, has_partner: bool) -> HomeYear:
+    # A former tenant was registered before owning it.
+    start = max(row.main_home_since or row.purchase_date, row.purchase_date)
+    days, days_in_year = box1.days_as_home(start, year)
+    woz = next((value for value in row.woz_values if value.year == year - 1), None)
+    notional = None
+    if not days:
+        notional = 0.0
+    elif woz is not None:
+        notional = box1.notional_amount(woz.amount_eur, rules) * days / days_in_year
+    loan_years = [found for loan in row.loans if (found := _loan_year(loan, year))]
+    costs = _costs_of(row, year)
+
+    def balance(share_pct: float) -> HomeBalance:
+        return box1.home_balance(
+            notional_eur=notional,
+            interest_eur=sum(one.interest_eur for one in loan_years if one.is_deductible),
+            costs_eur=sum(cost.amount_eur for cost in _deducted(row, costs)),
+            rules=rules,
+            share_pct=share_pct,
+        )
+
+    return HomeYear(
+        property=row,
+        year=year,
+        woz=woz,
+        start=start,
+        days=days,
+        days_in_year=days_in_year,
+        loans=loan_years,
+        costs=costs,
+        has_partner=has_partner,
+        whole=balance(100.0),
+        declared=balance(100.0 if has_partner else row.share_pct),
+    )
+
+
+def _costs_of(row: Property, year: int) -> list[PropertyCost]:
+    """Paid in the year, whatever the date of the purchase. The Works are never deducted."""
+    return [c for c in row.costs if c.kind == ACQUISITION and c.cost_date.year == year]
+
+
+def _deducted(row: Property, costs: list[PropertyCost]) -> list[PropertyCost]:
+    """Those of a Loan, if there is one whose interest can be deducted. Its first instalment may
+    only fall the year after."""
+    if not any(is_deductible(loan) for loan in row.loans):
+        return []
+    return [cost for cost in costs if cost.category in LOAN_COSTS]
+
+
+def _loan_year(loan: Loan, year: int) -> LoanYear | None:
+    """None: nothing to pay that year, as far as is known."""
+    typed = next((row for row in loan.interests if row.year == year), None)
+    if typed is not None:
+        return LoanYear(loan, typed.amount_eur, is_typed=True)
+    lines = [line for line in loans.schedule(terms_of(loan)) if line.day.year == year]
+    if not lines:
+        return None
+    return LoanYear(loan, sum(line.interest for line in lines), is_typed=False)

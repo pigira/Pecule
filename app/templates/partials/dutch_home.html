@@ -1,0 +1,92 @@
+{# The main home in the Dutch Tax report (services/dutch_home.HomePart, as `report.home`). The same
+   on the printable page (`printed`), without its links. #}
+{% from "macros.html" import icon %}
+{% from "tax_macros.html" import noted_title with context %}
+{% from "property_macros.html" import cost_line %}
+{% set part = report.home %}
+
+{% macro cost_list(costs) -%}
+{% for cost in costs %}{{ t(cost_category_labels.acquisition[cost.category]) }} ({{ cost.cost_date | date_fr }}, {{ cost.amount_eur | money }}){% if not loop.last %}, {% endif %}{% endfor %}
+{%- endmacro %}
+
+{# A step for the whole Property, then for what the owner declares. #}
+{% macro home_step(home, label, name, sign=1, is_total=false) -%}
+{% set whole, own = home.whole[name], home.declared[name] %}
+{% if whole is none %}
+<tr{% if is_total %} class="cost-total"{% endif %}><th scope="row">{{ label }}</th><td>{{ t("non calculable") }}</td>{% if home.is_shared %}<td>{{ t("non calculable") }}</td>{% endif %}</tr>
+{% else %}
+{{ cost_line(label, sign * whole, sign * own if home.is_shared else none, is_total=is_total) }}
+{% endif %}
+{%- endmacro %}
+
+{% for home in part.homes %}
+{% set property = home.property %}
+{% set id = "tax-home-%d" | format(property.id) %}
+<section class="card tax-home" id="{{ id }}" aria-labelledby="{{ id }}-title">
+  <header class="card-header">
+    {{ noted_title(id ~ "-title", t("Résidence principale : {name}", name=property.name), t("Aux Pays-Bas, votre logement relève de la « box 1 », avec votre salaire. On y ajoute un montant forfaitaire (eigenwoningforfait), et on en retire les intérêts du prêt et certains frais. Chaque montant est arrondi à l'euro, à votre avantage."), printed) }}
+  </header>
+  <table class="cost-table">
+    <caption class="sr-only">{{ t("Solde du logement {name}, {year}", name=property.name, year=home.year) }}</caption>
+    {% if home.is_shared %}
+    <thead><tr><td></td><th scope="col">{{ t("Bien entier") }}</th><th scope="col">{{ t("Votre quote-part ({share} %)", share=property.share_pct | plain) | replace(" %", "\u00a0%") }}</th></tr></thead>
+    {% endif %}
+    <tbody>
+      {% set notional_label %}{{ t("Montant forfaitaire") }}<span class="dd-note">{% if home.woz %}{{ t("valeur WOZ de {amount} au 1er janvier {year}", amount=home.woz.amount_eur | money, year=home.woz_year) }}{% elif home.lacks_woz %}{{ t("valeur WOZ au 1er janvier {year} manquante", year=home.woz_year) }}{% endif %}{% if home.days != home.days_in_year %}{% if home.woz or home.lacks_woz %} · {% endif %}{{ t("{days} jours sur {total}", days=home.days, total=home.days_in_year) }}{% endif %}</span>{% endset %}
+      {{ home_step(home, notional_label, "notional_eur") }}
+      {{ home_step(home, t("Intérêts du prêt"), "interest_eur", sign=-1) }}
+      {{ home_step(home, t("Frais déductibles"), "costs_eur", sign=-1) }}
+      {{ home_step(home, t("Solde du logement"), "balance_eur", is_total=true) }}
+      {% if home.declared.small_debt_deduction_eur or home.whole.small_debt_deduction_eur %}
+      {{ home_step(home, t("Déduction pour petite dette ({rate})", rate=part.rules.small_debt_rate | pct), "small_debt_deduction_eur", sign=-1) }}
+      {% endif %}
+      {{ home_step(home, t("À déclarer"), "declared_eur", is_total=true) }}
+    </tbody>
+  </table>
+  {% if home.declared.declared_eur is not none %}
+  <p class="notice loan-note"><span>
+    {%- if home.declared.declared_eur < 0 %}{{ t("Ce montant est négatif : il baisse le revenu imposé.") }}{% elif home.declared.declared_eur > 0 %}{{ t("Ce montant s'ajoute au revenu imposé.") }}{% else %}{{ t("Ce montant ne change pas le revenu imposé.") }}{% endif %}
+    {%- if home.has_partner %} {{ t("Vous et votre partenaire fiscal le répartissez comme vous voulez, quelle que soit la quote-part de chacun : vos deux parts doivent faire 100 %.") }}{% if home.declared.small_debt_deduction_eur %} {{ t("La déduction pour petite dette suit la même répartition.") }}{% endif %}{% elif home.is_shared %} {{ t("Sans partenaire fiscal toute l'année, vous déclarez votre quote-part.") }}{% endif -%}
+  </span></p>
+  {% endif %}
+
+  <h3 class="tax-home-title">{{ t("D'où viennent ces montants") }}</h3>
+  <ul class="tax-checks">
+    {% if home.is_start_assumed %}<li>{{ t("Résidence principale depuis : la date d'achat ({date}), car la date d'inscription à l'adresse n'est pas remplie.", date=home.start | date_fr) }}</li>
+    {% else %}<li>{{ t("Montant forfaitaire compté depuis le {date}.", date=home.start | date_fr) }}</li>{% endif %}
+    {% for one in home.deductible_loans %}
+    <li>{% if one.is_typed %}{{ t("Prêt « {name} » : {amount} d'intérêts, selon le montant de la banque que vous avez tapé.", name=one.loan.name, amount=one.interest_eur | money) }}{% else %}{{ t("Prêt « {name} » : {amount} d'intérêts, selon l'échéancier calculé par Pécule.", name=one.loan.name, amount=one.interest_eur | money) }}{% endif %}
+      {%- if one.loan.interest_deductible %} {{ t("Vous l'avez indiqué comme déductible.") }}{% endif %}</li>
+    {% endfor %}
+    {% for one in home.other_loans %}
+    <li><strong>{{ t("Non compté :") }}</strong> {% if one.loan.interest_deductible is not none %}{{ t("les {amount} d'intérêts du prêt « {name} », que vous avez indiqué comme non déductible.", name=one.loan.name, amount=one.interest_eur | money) }}{% elif one.loan.repayment_type == "interest_only" %}{{ t("les {amount} d'intérêts du prêt « {name} », car il est in fine. S'il date d'avant 2013, il garde peut-être ce droit : corrigez-le dans le prêt.", name=one.loan.name, amount=one.interest_eur | money) }}{% else %}{{ t("les {amount} d'intérêts du prêt « {name} », car il dure plus de 360 mois.", name=one.loan.name, amount=one.interest_eur | money) }}{% endif %}</li>
+    {% endfor %}
+    {% if home.deducted_costs %}<li>{{ t("Frais déduits en une fois, l'année du paiement, s'ils ont servi à obtenir le prêt : {costs}.", costs=cost_list(home.deducted_costs)) }}</li>{% endif %}
+    {% if home.costs_without_loan %}<li><strong>{{ t("Non compté :") }}</strong> {{ t("{costs}, car aucun prêt de ce bien ne donne droit à la déduction.", costs=cost_list(home.costs_without_loan)) }}</li>{% endif %}
+    {% if home.unspecified_notary %}<li><strong>{{ t("Non compté :") }}</strong> {{ t("{costs}. Seul l'acte de prêt se déduit : précisez lequel des deux actes a été payé.", costs=cost_list(home.unspecified_notary)) }}</li>{% endif %}
+    {% if home.other_costs %}<li><strong>{{ t("Non compté, à vérifier :") }}</strong> {{ cost_list(home.other_costs) }}.</li>{% endif %}
+    {% if home.moved_in_later %}<li>{{ t("Avant le {date}, les intérêts et les frais ne se déduisent que si le logement était vide ou en construction, en attendant votre arrivée. Pécule les compte : vérifiez-le.", date=home.start | date_fr) }}</li>{% endif %}
+    {% if home.has_partner and property.share_pct != 100 %}<li>{{ t("Le rapport suppose que vous et votre partenaire possédez le bien entier à vous deux.") }}</li>
+    {% elif property.share_pct < 50 %}<li>{{ t("Vous possédez moins de la moitié du bien : il ne relève de la « box 1 » que si les propriétaires qui y habitent en ont ensemble au moins la moitié.") }}</li>{% endif %}
+    <li>{{ t("Un prêt ne compte que pour la part qui a servi à acheter, améliorer ou entretenir ce logement. Les loyers du terrain (erfpacht) et les pénalités de la banque se déduisent aussi, mais Pécule ne les connaît pas.") }}</li>
+  </ul>
+  {% if not printed %}
+  <div class="tax-downloads">
+    {% if home.lacks_woz %}<a class="btn" href="/properties/{{ property.id }}/woz-values/new?year={{ home.woz_year }}">{{ icon("plus") }}{{ t("Ajouter la valeur WOZ au 1er janvier {year}", year=home.woz_year) }}</a>{% endif %}
+    {% for cost in home.unspecified_notary %}<a class="btn" href="/property-costs/{{ cost.id }}/edit">{{ icon("pencil") }}{{ t("Préciser les frais de notaire du {date}", date=cost.cost_date | date_fr) }}</a>{% endfor %}
+    <a class="btn" href="/immobilier#property-{{ property.id }}">{{ icon("home") }}{{ t("Voir ce bien") }}</a>
+  </div>
+  {% endif %}
+</section>
+{% else %}
+<section class="card" aria-labelledby="tax-home-title">
+  <header class="card-header"><h2 id="tax-home-title" class="card-title">{{ t("Résidence principale") }}</h2></header>
+  <p>{{ t("Aucune résidence principale aux Pays-Bas cette année dans « Immobilier ». Si vous en avez une, enregistrez-la : le rapport donnera les montants à déclarer.") }}{% if not printed %} <a href="/immobilier">{{ t("Voir vos biens") }}</a>{% endif %}</p>
+</section>
+{% endfor %}
+{% if part.homes | length > 1 %}
+<p class="notice notice-warn">{{ icon("alert") }}<span>{{ t("Plusieurs biens sont indiqués comme résidence principale. Un seul peut l'être à la fois : corrigez l'usage des autres, ou vérifiez les dates.") }}</span></p>
+{% endif %}
+{% if part.homes and part.is_in_progress %}
+<p class="notice"><span>{{ t("L'année {year} n'est pas finie : les intérêts comptent les échéances prévues jusqu'au 31 décembre.", year=part.year) }}</span></p>
+{% endif %}

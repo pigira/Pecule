@@ -73,6 +73,39 @@
 </li>
 {%- endmacro %}
 
+{# An amount per year, with its buttons: a WOZ value, or the interest of a Loan. #}
+{% macro yearly_amount(url, label, amount) -%}
+<li class="envelope-item">
+  <div class="property-cost">{{ label }}</div>
+  <span class="property-amount">{{ amount | money }}</span>
+  <div class="actions">
+    <a class="icon-btn" href="{{ url }}/edit" title="{{ t("Modifier") }}" aria-label="{{ t("Modifier : {label}", label=label) }}">{{ icon("pencil") }}</a>
+    <form method="post" action="{{ url }}/delete" onsubmit="return confirm(this.dataset.confirm)" data-confirm="{{ t("Supprimer cette ligne : {label} ?", label=label) }}">
+      <button class="icon-btn icon-btn-danger" type="submit" title="{{ t("Supprimer") }}" aria-label="{{ t("Supprimer : {label}", label=label) }}">{{ icon("trash") }}</button>
+    </form>
+  </div>
+</li>
+{%- endmacro %}
+
+{# Only for a Property in the Netherlands, or one that already has some. #}
+{% macro woz_section(property) -%}
+{% if property.country == "NL" or property.woz_values %}
+<section class="property-costs" id="woz-{{ property.id }}" aria-labelledby="woz-{{ property.id }}-title">
+  <div class="property-costs-head">
+    <div class="title-tip tip-area"><h3 id="woz-{{ property.id }}-title">{{ t("Valeur WOZ") }}</h3>{{ info_tip(t("La valeur officielle fixée chaque année par la commune, au 1er janvier. Elle ne sert qu'au rapport fiscal : ce n'est pas un prix de vente.")) }}</div>
+    <a class="btn btn-quiet" href="/properties/{{ property.id }}/woz-values/new">{{ icon("plus") }}{{ t("Ajouter une valeur WOZ") }}<span class="sr-only"> – {{ property.name }}</span></a>
+  </div>
+  {% if property.woz_values %}
+  <ul class="envelope-list">
+    {% for woz in property.woz_values | reverse %}{{ yearly_amount("/woz-values/%d" | format(woz.id), t("Au 1er janvier {year}", year=woz.year), woz.amount_eur) }}{% endfor %}
+  </ul>
+  {% else %}
+  <p class="card-note">{{ t("Aucune valeur WOZ pour l'instant.") }}</p>
+  {% endif %}
+</section>
+{% endif %}
+{%- endmacro %}
+
 {# `one`: a services.loans.LoanView. The schedule is inside a `div`, so that coming back to the
    Loan does not unfold it. #}
 {% macro loan_item(one) -%}
@@ -91,18 +124,22 @@
       <a class="icon-btn" href="/loans/{{ loan.id }}/edit" title="{{ t("Modifier ce prêt") }}"
          aria-label="{{ t("Modifier le prêt {name}", name=loan.name) }}">{{ icon("pencil") }}</a>
       <form method="post" action="/loans/{{ loan.id }}/delete" onsubmit="return confirm(this.dataset.confirm)"
-            data-confirm="{{ t("Supprimer le prêt « {name} » ?", name=loan.name) }}{% if loan.changes %} {{ t("Ses changements de taux et ses remboursements anticipés seront aussi supprimés.") }}{% endif %}">
+            data-confirm="{{ t("Supprimer le prêt « {name} » ?", name=loan.name) }}{% if loan.changes %} {{ t("Ses changements de taux et ses remboursements anticipés seront aussi supprimés.") }}{% endif %}{% if loan.interests %} {{ t("Les intérêts tapés pour une année aussi.") }}{% endif %}">
         <button class="icon-btn icon-btn-danger" type="submit" title="{{ t("Supprimer ce prêt") }}"
                 aria-label="{{ t("Supprimer le prêt {name}", name=loan.name) }}">{{ icon("trash") }}</button>
       </form>
     </div>
   </header>
-  {% if loan.changes %}
-  <ul class="envelope-list loan-changes">{% for change in loan.changes %}{{ loan_change(loan, change) }}{% endfor %}</ul>
+  {% if loan.changes or loan.interests %}
+  <ul class="envelope-list loan-changes">
+    {%- for change in loan.changes %}{{ loan_change(loan, change) }}{% endfor %}
+    {%- for interest in loan.interests %}{{ yearly_amount("/loan-interests/%d" | format(interest.id), t("Intérêts de {year}, selon la banque", year=interest.year), interest.amount_eur) }}{% endfor -%}
+  </ul>
   {% endif %}
   <div class="loan-links">
     <a class="btn btn-quiet" href="/loans/{{ loan.id }}/changes/new?kind=rate_change">{{ icon("plus") }}{{ t("Changement de taux") }}<span class="sr-only"> – {{ loan.name }}</span></a>
     <a class="btn btn-quiet" href="/loans/{{ loan.id }}/changes/new?kind=early_repayment">{{ icon("plus") }}{{ t("Remboursement anticipé") }}<span class="sr-only"> – {{ loan.name }}</span></a>
+    {% if loan.property.country == "NL" %}<a class="btn btn-quiet" href="/loans/{{ loan.id }}/interests/new">{{ icon("plus") }}{{ t("Intérêts d'une année") }}<span class="sr-only"> – {{ loan.name }}</span></a>{% endif %}
     <details class="fold">
       <summary class="btn btn-quiet"><span class="when-closed">{{ t("Afficher l'échéancier") }}</span><span class="when-open">{{ t("Masquer l'échéancier") }}</span><span class="sr-only"> – {{ loan.name }}</span>{{ icon("chevron") }}</summary>
       <p class="card-note">{{ t("Pour le bien entier.") }}</p>

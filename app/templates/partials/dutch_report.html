@@ -1,7 +1,7 @@
 {# The Dutch Tax report (services/dutch_report.DutchReport). `printed`: on the printable page,
    which has no links to the app and nothing folded. #}
 {% from "macros.html" import icon, gain %}
-{% from "tax_macros.html" import income_figures, noted_figure, noted_title, received_table, reference_card, sources_card, wealth_table with context %}
+{% from "tax_macros.html" import declared_year, income_figures, noted_figure, noted_title, received_table, reference_card, sources_card, wealth_table with context %}
 {% set details_url = tax_url(report.country, report.year, "/details") %}
 {% set rules, notional, actual, details = report.rules, report.notional, report.actual, report.details %}
 {% set missing_labels = {
@@ -30,6 +30,7 @@
 {% endif %}
 {%- endmacro %}
 
+{{ declared_year(report.year) }}
 <div class="notice {% if not report.is_complete %}notice-warn{% endif %} tax-status">
   {{ icon("alert") }}
   <div>
@@ -41,6 +42,7 @@
       {% for item in report.missing %}
       <li>{% if item.day != report.start_day and item.kind == "price" %}{{ t("le cours de {name} au {date} : ce titre manque au rendement réel ;", name=item.name, date=item.day | date_fr) }}{% elif item.day != report.start_day %}{{ t("le taux de change EUR/{currency} au {date} : les titres dans cette devise manquent au rendement réel ;", currency=item.name, date=item.day | date_fr) }}{% elif item.kind == "price" %}{{ t("le cours de {name} au {date} : ce titre n'est pas compté ;", name=item.name, date=item.day | date_fr) }}{% else %}{{ t("le taux de change EUR/{currency} au {date} : les titres dans cette devise ne sont pas comptés ;", currency=item.name, date=item.day | date_fr) }}{% endif %}</li>
       {% endfor %}
+      {% include "partials/dutch_home_missing.html" %}
       {% if report.rows_without_rate %}<li>{{ tn(report.rows_without_rate, "le taux de change de {count} opération, comptée comme si elle était en euros.", "le taux de change de {count} opérations, comptées comme si elles étaient en euros.") }}</li>{% endif %}
     </ul>
     {% if report.missing | rejectattr("is_typed") | list %}<p>{{ t("Pécule charge les cours passés quand vous ouvrez le portefeuille.") }}</p>{% endif %}
@@ -133,10 +135,12 @@
 {% endcall %}
 {% endif %}
 
+{% include "partials/dutch_home.html" %}
+
 <section class="card" aria-labelledby="tax-checks-title">
   <header class="card-header"><h2 id="tax-checks-title" class="card-title">{{ t("À vérifier") }}</h2></header>
   <ul class="tax-checks">
-    <li>{{ t("Votre résidence principale n'est pas comptée ici : elle relève de la « box 1 », avec son prêt.") }}</li>
+    <li>{{ t("Votre résidence principale n'est pas comptée dans la « box 3 » : elle relève de la « box 1 », avec son prêt. Aucun des impôts calculés ici ne la compte.") }}</li>
     {% if rules.has_provisional_rates %}<li>{{ t("Les taux de l'épargne et des dettes sont provisoires : ils seront fixés au début de {year}.", year=report.year + 1) }}</li>{% endif %}
     <li>{{ t("Le rapport suppose que vous habitez aux Pays-Bas toute l'année {year}.", year=report.year) }}</li>
     {% set wrappers = report.envelopes_of("pea", "pea_pme", "assurance_vie") %}
@@ -154,4 +158,4 @@
   </ul>
 </section>
 
-{{ sources_card(rules, report.year, printed) }}
+{{ sources_card(rules.sources + report.home.rules.sources, report.year, printed) }}
