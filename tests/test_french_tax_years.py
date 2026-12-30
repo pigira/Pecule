@@ -59,13 +59,34 @@ def received(
     return row.box.code, round(row.credit_eur, 2)
 
 
-@pytest.mark.parametrize(("year", "credit"), [(2020, 0), (2023, 0), (2024, 15)])
-def test_a_danish_dividend_gives_a_credit_from_2024(
-    session: Session, settings: Settings, abroad: Envelope, year: int, credit: float
+@pytest.mark.parametrize(
+    ("year", "kind", "withheld", "credit"),
+    [
+        # Without a treaty, the doctrine (BOI-INT-CVB-DNK of 28 July 2016, § 170 to 200) gives back
+        # the Danish tax, up to the French one: 12.8 % + 17.2 % of 100.
+        (2020, "dividende", 27, 27),
+        (2023, "dividende", 27, 27),
+        (2023, "dividende", 40, 30),
+        (2023, "interet", 22, 22),
+        # The treaty: 15 % on dividends, and interest taxed in France only.
+        (2024, "dividende", 27, 15),
+        (2024, "interet", 22, 0),
+    ],
+)
+def test_the_danish_tax_gives_a_credit_with_or_without_a_treaty(
+    session: Session,
+    settings: Settings,
+    abroad: Envelope,
+    year: int,
+    kind: str,
+    withheld: float,
+    credit: float,
 ) -> None:
-    # In 2DC even without a treaty: the notices put there the shares of the European Union.
-    found = received(session, settings, abroad, "dividende", date(year, 3, 1), "DK")
-    assert found == ("2DC", credit)
+    receive(session, abroad, kind, date(year, 3, 1), 100, withheld, "DK0000000001", "Titre")
+    [row] = build(session, settings, year).income
+    assert row.box is not None
+    assert row.box.code == ("2DC" if kind == "dividende" else "2TR")
+    assert row.credit_eur == pytest.approx(credit)
 
 
 @pytest.mark.parametrize(

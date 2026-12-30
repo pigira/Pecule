@@ -258,7 +258,8 @@ def _amended(
 TREATY_RATES_2024 = _amended(
     TREATY_RATES_2025, "BY:15/10 LK:-/- ML:25/- NE:-/- XK:15/0", without="MD"
 )
-TREATY_RATES_2023 = _amended(TREATY_RATES_2024, "BF:-/- GR:12.8/10 RU:15/0", without="DK")
+# Denmark had no treaty until 2023, but the doctrine gave its whole tax back, up to the French one.
+TREATY_RATES_2023 = _amended(TREATY_RATES_2024, "BF:-/- DK:100/100 GR:12.8/10 RU:15/0")
 TREATY_RATES_2022 = _amended(
     TREATY_RATES_2023, "CL:-/- KG:10/10 MW:0/0 NL:15/- PH:10/15 TH:-/- ZM:0/0", without="CO"
 )
@@ -336,12 +337,23 @@ def _treaty_end_source(document: str) -> Source:
     return Source(N_("Convention arrêtée en cours d'année"), document, url)
 
 
+_DANISH_CREDIT_SOURCE = Source(
+    N_("Crédit d'impôt pour le Danemark, sans convention"),
+    "BOI-INT-CVB-DNK",
+    f"{_BOFIP}/987-PGP.html/identifiant=BOI-INT-CVB-DNK-20160728",
+)
+
+
 def _envelopes_box_source(year: int, url: str) -> Source:
     return Source(N_("Case des comptes hors de France"), f"Brochure IR {year + 1}", url)
 
 
-FRANCE_2020 = _french_rules_before_2025(2020, TREATY_RATES_2020, BOXES_2020_AND_2021)
-FRANCE_2021 = _french_rules_before_2025(2021, TREATY_RATES_2021, BOXES_2020_AND_2021)
+FRANCE_2020 = _french_rules_before_2025(
+    2020, TREATY_RATES_2020, BOXES_2020_AND_2021, _DANISH_CREDIT_SOURCE
+)
+FRANCE_2021 = _french_rules_before_2025(
+    2021, TREATY_RATES_2021, BOXES_2020_AND_2021, _DANISH_CREDIT_SOURCE
+)
 FRANCE_2022 = _french_rules_before_2025(
     2022,
     TREATY_RATES_2022,
@@ -352,12 +364,14 @@ FRANCE_2022 = _french_rules_before_2025(
         "https://web.archive.org/web/20230512013733/"
         f"{_BROCHURES}/ir_2023/pdf_integral/Brochure-IR-2023.pdf",
     ),
+    _DANISH_CREDIT_SOURCE,
 )
 FRANCE_2023 = _french_rules_before_2025(
     2023,
     TREATY_RATES_2023,
     BOXES_2022_TO_2024,
     _envelopes_box_source(2023, f"{_BROCHURES}/ir_2024/pdf_integral/Brochure-IR-2024.pdf"),
+    _DANISH_CREDIT_SOURCE,
     _treaty_end_source("BOI-INT-CVB-RUS"),
     _treaty_end_source("BOI-INT-CVB-BFA"),
     treaty_ends=TREATY_ENDS_2023,

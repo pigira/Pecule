@@ -587,7 +587,7 @@ tax          = gains * (income tax + social charges on gains)
   withdrawn, which Pécule does not track.
 - Losses only lower gains, first those of the year, then the previous ones you typed.
 - The foreign tax credit stops at the rate of the tax treaty, and at the French tax. The rates are those
-  of the notice of each year. When a treaty stopped within a year (Russia, Burkina Faso, Mali, Belarus,
+  of the notice of each year; without a treaty until 2023, Denmark gives the whole tax withheld. When a treaty stopped within a year (Russia, Burkina Faso, Mali, Belarus,
   Niger), the payment date decides: from that day on, no credit is counted, and the report says so.
 - Two details are optional, per year: previous losses, and tax already paid. Without them, or when an
   account has no country, the report is shown as "Incomplet". They are not in the CSV exports: only
