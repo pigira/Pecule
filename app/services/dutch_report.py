@@ -17,7 +17,7 @@ from app.i18n import name_key
 from app.models import Asset, Envelope, Income, Transaction
 from app.schemas import DutchTaxDetailsForm
 from app.services import backfill, curves, dutch_home, history, pricing, tax_report
-from app.services.dutch_home import HomeOnlyReport, HomePart
+from app.services.dutch_home import HomeOnlyReport, HomePart, RefundPart
 from app.tax_rules import DutchRules, HomeRules
 from app.taxation import HALF_A_CENT
 from app.timeutil import local_today
@@ -172,6 +172,10 @@ class DutchReport:
         return not (
             self.missing_details or self.missing or self.rows_without_rate or self.home.has_missing
         )
+
+    @property
+    def refund(self) -> RefundPart:
+        return RefundPart(self.details, self.home)
 
     @property
     def has_old_prices(self) -> bool:

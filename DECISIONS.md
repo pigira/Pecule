@@ -312,7 +312,7 @@ GitHub issue #40. The rules were read in December 2026, for the income of 2025.
 | 199 | Boxes 2AB, 3VH, 8PL and 8TT are marked "numéro de case à vérifier". | The site of the tax authority was under maintenance: their use could not be read in an official document. The others were. |
 | 200 | Every Envelope held outside France, of any type, is one form 3916 – 3916 bis, even without a transaction. | [BOI-CF-CPF-30-20](https://bofip.impots.gouv.fr/bofip/580-PGP.html/identifiant=BOI-CF-CPF-30-20-20210526), [Service-Public A18891](https://www.service-public.gouv.fr/particuliers/actualites/A18891) (box 8UU). An Envelope has no closing date in Pécule: the report says that a closed account counts too. |
 | 201 | The country of an Envelope is optional, never guessed. Without it, the Envelope counts as held in France and the report is incomplete. It is the last column of the export; an older file without it still matches. | A broker's name does not tell where the account is held. |
-| 202 | The personal amounts (two for France, seven for the Netherlands: 216) are typed on their own page and stored per country and year. Empty is not zero. They are not in the CSV exports. | A missing amount must not block the report, nor be taken for none. The three exports rebuild the portfolio; the backup holds the rest. |
+| 202 | The personal amounts (two for France, eleven for the Netherlands: 216, 358) are typed on their own page and stored per country and year. Empty is not zero. They are not in the CSV exports. | A missing amount must not block the report, nor be taken for none. The three exports rebuild the portfolio; the backup holds the rest. |
 | 203 | Country and year are in the address, and remembered in two cookies for a year. By default, the last full year with rules (223). | Like the Interface language (#169). |
 | 204 | The printable page is a page of its own: light, unfolded, and it hides nothing in Private mode, like the CSV. | It is a download. No dependency makes the PDF: the browser does. |
 | 205 | ~~The Netherlands can be chosen, and says that its rules are not there yet.~~ Superseded: it has its report, see 211 to 227. | GitHub issue #41 added it. |
@@ -556,6 +556,18 @@ and no income from work is asked.
 | 355 | WOZ values and typed interest have a table each. The migration to version 13 adds them, and two empty columns: `properties.main_home_since` and `loans.interest_deductible`. | Nothing stored is changed. An empty column means that Pécule works it out, and the report says so. |
 | 356 | The CSV of the Properties has two more columns and two more types. An older file is accepted, and a stored row completed since is still recognised in it. | Otherwise, importing an old export again would add its notary costs a second time. |
 | 357 | The page offers next year as soon as its rules are known, but still opens on the last full year (223). | 2027 can be prepared before it begins. |
+
+Second part (GitHub issue #100): the Provisional refund, checked against the Home balance.
+
+| # | Decision | Why |
+|---|---|---|
+| 358 | The refund of each person and the Home balance of their letter are four more optional details of the year (amends 216), without a new table. A corrected letter is typed over the one before. | One per person and per year, no history and no single payment: it is what these details already are. The database stays at version 13. |
+| 359 | The balance is typed with the sign of the letter, usually negative. It cannot be saved without the amount of the refund; the amount can be without it, and the report then says that it cannot compare. | A balance alone is not a refund. The letter may be at hand without its details. |
+| 360 | The letters are compared with the Home balance before the deduction for a small debt: the whole one with a tax partner all year, otherwise the part of the owner. | The letter gives that deduction on its own line. Without a tax partner, the letter of the owner holds their part only (354). |
+| 361 | With a tax partner, one letter alone is compared with the whole balance. When both have a letter, both balances are needed. | Someone without a refund has nothing deducted yet. A sum with a part missing would look too low. |
+| 362 | Nothing is compared when the computed balance is incomplete, when no main home or several are recorded, when the question of the tax partner has no answer, or when a letter is for a partner and the answer is no. Each reason is named. | A verdict drawn from half the figures would push the user to change a refund that is right. |
+| 363 | A difference of 100 EUR or more is reported, in Home balance, as too low or too high. Below, the report says that both match. | The issue. The tax belongs to the third part. |
+| 364 | The two dates are always shown, each with its year: December of the year of the report for the refund of the next one, spring of the year after for the tax return. | The dates matter also to someone who has not typed their letter. |
 
 ## Monthly update with an AI tool
 

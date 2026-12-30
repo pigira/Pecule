@@ -1,0 +1,76 @@
+{# The Provisional refund of the year (services/dutch_home.RefundPart, as `report.refund`) and the
+   dates that matter. The same on the printable page (`printed`), without its links. #}
+{% from "macros.html" import icon %}
+{% from "tax_macros.html" import noted_title with context %}
+{% from "property_macros.html" import cost_line %}
+{% set refund = report.refund %}
+{% set next_year = report.year + 1 %}
+{% set obstacle_labels = {
+  "letter_balance": N_("le solde du logement écrit sur la lettre n'est pas rempli ;"),
+  "no_home": N_("aucune résidence principale aux Pays-Bas n'est enregistrée pour cette année ;"),
+  "several_homes": N_("plusieurs biens sont indiqués comme résidence principale ;"),
+  "home_incomplete": N_("le solde du logement calculé est incomplet : ce qui manque est en haut du rapport ;"),
+  "partner_unknown": N_("vous n'avez pas précisé si vous avez un partenaire fiscal ;"),
+  "no_partner": N_("une lettre est au nom d'un partenaire fiscal, mais vous avez répondu que vous n'en avez pas toute l'année ;"),
+} %}
+<section class="card tax-home" id="tax-refund" aria-labelledby="tax-refund-title">
+  <header class="card-header">
+    {% if refund.letters %}
+    {{ noted_title("tax-refund-title", t("Avance d'impôt de {year}", year=report.year), t("Ce que le fisc néerlandais verse chaque mois pendant l'année (voorlopige aanslag), avant la déclaration qui règle les comptes. Ce n'est ni un revenu ni un gain : aucun chiffre du portefeuille ne la compte."), printed) }}
+    {% else %}
+    <h2 id="tax-refund-title" class="card-title">{{ t("Avance d'impôt de {year}", year=report.year) }}</h2>
+    {% endif %}
+  </header>
+  {% if refund.letters %}
+  <table class="cost-table">
+    <caption class="sr-only">{{ t("Avance d'impôt de {year}", year=report.year) }}</caption>
+    <thead><tr><td></td><th scope="col">{{ t("Avance de l'année") }}</th><th scope="col">{{ t("Solde du logement sur la lettre") }}</th></tr></thead>
+    <tbody>
+      {% for letter in refund.letters %}
+      <tr><th scope="row">{{ t({"owner": N_("Vous"), "partner": N_("Votre partenaire fiscal")}[letter.person]) }}</th><td>{{ letter.amount_eur | money }}</td><td>{{ t("non rempli") if letter.balance_eur is none else letter.balance_eur | money }}</td></tr>
+      {% endfor %}
+      {% if refund.letters | length > 1 %}
+      <tr class="cost-total"><th scope="row">{{ t("Ensemble") }}</th><td>{{ refund.total_eur | money }}</td><td>{{ t("non calculable") if refund.letters_eur is none else refund.letters_eur | money }}</td></tr>
+      {% endif %}
+    </tbody>
+  </table>
+
+  <h3 class="tax-home-title">{{ t("Comparaison avec le calcul de Pécule") }}</h3>
+  {% if refund.verdict %}
+  <table class="cost-table">
+    <caption class="sr-only">{{ t("Comparaison avec le calcul de Pécule") }}</caption>
+    <tbody>
+      {{ cost_line(t("Solde du logement selon les lettres") if refund.letters | length > 1 else t("Solde du logement selon la lettre"), refund.letters_eur, none) }}
+      {{ cost_line(t("Solde du logement calculé"), refund.computed_eur, none) }}
+      {% if refund.difference_eur is not none %}{{ cost_line(t("Écart"), refund.difference_eur, none, is_total=true) }}{% endif %}
+    </tbody>
+  </table>
+  <p class="notice {% if refund.verdict != "close" %}notice-warn {% endif %}loan-note">{{ icon("info" if refund.verdict == "close" else "alert") }}<span>
+    {%- if refund.verdict == "too_low" %}<strong>{{ t("Votre avance semble trop basse.") }}</strong> {{ t("Elle compte moins de déductions que Pécule : le reste viendra avec la déclaration.") }}
+    {%- elif refund.verdict == "too_high" %}<strong>{{ t("Votre avance semble trop haute.") }}</strong> {{ t("Elle compte plus de déductions que Pécule : une partie sera peut-être à rembourser.") }}
+    {%- else %}{{ t("Les deux soldes correspondent, à moins de 100 euros près.") }}{% endif %}
+    {%- if refund.verdict != "close" %} {{ t("C'est un écart de solde, pas un écart d'impôt.") }}{% endif -%}
+  </span></p>
+  {% else %}
+  <p>{{ t("Pécule ne peut pas comparer :") }}</p>
+  <ul class="tax-checks">
+    {% for name in refund.obstacles %}<li>{{ t(obstacle_labels[name]) }}</li>{% endfor %}
+  </ul>
+  {% endif %}
+  {% else %}
+  <p>{{ t("Aucune avance enregistrée pour {year} : c'est ce que le fisc néerlandais verse chaque mois pendant l'année (voorlopige aanslag), avant la déclaration qui règle les comptes.", year=report.year) }}</p>
+  {% endif %}
+
+  <h3 class="tax-home-title">{{ t("Les dates à retenir") }}</h3>
+  <ul class="tax-checks">
+    <li>{{ t("<strong>Décembre {year} :</strong> l'avance de {next} arrive. Elle est renouvelée d'office, mais vérifiez ses chiffres, surtout après un achat pendant l'année. Un changement demandé après le 15 octobre {year} n'y est probablement pas repris.", year=report.year, next=next_year) }}</li>
+    <li>{{ t("<strong>Printemps {next} :</strong> la déclaration des revenus de {year}, qui règle les comptes de l'avance. En général avant le 1er mai {next} : seule compte la date écrite sur la lettre du fisc.", year=report.year, next=next_year) }}</li>
+  </ul>
+  {% if not printed %}
+  <p class="loan-note">{{ t("Pécule n'envoie rien au fisc : un changement se demande sur son site.") }}</p>
+  <div class="tax-downloads">
+    <a class="btn" href="{{ tax_url(report.country, report.year, "/details") }}#refund">{{ icon("pencil") }}{{ t("Corriger l'avance") if refund.letters else t("Ajouter une avance") }}</a>
+    <a class="btn" href="https://www.belastingdienst.nl/wps/wcm/connect/nl/voorlopige-aanslag/content/hoe-kan-ik-mijn-voorlopige-aanslag-wijzigen" target="_blank" rel="noopener noreferrer">{{ t("Changer une avance, sur le site du fisc (en néerlandais)") }}<span class="sr-only"> {{ t("(nouvel onglet)") }}</span></a>
+  </div>
+  {% endif %}
+</section>

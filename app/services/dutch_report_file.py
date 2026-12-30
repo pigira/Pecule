@@ -4,7 +4,7 @@ import csv
 import io
 
 from app.services.csv_file import plain_number
-from app.services.dutch_home import HomeOnlyReport, HomePart, HomeYear, LoanYear
+from app.services.dutch_home import HomeOnlyReport, HomePart, HomeYear, LoanYear, RefundPart
 from app.services.dutch_report import DutchReport, Valuation
 from app.services.tax_report import lacks_rate
 from app.services.tax_report_file import INCOME_KINDS, envelope_cells, number
@@ -110,6 +110,7 @@ def report_csv(report: DutchReport) -> str:
             }
         )
     _write_homes(writer, report.home)
+    _write_refund(writer, report.refund)
     return buffer.getvalue()
 
 
@@ -122,6 +123,7 @@ def home_csv(report: HomeOnlyReport) -> str:
         writer.writerow({"kind": "missing_detail", "name": name})
     _write_details(writer, report)
     _write_homes(writer, report.home)
+    _write_refund(writer, report.refund)
     return buffer.getvalue()
 
 
@@ -138,6 +140,30 @@ def _write_homes(writer: csv.DictWriter, part: HomePart) -> None:
     for home in part.homes:
         for row in _home_rows(home):
             writer.writerow({"property": home.property.name, **row})
+
+
+def _write_refund(writer: csv.DictWriter, refund: RefundPart) -> None:
+    """The check of the Provisional refund ("refund_step"), or why there is none. What the letters
+    say is among the typed details."""
+    for name in refund.obstacles:
+        writer.writerow({"kind": "refund_not_comparable", "name": name})
+    if refund.verdict is None:
+        return
+    for name, amount in (
+        ("letters_home_balance", refund.letters_eur),
+        ("computed_home_balance", refund.computed_eur),
+        ("difference", refund.difference_eur),
+    ):
+        if amount is not None:
+            to_check = refund.verdict if name == "difference" else ""
+            writer.writerow(
+                {
+                    "kind": "refund_step",
+                    "name": name,
+                    "amount_eur": number(amount),
+                    "to_check": to_check,
+                }
+            )
 
 
 def _start_check(home: HomeYear) -> str:
