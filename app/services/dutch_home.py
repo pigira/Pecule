@@ -1,6 +1,6 @@
 """The main home (box 1) in the Dutch Tax report of a year: its Home balance, what it is made of
-and what is missing. Then the Provisional refund, checked against that balance. Derived on every
-read, never stored."""
+and what is missing. Then the Provisional refund, checked against that balance, and the tax that
+the balance saves. Derived on every read, never stored."""
 
 from dataclasses import dataclass
 from datetime import date
@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app import box1, countries, loans
-from app.box1 import HomeBalance
+from app.box1 import HomeBalance, SplitComparison
 from app.config import Settings
 from app.i18n import name_key
 from app.models import ACQUISITION, NOTARY, NOTARY_LOAN, Loan, Property, PropertyCost, WozValue
@@ -147,6 +147,16 @@ class HomePart:
     def has_missing(self) -> bool:
         return any(home.lacks_woz or home.unspecified_notary for home in self.homes)
 
+    def obstacles(self, partner: float | None) -> dict[str, bool]:
+        """Why nothing can be drawn from its Home balance, by name, and whether it is so.
+        `partner`: the answer about the Tax partner, on which what the owner declares depends."""
+        return {
+            "no_home": not self.homes,
+            "several_homes": len(self.homes) > 1,
+            "home_incomplete": self.has_missing,
+            "partner_unknown": bool(self.homes) and partner is None,
+        }
+
 
 @dataclass(frozen=True)
 class RefundLetter:
@@ -202,15 +212,11 @@ class RefundPart:
         """Why both cannot be compared."""
         if not self.letters:
             return []
-        homes, partner = self.home.homes, self.details.partner
+        partner = self.details.partner
         has_partner_letter = self.details.refund_partner is not None
         found = {
             "letter_balance": self.letters_balance_eur is None,
-            "no_home": not homes,
-            "several_homes": len(homes) > 1,
-            "home_incomplete": self.home.has_missing,
-            # What the owner declares depends on it.
-            "partner_unknown": bool(homes) and partner is None,
+            **self.home.obstacles(partner),
             "no_partner": has_partner_letter and partner == 0,
         }
         return [name for name, is_met in found.items() if is_met]
@@ -252,6 +258,115 @@ class RefundPart:
 
 
 @dataclass(frozen=True)
+class WorkIncome:
+    """The Work income of one person for the year, as the estimate counts it."""
+
+    person: str  # "owner" or "partner"
+    taxable_eur: float
+    scheme_pct: float  # of the expat scheme; 0 without it, and with an annual statement
+    is_estimated: bool  # from the gross amount, instead of the annual statement
+
+
+@dataclass(frozen=True)
+class SavingPart:
+    """The tax that the Home balance saves, for each Partner split when there is a Tax partner."""
+
+    details: DutchTaxDetailsForm
+    home: HomePart
+    real_difference_eur: ClassVar[int] = box1.REAL_DIFFERENCE_EUR
+
+    @property
+    def incomes(self) -> list[WorkIncome]:
+        """Those that count: of the owner, and of their Tax partner if they have one."""
+        details = self.details
+        found = [
+            self._income(
+                "owner",
+                details.work_owner,
+                details.work_owner_scheme,
+                details.work_owner_statement,
+            )
+        ]
+        if details.partner:
+            found.append(
+                self._income(
+                    "partner",
+                    details.work_partner,
+                    details.work_partner_scheme,
+                    details.work_partner_statement,
+                )
+            )
+        return [income for income in found if income is not None]
+
+    def _income(
+        self, person: str, gross: float | None, scheme: float | None, statement: float | None
+    ) -> WorkIncome | None:
+        """None: not known. The scheme is already counted in an annual statement."""
+        if statement is not None:
+            return WorkIncome(person, statement, 0.0, is_estimated=False)
+        if gross is None:
+            return None
+        taxable = box1.taxable_income(gross, scheme or 0.0, self.home.rules)
+        return WorkIncome(person, taxable, scheme or 0.0, is_estimated=True)
+
+    @property
+    def has_typed_income(self) -> bool:
+        return bool(self.incomes)
+
+    @property
+    def has_estimated_income(self) -> bool:
+        return any(income.is_estimated for income in self.incomes)
+
+    @property
+    def obstacles(self) -> list[str]:
+        """Why nothing can be estimated."""
+        partner = self.details.partner
+        known = {income.person for income in self.incomes}
+        found = {
+            **self.home.obstacles(partner),
+            "owner_income": "owner" not in known,
+            "partner_income": bool(partner) and "partner" not in known,
+        }
+        return [name for name, is_met in found.items() if is_met]
+
+    @property
+    def _declared(self) -> HomeBalance:
+        """Only without an obstacle: there is one main home then."""
+        return self.home.homes[0].declared
+
+    @property
+    def is_shared(self) -> bool:
+        return not self.obstacles and self.home.homes[0].is_shared
+
+    @property
+    def comparison(self) -> SplitComparison | None:
+        """None without a Tax partner all year, or when something is missing."""
+        if self.obstacles or not self.details.partner:
+            return None
+        owner, partner = self.incomes
+        return box1.compare_splits(
+            owner.taxable_eur, partner.taxable_eur, self._declared, self.home.rules
+        )
+
+    @property
+    def owner_saving_eur(self) -> int | None:
+        """Without a Tax partner: on the Ownership share, to the nearest euro."""
+        if self.obstacles or self.details.partner:
+            return None
+        (owner,) = self.incomes
+        saving = box1.home_saving(owner.taxable_eur, self._declared, self.home.rules)
+        return box1.to_nearest(saving)
+
+    @property
+    def adds_tax(self) -> bool:
+        """Whether an amount shown is below zero. A positive balance may add nothing."""
+        found = self.comparison
+        if found is None:
+            return (self.owner_saving_eur or 0) < 0
+        return any(one.saving_eur < 0 for one in (found.all_owner, found.all_partner, found.best))
+
+
+@dataclass(frozen=True)
 class HomeOnlyReport:
     """The Dutch Tax report of a year whose box 3 is not worked out yet."""
 
@@ -273,6 +388,10 @@ class HomeOnlyReport:
     @property
     def refund(self) -> RefundPart:
         return RefundPart(self.details, self.home)
+
+    @property
+    def saving(self) -> SavingPart:
+        return SavingPart(self.details, self.home)
 
 
 def build(session: Session, settings: Settings, country: str, year: int) -> HomeOnlyReport:

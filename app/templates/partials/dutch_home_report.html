@@ -18,6 +18,7 @@
 <p class="notice">{{ icon("info") }}<span>{{ t("Pour {year}, seul votre logement est calculé. Vos placements (« box 3 ») ne le sont pas encore.", year=report.year) }}</span></p>
 
 {% include "partials/dutch_home.html" %}
+{% include "partials/dutch_saving.html" %}
 {% include "partials/dutch_refund.html" %}
 {% if not printed %}
 <p><a class="btn" href="{{ tax_url(report.country, report.year, "/details") }}">{{ icon("pencil") }}{{ t("Compléter ou corriger mes informations") }}</a></p>

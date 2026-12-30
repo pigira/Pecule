@@ -1,18 +1,23 @@
-"""The main home in the Dutch income tax ("box 1"): pure functions, no I/O, no database.
+"""The main home in the Dutch income tax ("box 1"), and an estimate of the tax it saves: pure
+functions, no I/O, no database.
 
-Each amount is rounded once to whole euros, to the advantage of the taxpayer: what is added to the
-income goes down, what is deducted goes up. The rates are in tax_rules.py.
+Each amount to declare is rounded once to whole euros, to the advantage of the taxpayer: what is
+added to the income goes down, what is deducted goes up. The rates are in tax_rules.py.
 """
 
+import math
 from dataclasses import dataclass
 from datetime import date
 
 from app.box3 import round_down, round_up
 from app.loans import INTEREST_ONLY
-from app.tax_rules import HomeRules
+from app.tax_rules import HomeRules, IncomeTaxRules
 
 # How long the interest of a Loan can be deducted, and within which it must be repaid.
 MAX_DEDUCTIBLE_MONTHS = 360
+
+# Below, one Partner split is as good as another: the incomes are only estimates.
+REAL_DIFFERENCE_EUR = 50
 
 
 def notional_amount(woz_eur: float, rules: HomeRules) -> float:
@@ -82,3 +87,116 @@ def home_balance(
         round_up(costs_eur * ratio),
         rules.small_debt_rate,
     )
+
+
+# ---- the tax it saves ----------------------------------------------------------------------
+
+
+def taxable_income(gross_eur: float, scheme_pct: float, rules: HomeRules) -> float:
+    """The Work income after the expat scheme, whose part of the gross amount is not taxed."""
+    covered = min(gross_eur, rules.income_tax.expat_limit_eur)
+    return gross_eur - covered * scheme_pct / 100
+
+
+def to_nearest(amount_eur: float) -> int:
+    """An estimate is shown in whole euros, in nobody's favour."""
+    return math.floor(amount_eur + 0.5)
+
+
+def home_saving(
+    income_eur: float, home: HomeBalance, rules: HomeRules, part_pct: float = 100.0
+) -> float:
+    """The tax without the Home balance, minus the tax with this part of it. Not rounded; below
+    zero when the balance adds to the income. `income_eur` is the taxable Work income."""
+    tax_rules, ratio = rules.income_tax, part_pct / 100
+    deducted = (home.interest_eur + home.costs_eur) * ratio
+    with_home = _tax(income_eur, (home.declared_eur or 0) * ratio, deducted, tax_rules)
+    return _tax(income_eur, 0.0, 0.0, tax_rules) - with_home
+
+
+def _tax(work_eur: float, home_eur: float, deducted_eur: float, rules: IncomeTaxRules) -> float:
+    """What is left to pay on both incomes, after the credits."""
+    income = work_eur + home_eur
+    tax, start = 0.0, 0.0
+    for limit, rate in (*rules.brackets, (math.inf, rules.top_rate)):
+        tax += max(min(income, limit) - start, 0.0) * rate
+        start = limit
+    # The interest and the costs only, before the notional amount (article 2.10, 2 and 3).
+    limited = min(max(income + deducted_eur - rules.top_from_eur, 0.0), deducted_eur)
+    tax += limited * rules.deduction_cut
+    # Article 8.8: the credits never exceed the tax. This is why the labour credit is needed,
+    # though the Home balance does not change it.
+    return max(tax - _general_credit(income, rules) - _labour_credit(work_eur, rules), 0.0)
+
+
+def _general_credit(income_eur: float, rules: IncomeTaxRules) -> float:
+    rate, start = rules.general_credit_fall
+    return max(rules.general_credit_eur - max(income_eur - start, 0.0) * rate, 0.0)
+
+
+def _labour_credit(work_eur: float, rules: IncomeTaxRules) -> float:
+    credit = 0.0
+    for rate, start, highest in rules.labour_credit:
+        credit = min(credit + max(work_eur - start, 0.0) * rate, highest)
+    rate, start = rules.labour_credit_fall
+    return max(credit - max(work_eur - start, 0.0) * rate, 0.0)
+
+
+@dataclass(frozen=True)
+class PartnerSplit:
+    """One Partner split, and the tax that both partners save together."""
+
+    owner_pct: int
+    exact_eur: float
+
+    @property
+    def partner_pct(self) -> int:
+        return 100 - self.owner_pct
+
+    @property
+    def saving_eur(self) -> int:
+        return to_nearest(self.exact_eur)
+
+
+@dataclass(frozen=True)
+class SplitComparison:
+    all_owner: PartnerSplit
+    all_partner: PartnerSplit
+    best: PartnerSplit
+    is_tied: bool  # another split saves as much as the best one
+    difference_eur: float  # between the best split and the worst one
+
+    @property
+    def makes_no_difference(self) -> bool:
+        return self.difference_eur < REAL_DIFFERENCE_EUR
+
+
+def compare_splits(
+    owner_eur: float, partner_eur: float, home: HomeBalance, rules: HomeRules
+) -> SplitComparison:
+    """Every split in whole percents. Among those that save the same, one of both ends is the best:
+    it is the simplest."""
+    splits = [
+        PartnerSplit(
+            pct,
+            # Without the residues of the floats: two equal savings must compare as equal.
+            round(
+                home_saving(owner_eur, home, rules, pct)
+                + home_saving(partner_eur, home, rules, 100 - pct),
+                6,
+            ),
+        )
+        for pct in range(101)
+    ]
+    savings = [split.exact_eur for split in splits]
+    return SplitComparison(
+        all_owner=splits[100],
+        all_partner=splits[0],
+        best=max(splits, key=_preference),
+        is_tied=savings.count(max(savings)) > 1,
+        difference_eur=max(savings) - min(savings),
+    )
+
+
+def _preference(split: PartnerSplit) -> tuple[float, bool, int]:
+    return split.exact_eur, split.owner_pct in (0, 100), split.owner_pct

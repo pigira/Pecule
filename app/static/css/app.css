@@ -1430,6 +1430,7 @@ input[type="file"] { max-width: 100%; }
 .tax-accounts { margin-bottom: 8px; }
 .tax-year { margin: 0; }
 .tax-home .cost-table { margin-bottom: 4px; }
+#work .form-grid + .form-grid { margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--border); } /* one per person */
 .tax-home-title { margin: 20px 0 8px; font-size: 0.9375rem; font-weight: 600; }
 .tax-home .tax-downloads { margin-top: 16px; }
 .tax-home .btn { max-width: 100%; white-space: normal; }

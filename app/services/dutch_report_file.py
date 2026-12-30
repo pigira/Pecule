@@ -4,7 +4,14 @@ import csv
 import io
 
 from app.services.csv_file import plain_number
-from app.services.dutch_home import HomeOnlyReport, HomePart, HomeYear, LoanYear, RefundPart
+from app.services.dutch_home import (
+    HomeOnlyReport,
+    HomePart,
+    HomeYear,
+    LoanYear,
+    RefundPart,
+    SavingPart,
+)
 from app.services.dutch_report import DutchReport, Valuation
 from app.services.tax_report import lacks_rate
 from app.services.tax_report_file import INCOME_KINDS, envelope_cells, number
@@ -110,6 +117,7 @@ def report_csv(report: DutchReport) -> str:
             }
         )
     _write_homes(writer, report.home)
+    _write_saving(writer, report.saving)
     _write_refund(writer, report.refund)
     return buffer.getvalue()
 
@@ -123,16 +131,22 @@ def home_csv(report: HomeOnlyReport) -> str:
         writer.writerow({"kind": "missing_detail", "name": name})
     _write_details(writer, report)
     _write_homes(writer, report.home)
+    _write_saving(writer, report.saving)
     _write_refund(writer, report.refund)
     return buffer.getvalue()
 
 
 def _write_details(writer: csv.DictWriter, report: DutchReport | HomeOnlyReport) -> None:
     for name, amount in report.details.model_dump().items():
-        if amount is not None:
-            column = "to_check" if name == "partner" else "amount_eur"
-            value = ("yes" if amount else "no") if name == "partner" else number(amount)
-            writer.writerow({"kind": "detail", "name": name, column: value})
+        if amount is None:
+            continue
+        if name == "partner":
+            column, value = "to_check", "yes" if amount else "no"
+        elif name.endswith("_scheme"):
+            column, value = "rate", number(amount / 100)
+        else:
+            column, value = "amount_eur", number(amount)
+        writer.writerow({"kind": "detail", "name": name, column: value})
 
 
 def _write_homes(writer: csv.DictWriter, part: HomePart) -> None:
@@ -140,6 +154,51 @@ def _write_homes(writer: csv.DictWriter, part: HomePart) -> None:
     for home in part.homes:
         for row in _home_rows(home):
             writer.writerow({"property": home.property.name, **row})
+
+
+def _write_saving(writer: csv.DictWriter, saving: SavingPart) -> None:
+    """The estimate of the tax saved, or why there is none. Nothing without a main home. `rate` is
+    the part of the Home balance that the owner declares."""
+    if not saving.home.homes:
+        return
+    for name in saving.obstacles:
+        writer.writerow({"kind": "saving_not_estimated", "name": name})
+    if saving.obstacles:
+        return
+    for income in saving.incomes:
+        writer.writerow(
+            {
+                "kind": "saving_income",
+                "name": income.person,
+                "amount_eur": number(income.taxable_eur),
+                "to_check": "estimate" if income.is_estimated else "annual_statement",
+            }
+        )
+    if saving.owner_saving_eur is not None:
+        amount = number(saving.owner_saving_eur)
+        writer.writerow({"kind": "saving_step", "name": "owner_share", "amount_eur": amount})
+    comparison = saving.comparison
+    if comparison is None:
+        return
+    for name, split in (
+        ("all_owner", comparison.all_owner),
+        ("all_partner", comparison.all_partner),
+        ("best", comparison.best),
+    ):
+        to_check = ""
+        if name == "best" and comparison.makes_no_difference:
+            to_check = "no_real_difference"
+        elif name == "best" and comparison.is_tied:
+            to_check = "tied"
+        writer.writerow(
+            {
+                "kind": "saving_split",
+                "name": name,
+                "amount_eur": number(split.saving_eur),
+                "rate": number(split.owner_pct / 100),
+                "to_check": to_check,
+            }
+        )
 
 
 def _write_refund(writer: csv.DictWriter, refund: RefundPart) -> None:

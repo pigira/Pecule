@@ -150,6 +150,14 @@
 
 {# ---- the Dutch report ---- #}
 
+{# Why nothing can be drawn from the Home balance (dutch_home.HomePart.obstacles). #}
+{% set home_obstacle_labels = {
+  "no_home": N_("aucune résidence principale aux Pays-Bas n'est enregistrée pour cette année ;"),
+  "several_homes": N_("plusieurs biens sont indiqués comme résidence principale ;"),
+  "home_incomplete": N_("le solde du logement calculé est incomplet : ce qui manque est en haut du rapport ;"),
+  "partner_unknown": N_("vous n'avez pas précisé si vous avez un partenaire fiscal ;"),
+} %}
+
 {# A dutch_report.Valuation: the value, and what it is made of. #}
 {% macro valuation(value, currency) -%}
 {% if value is none %}<span class="cell-note">{{ t("cours ou taux inconnu") }}</span>

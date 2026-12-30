@@ -17,7 +17,7 @@ from app.i18n import name_key
 from app.models import Asset, Envelope, Income, Transaction
 from app.schemas import DutchTaxDetailsForm
 from app.services import backfill, curves, dutch_home, history, pricing, tax_report
-from app.services.dutch_home import HomeOnlyReport, HomePart, RefundPart
+from app.services.dutch_home import HomeOnlyReport, HomePart, RefundPart, SavingPart
 from app.tax_rules import DutchRules, HomeRules
 from app.taxation import HALF_A_CENT
 from app.timeutil import local_today
@@ -176,6 +176,10 @@ class DutchReport:
     @property
     def refund(self) -> RefundPart:
         return RefundPart(self.details, self.home)
+
+    @property
+    def saving(self) -> SavingPart:
+        return SavingPart(self.details, self.home)
 
     @property
     def has_old_prices(self) -> bool:

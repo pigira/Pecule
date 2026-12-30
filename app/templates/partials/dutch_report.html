@@ -136,12 +136,13 @@
 {% endif %}
 
 {% include "partials/dutch_home.html" %}
+{% include "partials/dutch_saving.html" %}
 {% include "partials/dutch_refund.html" %}
 
 <section class="card" aria-labelledby="tax-checks-title">
   <header class="card-header"><h2 id="tax-checks-title" class="card-title">{{ t("À vérifier") }}</h2></header>
   <ul class="tax-checks">
-    <li>{{ t("Votre résidence principale n'est pas comptée dans la « box 3 » : elle relève de la « box 1 », avec son prêt. Aucun des impôts calculés ici ne la compte.") }}</li>
+    <li>{{ t("Votre résidence principale n'est pas comptée dans la « box 3 » : elle relève de la « box 1 », avec son prêt. Les impôts de la « box 3 » calculés ici ne la comptent pas.") }}</li>
     {% if rules.has_provisional_rates %}<li>{{ t("Les taux de l'épargne et des dettes sont provisoires : ils seront fixés au début de {year}.", year=report.year + 1) }}</li>{% endif %}
     <li>{{ t("Le rapport suppose que vous habitez aux Pays-Bas toute l'année {year}.", year=report.year) }}</li>
     {% set wrappers = report.envelopes_of("pea", "pea_pme", "assurance_vie") %}
