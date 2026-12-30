@@ -224,6 +224,22 @@ _Avoid_: Deemed return, theoretical gain
 What that wealth really earned over the calendar year, as the Dutch rules count it: income plus changes in value, whether realized or not. Called "Rendement réel" in the interface. Not the Period gain, which counts fees.
 _Avoid_: Real return, performance
 
+**Home balance**:
+What a main home adds to, or takes off, the taxable income of a year in the Netherlands: a notional amount set from its WOZ value, minus the Loan interest and the costs that can be deducted. Usually negative, which lowers the tax. It is for the whole Property, before any Partner split. Called "Solde du logement" in the interface.
+_Avoid_: Mortgage deduction, home income, net cost
+
+**Partner split**:
+The part of the Home balance that each Tax partner declares, in percent, adding up to 100. They choose it each year, whoever owns the Property: it is not the Ownership share. Called "Répartition" in the interface.
+_Avoid_: Share, allocation
+
+**Provisional refund**:
+What the Dutch tax authority pays one person during a year, in monthly parts, ahead of the tax return that settles it ("voorlopige aanslag"). It is an advance on tax, neither Income nor a gain. Called "Avance d'impôt" in the interface.
+_Avoid_: Tax credit, monthly income, subsidy
+
+**Work income**:
+What one person earns from work in a year, typed only to estimate the tax that the Home balance saves. It counts in no figure of the portfolio. Called "Revenu du travail" in the interface.
+_Avoid_: Income (money received from an Envelope), Household taxable income (the French one)
+
 ## Real estate
 
 Kept apart from the portfolio: none of these figures counts in a gain, a performance or the Net contributions.
@@ -247,6 +263,10 @@ _Avoid_: Investment, renovation
 **Total cost**:
 The price of a Property plus its Acquisition costs and its Works, Loan interest excluded. It says nothing about what the Property is worth today.
 _Avoid_: Property value, invested
+
+**WOZ value**:
+The official value of a Dutch Property on one 1 January, set by its municipality and used for tax. A Property has one per year. It is not a market price, nor what the Property would sell for. Called "Valeur WOZ" in the interface.
+_Avoid_: Estimated value, market value
 
 **Loan**:
 Money borrowed for one Property, with its own Repayment type, rate and term. A Property may have several. Called "Prêt" in the interface.
