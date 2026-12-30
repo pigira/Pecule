@@ -147,6 +147,16 @@ class HomePart:
     def has_missing(self) -> bool:
         return any(home.lacks_woz or home.unspecified_notary for home in self.homes)
 
+    def obstacles(self, partner: float | None) -> dict[str, bool]:
+        """Why nothing can be drawn from its Home balance, by name, and whether it is so.
+        `partner`: the answer about the Tax partner, on which what the owner declares depends."""
+        return {
+            "no_home": not self.homes,
+            "several_homes": len(self.homes) > 1,
+            "home_incomplete": self.has_missing,
+            "partner_unknown": bool(self.homes) and partner is None,
+        }
+
 
 @dataclass(frozen=True)
 class RefundLetter:
@@ -202,15 +212,11 @@ class RefundPart:
         """Why both cannot be compared."""
         if not self.letters:
             return []
-        homes, partner = self.home.homes, self.details.partner
+        partner = self.details.partner
         has_partner_letter = self.details.refund_partner is not None
         found = {
             "letter_balance": self.letters_balance_eur is None,
-            "no_home": not homes,
-            "several_homes": len(homes) > 1,
-            "home_incomplete": self.home.has_missing,
-            # What the owner declares depends on it.
-            "partner_unknown": bool(homes) and partner is None,
+            **self.home.obstacles(partner),
             "no_partner": has_partner_letter and partner == 0,
         }
         return [name for name, is_met in found.items() if is_met]
@@ -314,17 +320,23 @@ class SavingPart:
     @property
     def obstacles(self) -> list[str]:
         """Why nothing can be estimated."""
-        homes, partner = self.home.homes, self.details.partner
+        partner = self.details.partner
         known = {income.person for income in self.incomes}
         found = {
-            "no_home": not homes,
-            "several_homes": len(homes) > 1,
-            "home_incomplete": self.home.has_missing,
-            "partner_unknown": partner is None,
+            **self.home.obstacles(partner),
             "owner_income": "owner" not in known,
             "partner_income": bool(partner) and "partner" not in known,
         }
         return [name for name, is_met in found.items() if is_met]
+
+    @property
+    def _declared(self) -> HomeBalance:
+        """Only without an obstacle: there is one main home then."""
+        return self.home.homes[0].declared
+
+    @property
+    def is_shared(self) -> bool:
+        return not self.obstacles and self.home.homes[0].is_shared
 
     @property
     def comparison(self) -> SplitComparison | None:
@@ -333,7 +345,7 @@ class SavingPart:
             return None
         owner, partner = self.incomes
         return box1.compare_splits(
-            owner.taxable_eur, partner.taxable_eur, self.home.homes[0].declared, self.home.rules
+            owner.taxable_eur, partner.taxable_eur, self._declared, self.home.rules
         )
 
     @property
@@ -342,12 +354,16 @@ class SavingPart:
         if self.obstacles or self.details.partner:
             return None
         (owner,) = self.incomes
-        home = self.home.homes[0].declared
-        return box1.to_nearest(box1.home_saving(owner.taxable_eur, home, self.home.rules))
+        saving = box1.home_saving(owner.taxable_eur, self._declared, self.home.rules)
+        return box1.to_nearest(saving)
 
     @property
     def adds_tax(self) -> bool:
-        return not self.obstacles and (self.home.homes[0].declared.declared_eur or 0) > 0
+        """Whether an amount shown is below zero. A positive balance may add nothing."""
+        found = self.comparison
+        if found is None:
+            return (self.owner_saving_eur or 0) < 0
+        return any(one.saving_eur < 0 for one in (found.all_owner, found.all_partner, found.best))
 
 
 @dataclass(frozen=True)

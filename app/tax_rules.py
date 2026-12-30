@@ -632,7 +632,7 @@ HOME_RULES: dict[int, HomeRules] = {
             2026,
             "stcrt-2025-40487.html",
             brackets=f"{_INCOME_TAX}/boxen_en_tarieven/box_1/box_1",
-            limit=_EXPATS,
+            limit="https://zoek.officielebekendmakingen.nl/stcrt-2025-27439.html",
         ),
     ),
     2027: HomeRules(

@@ -1,14 +1,11 @@
 {# What the Home balance saves, and the Partner split (services/dutch_home.SavingPart, as
    `report.saving`). The same on the printable page (`printed`), without its link. #}
 {% from "macros.html" import icon %}
-{% from "tax_macros.html" import noted_title with context %}
+{% from "tax_macros.html" import home_obstacle_labels, noted_title with context %}
 {% from "property_macros.html" import cost_line %}
 {% set saving = report.saving %}
 {% set comparison = saving.comparison %}
 {% set obstacle_labels = {
-  "several_homes": N_("plusieurs biens sont indiqués comme résidence principale ;"),
-  "home_incomplete": N_("le solde du logement calculé est incomplet : ce qui manque est en haut du rapport ;"),
-  "partner_unknown": N_("vous n'avez pas précisé si vous avez un partenaire fiscal ;"),
   "owner_income": N_("votre revenu du travail n'est pas rempli ;"),
   "partner_income": N_("le revenu du travail de votre partenaire fiscal n'est pas rempli ;"),
 } %}
@@ -20,7 +17,7 @@
   {% if saving.obstacles %}
   <p>{{ t("Pécule ne peut pas l'estimer :") }}</p>
   <ul class="tax-checks">
-    {% for name in saving.obstacles %}<li>{{ t(obstacle_labels[name]) }}</li>{% endfor %}
+    {% for name in saving.obstacles %}<li>{{ t(obstacle_labels[name] or home_obstacle_labels[name]) }}</li>{% endfor %}
   </ul>
   {% else %}
   <table class="cost-table">
@@ -48,12 +45,13 @@
   </table>
   <p class="notice loan-note">{{ icon("info") }}<span>
     {%- if comparison.makes_no_difference %}{{ t("La répartition ne fait pas de vraie différence : moins de {amount} euros entre la meilleure et la moins bonne.", amount=saving.real_difference_eur) }}
+    {%- elif comparison.is_tied %}{{ t("D'après cette estimation, plusieurs répartitions économisent autant. L'une d'elles : {owner} % pour vous et {partner} % pour votre partenaire.", owner=comparison.best.owner_pct, partner=comparison.best.partner_pct) | replace(" %", "\u00a0%") }}
     {%- else %}{{ t("D'après cette estimation, la répartition {owner} % pour vous et {partner} % pour votre partenaire économise le plus.", owner=comparison.best.owner_pct, partner=comparison.best.partner_pct) | replace(" %", "\u00a0%") }}{% endif %} {{ t("C'est une estimation, pas un conseil.") }}</span></p>
   {% else %}
   <table class="cost-table">
     <caption class="sr-only">{{ t("Impôt économisé grâce au logement") }}</caption>
     <tbody>
-      {{ cost_line(t("Économie estimée, sur votre quote-part") if saving.home.homes[0].is_shared else t("Économie estimée"), saving.owner_saving_eur, none, is_total=true) }}
+      {{ cost_line(t("Économie estimée, sur votre quote-part") if saving.is_shared else t("Économie estimée"), saving.owner_saving_eur, none, is_total=true) }}
     </tbody>
   </table>
   <p class="notice loan-note">{{ icon("info") }}<span>{{ t("C'est une estimation, pas un conseil.") }}</span></p>
@@ -64,6 +62,7 @@
   <ul class="tax-checks">
     {% if saving.has_estimated_income %}<li>{{ t("Le brut dépasse souvent le revenu imposable, car les cotisations de retraite en sont retirées. Le relevé annuel de l'employeur (jaaropgaaf) donne le montant exact.") }}</li>{% endif %}
     <li>{{ t("Vos autres déductions ne sont pas comptées, ni l'effet de la « box 3 » sur le crédit d'impôt général.") }}</li>
+    <li>{{ t("Les crédits d'impôt ne dépassent jamais l'impôt : avec un petit revenu, l'économie est faible ou nulle.") }}</li>
     <li>{{ t("Le calcul ne vaut qu'avant l'âge de la retraite (AOW) : après, les taux sont différents.") }}</li>
     {% if comparison %}<li>{{ t("La répartition se choisit à nouveau dans chaque déclaration. Une avance d'impôt ne vous engage pas.") }}</li>{% endif %}
   </ul>

@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from app.config import Settings
 from app.db import get_session
 from app.formatting import format_input_number
-from app.schemas import form_errors
+from app.schemas import EXPAT_SCHEMES, form_errors
 from app.services import dutch_report, dutch_report_file, tax_report, tax_report_file
 from app.services.dutch_home import HomeOnlyReport
 from app.tax_rules import FRANCE, TAX_COUNTRIES, HomeRules, rules_of, years_with_rules
@@ -200,7 +200,8 @@ def _render_details(
         errors=errors or {},
         country=country,
         year=year,
-        # For a year with the main home only, nothing else is asked.
+        expat_schemes=EXPAT_SCHEMES,
+        # For a year with the main home only, nothing on box 3 is asked.
         is_home_only=isinstance(rules_of(country, year), HomeRules),
         action=tax_url(country, year, "/details"),
         back_url=tax_url(country, year),

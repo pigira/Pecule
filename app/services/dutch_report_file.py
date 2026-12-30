@@ -185,14 +185,18 @@ def _write_saving(writer: csv.DictWriter, saving: SavingPart) -> None:
         ("all_partner", comparison.all_partner),
         ("best", comparison.best),
     ):
-        is_even = name == "best" and comparison.makes_no_difference
+        to_check = ""
+        if name == "best" and comparison.makes_no_difference:
+            to_check = "no_real_difference"
+        elif name == "best" and comparison.is_tied:
+            to_check = "tied"
         writer.writerow(
             {
                 "kind": "saving_split",
                 "name": name,
                 "amount_eur": number(split.saving_eur),
                 "rate": number(split.owner_pct / 100),
-                "to_check": "no_real_difference" if is_even else "",
+                "to_check": to_check,
             }
         )
 

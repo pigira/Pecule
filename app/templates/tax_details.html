@@ -21,7 +21,7 @@
   <label for="{{ scheme }}">{{ scheme_label }} <span class="label-note">{{ t("facultatif") }}</span></label>
   <select id="{{ scheme }}" name="{{ scheme }}" {{ describedby(errors, scheme, hint=true) }}>
     <option value="">{{ t("Aucun") }}</option>
-    {% for value in ["27", "30"] %}
+    {% for value in expat_schemes | map("string") %}
     <option value="{{ value }}"{% if values.get(scheme, "") == value %} selected{% endif %}>{{ t("{rate} %", rate=value) | replace(" %", "\u00a0%") }}</option>
     {% endfor %}
   </select>

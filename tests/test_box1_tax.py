@@ -87,6 +87,16 @@ def test_the_best_split_is_the_simplest_of_those_that_save_the_same() -> None:
     assert found.makes_no_difference
 
 
+def test_both_ends_may_save_the_same_and_more_than_between_them() -> None:
+    """85,000 each: 38.02 % down to 80,819, then 44.36 %. Two halves use the lower rate twice:
+    4,170.69 against 2 x (4,181 x 38.02 % + 819 x 44.36 %)."""
+    found = box1.compare_splits(85_000, 85_000, TEN_THOUSAND, RULES_2027)
+    assert found.all_owner.saving_eur == found.all_partner.saving_eur == found.best.saving_eur
+    assert found.is_tied and not found.makes_no_difference
+    alone = box1.compare_splits(50_000, 120_000, TEN_THOUSAND, RULES_2027)
+    assert not alone.is_tied
+
+
 @pytest.mark.parametrize("home", [TEN_THOUSAND, balance(40_000, 980, 5_000), balance(0, 9_000)])
 def test_the_best_split_is_never_worse_than_either_end(home: HomeBalance) -> None:
     incomes = [0, 15_000, 32_000, 41_000, 79_000, 88_000, 150_000]
@@ -100,10 +110,10 @@ def test_the_best_split_is_never_worse_than_either_end(home: HomeBalance) -> Non
 
 
 @pytest.mark.parametrize(
-    ("interest", "difference", "is_none"), [(772, 48.94, True), (789, 50.02, False)]
+    ("interest", "difference", "is_even"), [(772, 48.94, True), (789, 50.02, False)]
 )
-def test_no_real_difference_below_50_euros(interest: int, difference: float, is_none: bool) -> None:
+def test_no_real_difference_below_50_euros(interest: int, difference: float, is_even: bool) -> None:
     """44.36 % for one, 38.02 % for the other: 6.34 % apart."""
     found = box1.compare_splits(50_000, 120_000, balance(interest), RULES_2027)
     assert found.difference_eur == pytest.approx(difference, abs=0.005)
-    assert found.makes_no_difference == is_none
+    assert found.makes_no_difference == is_even

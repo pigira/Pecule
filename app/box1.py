@@ -163,6 +163,7 @@ class SplitComparison:
     all_owner: PartnerSplit
     all_partner: PartnerSplit
     best: PartnerSplit
+    is_tied: bool  # another split saves as much as the best one
     difference_eur: float  # between the best split and the worst one
 
     @property
@@ -178,8 +179,12 @@ def compare_splits(
     splits = [
         PartnerSplit(
             pct,
-            home_saving(owner_eur, home, rules, pct)
-            + home_saving(partner_eur, home, rules, 100 - pct),
+            # Without the residues of the floats: two equal savings must compare as equal.
+            round(
+                home_saving(owner_eur, home, rules, pct)
+                + home_saving(partner_eur, home, rules, 100 - pct),
+                6,
+            ),
         )
         for pct in range(101)
     ]
@@ -188,9 +193,10 @@ def compare_splits(
         all_owner=splits[100],
         all_partner=splits[0],
         best=max(splits, key=_preference),
+        is_tied=savings.count(max(savings)) > 1,
         difference_eur=max(savings) - min(savings),
     )
 
 
 def _preference(split: PartnerSplit) -> tuple[float, bool, int]:
-    return round(split.exact_eur, 6), split.owner_pct in (0, 100), split.owner_pct
+    return split.exact_eur, split.owner_pct in (0, 100), split.owner_pct

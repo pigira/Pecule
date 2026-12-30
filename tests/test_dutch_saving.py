@@ -127,6 +127,23 @@ def test_a_balance_above_zero_is_said_to_add_tax(
     assert "ajoute de l'impôt" in card_of(client)
 
 
+def test_a_positive_balance_without_tax_adds_none(client: TestClient) -> None:
+    post(client, "/properties", {**HOME, "purchase_date": "01/08/2020", "main_home_since": ""})
+    woz(client, "2025", "276000")
+    type_details(client, {"partner": "0", "work_owner": "0"})
+    assert "ajoute de l'impôt" not in card_of(client)
+
+
+@pytest.mark.usefixtures("home")
+def test_splits_that_save_the_same_have_no_single_winner(client: TestClient) -> None:
+    type_details(client, {"partner": "1", "work_owner": "85000", "work_partner": "85000"})
+    card = card_of(client)
+    assert "plusieurs répartitions économisent autant" in card
+    assert "économise le plus" not in card
+    best = next(r for r in csv_of(client, 2026) if r["name"] == "best")
+    assert best["to_check"] == "tied"
+
+
 # ---- what is missing -------------------------------------------------------------------
 
 
@@ -294,7 +311,7 @@ def test_it_exists_in_english(client: TestClient) -> None:
     type_details(client, {**BOTH, "work_owner_scheme": "30"})
     client.cookies.set(LANGUAGE_COOKIE, "en")
     card = card_of(client)
-    assert "Tax saved thanks to the home" in card and "Best division" in card
+    assert "Tax saved thanks to the home" in card and "Best partner split" in card
     assert "less 30%, expat scheme" in card
     assert "partenaire" not in card and "impôt" not in card
     page = client.get(DETAILS.format(year=2026)).text

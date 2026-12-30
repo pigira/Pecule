@@ -679,18 +679,18 @@ tax            = brackets of box 1 + limit on the rate of the interest and costs
                  - general and labour tax credits, never below zero
 ```
 
-- Type the income from work of the year, for you and for your tax partner, in "Compléter ou corriger mes
+- Type the work income of the year, for you and for your tax partner, in "Compléter ou corriger mes
   informations". It is used for this estimate only.
 - With a tax partner all year, three lines are compared: you alone, your partner alone, and the best
-  division in whole percents. Below 50 EUR between the best and the worst, the report says that it makes
-  no real difference. Without a partner, only the saving on your share is estimated.
+  partner split in whole percents. Below 50 EUR between the best and the worst, the report says that it makes
+  no real difference. Without a partner, only the saving on your ownership share is estimated.
 - It is an estimate, not advice: other deductions and the effect of box 3 on the general tax credit are
   left out, and it only holds below the state pension age. The gross amount often overstates the taxable
   income, because pension contributions come off it.
 - When something is missing, the report names it and compares nothing.
 - In the CSV: `detail` for what you typed, `saving_income` for the taxable incomes (`estimate` or
   `annual_statement` in `to_check`), `saving_split` for the three lines, with the part of the owner in
-  `rate`, `saving_step` without a partner, and `saving_not_estimated` for each reason.
+  `rate` (`no_real_difference` or `tied` in `to_check` of the best one), `saving_step` without a partner, and `saving_not_estimated` for each reason.
 
 ## Project layout
 
