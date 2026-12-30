@@ -5,7 +5,8 @@ one, read its sources again, write them down in DECISIONS.md, then add it to `RU
 """
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
+from datetime import date
 
 from app.i18n import N_
 
@@ -42,6 +43,14 @@ class TreatyRate:
 
 
 @dataclass(frozen=True)
+class TreatyEnd:
+    """A treaty that stopped within the year, in whole or in part."""
+
+    day: date  # the first one without it
+    rate: TreatyRate | None  # from that day on, as in `FrenchRules.treaty_rates`
+
+
+@dataclass(frozen=True)
 class FrenchRules:
     """The flat tax ("PFU") of one year. The option for the progressive scale is not computed."""
 
@@ -50,15 +59,34 @@ class FrenchRules:
     social_rate_on_gains: float
     # By the country that starts the ISIN. A country that is not there has no treaty in force.
     treaty_rates: Mapping[str, TreatyRate]
-    boxes: Mapping[str, Box]  # by the names below
+    # By the names below. A box that the return of that year does not have is not there.
+    boxes: Mapping[str, Box]
     sources: tuple[Source, ...]
     # Why the two social rates differ, when they do. Knows {gains} and {income}.
     social_rates_note: str | None = None
+    # The treaties of `treaty_rates` that did not last the whole year.
+    treaty_ends: Mapping[str, TreatyEnd] = field(default_factory=dict)
 
     @property
     def rate_on_income(self) -> float:
         return self.income_tax_rate + self.social_rate_on_income
 
+    def treaty_rate(self, country: str, day: date) -> TreatyRate | None:
+        return (
+            self.treaty_ends[country].rate
+            if self.has_treaty_ended(country, day)
+            else self.treaty_rates.get(country)
+        )
+
+    def has_treaty_ended(self, country: str, day: date) -> bool:
+        """Within the year of these rules: not for a treaty that was already over before it."""
+        end = self.treaty_ends.get(country)
+        return end is not None and day >= end.day
+
+
+# The shares of its companies go in 2DC, with or without a treaty. The same from 2020 to 2025.
+_EUROPEAN_UNION = "AT BE BG CY CZ DE DK EE ES FI FR GR HR HU IE IT LT LU LV MT NL PL PT RO SE SI SK"
+EUROPEAN_UNION = frozenset(_EUROPEAN_UNION.split())
 
 # The boxes, by the name the report gives them.
 SHARE_DIVIDENDS = "share_dividends"
@@ -122,6 +150,41 @@ TREATY_RATES_2025 = _rates(
 )
 
 _BOFIP = "https://bofip.impots.gouv.fr/bofip"
+_NOTICES = "https://static.impots.gouv.fr/tdir/static/2026-03-30T16:36:08Z/aide/notices"
+
+# How a gain is worked out: the same rules from 2020 to 2025, read in the versions in force.
+_GAIN_SOURCES = (
+    Source(
+        N_("Prix moyen pondéré d'acquisition"),
+        "BOI-RPPM-PVBMI-20-10-20-40",
+        "https://bofip.impots.gouv.fr/doctrine/BOI-RPPM-PVBMI-20-10-20-40",
+    ),
+    Source(
+        N_("Frais d'achat"),
+        "BOI-RPPM-PVBMI-20-10-20-10",
+        f"{_BOFIP}/3648-PGP.html/identifiant=BOI-RPPM-PVBMI-20-10-20-10-20230525",
+    ),
+    Source(
+        N_("Actions gratuites, options, titres étrangers"),
+        "BOI-RPPM-PVBMI-20-10-20-20",
+        f"{_BOFIP}/3646-PGP.html/identifiant=BOI-RPPM-PVBMI-20-10-20-20-20261026",
+    ),
+    Source(
+        N_("Prix de vente, frais de vente et taux de change"),
+        "BOI-RPPM-PVBMI-20-10-10-10",
+        f"{_BOFIP}/7088-PGP.html/identifiant=BOI-RPPM-PVBMI-20-10-10-10-20191220",
+    ),
+    Source(
+        N_("Moins-values"),
+        "BOI-RPPM-PVBMI-20-10-40",
+        f"{_BOFIP}/2841-PGP.html/identifiant=BOI-RPPM-PVBMI-20-10-40-20250410",
+    ),
+)
+_ACCOUNTS_ABROAD = Source(
+    N_("Comptes hors de France"),
+    "BOI-CF-CPF-30-20",
+    f"{_BOFIP}/580-PGP.html/identifiant=BOI-CF-CPF-30-20-20210526",
+)
 
 FRANCE_2025 = FrenchRules(
     income_tax_rate=0.128,
@@ -156,48 +219,156 @@ FRANCE_2025 = FrenchRules(
             "Service-Public F2613",
             "https://www.service-public.gouv.fr/particuliers/vosdroits/F2613",
         ),
-        Source(
-            N_("Prix moyen pondéré d'acquisition"),
-            "BOI-RPPM-PVBMI-20-10-20-40",
-            "https://bofip.impots.gouv.fr/doctrine/BOI-RPPM-PVBMI-20-10-20-40",
-        ),
-        Source(
-            N_("Frais d'achat"),
-            "BOI-RPPM-PVBMI-20-10-20-10",
-            f"{_BOFIP}/3648-PGP.html/identifiant=BOI-RPPM-PVBMI-20-10-20-10-20230525",
-        ),
-        Source(
-            N_("Actions gratuites, options, titres étrangers"),
-            "BOI-RPPM-PVBMI-20-10-20-20",
-            f"{_BOFIP}/3646-PGP.html/identifiant=BOI-RPPM-PVBMI-20-10-20-20-20261026",
-        ),
-        Source(
-            N_("Prix de vente, frais de vente et taux de change"),
-            "BOI-RPPM-PVBMI-20-10-10-10",
-            f"{_BOFIP}/7088-PGP.html/identifiant=BOI-RPPM-PVBMI-20-10-10-10-20191220",
-        ),
-        Source(
-            N_("Moins-values"),
-            "BOI-RPPM-PVBMI-20-10-40",
-            f"{_BOFIP}/2841-PGP.html/identifiant=BOI-RPPM-PVBMI-20-10-40-20250410",
-        ),
+        *_GAIN_SOURCES,
         Source(
             N_("Revenus étrangers, crédit d'impôt et cases"),
             "Notice 2047-NOT",
-            "https://static.impots.gouv.fr/tdir/static/2026-03-30T16:36:08Z/aide/notices/"
-            "notices2025/2047/notice2047.pdf",
+            f"{_NOTICES}/notices2025/2047/notice2047.pdf",
         ),
-        Source(
-            N_("Comptes hors de France"),
-            "BOI-CF-CPF-30-20",
-            f"{_BOFIP}/580-PGP.html/identifiant=BOI-CF-CPF-30-20-20210526",
-        ),
+        _ACCOUNTS_ABROAD,
         Source(
             N_("Case des comptes hors de France"),
             "Service-Public A18891",
             "https://www.service-public.gouv.fr/particuliers/actualites/A18891",
         ),
     ),
+)
+
+
+# ---- France, 2020 to 2024 ----------------------------------------------------------------
+
+
+def _amended(
+    rates: Mapping[str, TreatyRate], changes: str = "", without: str = ""
+) -> dict[str, TreatyRate]:
+    """The rates of a notice that was read in full, written as what differs from the next one."""
+    kept = {code: rate for code, rate in rates.items() if code not in without.split()}
+    return kept | _rates(changes)
+
+
+# Notices 2047-NOT of each year. BY, ML, NE, BF and RU are the rates before their treaty stopped.
+TREATY_RATES_2024 = _amended(
+    TREATY_RATES_2025, "BY:15/10 LK:-/- ML:25/- NE:-/- XK:15/0", without="MD"
+)
+TREATY_RATES_2023 = _amended(TREATY_RATES_2024, "BF:-/- GR:12.8/10 RU:15/0", without="DK")
+TREATY_RATES_2022 = _amended(
+    TREATY_RATES_2023, "CL:-/- KG:10/10 MW:0/0 TH:-/- ZM:0/0", without="CO"
+)
+# Those of 2021 and 2020 give the same rates as the one of 2022.
+TREATY_RATES_2021 = TREATY_RATES_2022
+TREATY_RATES_2020 = TREATY_RATES_2022
+
+# Belarus and Russia suspended a part of their treaty, and France did the same: no rate is left, but
+# they still count as countries with a treaty, as in 2025. The three others stopped altogether.
+TREATY_ENDS_2023 = {
+    "RU": TreatyEnd(date(2023, 8, 8), TreatyRate(None, None)),
+    "BF": TreatyEnd(date(2023, 11, 8), None),
+}
+TREATY_ENDS_2024 = {
+    "ML": TreatyEnd(date(2024, 3, 5), None),
+    "BY": TreatyEnd(date(2024, 6, 1), TreatyRate(None, None)),
+    "NE": TreatyEnd(date(2024, 6, 5), None),
+}
+
+# No box 8PL: it appears in the return of 2025.
+BOXES_2022_TO_2024 = {
+    SHARE_DIVIDENDS: Box("2DC", "2042", N_("Dividendes d'actions")),
+    OTHER_DISTRIBUTIONS: Box("2TS", "2042", N_("Autres revenus distribués (ETF, fonds…)")),
+    INTEREST: Box("2TR", "2042", N_("Intérêts")),
+    CREDIT_IN_FRANCE: Box("2AB", "2042", N_("Crédit d'impôt étranger, comptes en France")),
+    CREDIT_ABROAD: Box("8VL", "2042 C", N_("Crédit d'impôt étranger, comptes hors de France")),
+    GAIN: Box("3VG", "2042 C", N_("Plus-value imposable")),
+    LOSS: Box("3VH", "2042 C", N_("Moins-value de l'année, à reporter")),
+    FOREIGN_ENVELOPES: Box("8UU", "2042", N_("Comptes hors de France")),
+    FOREIGN_INSURANCE: Box("8TT", "2042", N_("Contrats d'assurance-vie hors de France")),
+}
+# The return of these two years could not be read for the boxes of the accounts abroad.
+BOXES_2020_AND_2021 = BOXES_2022_TO_2024 | {
+    name: replace(BOXES_2022_TO_2024[name], is_confirmed=False)
+    for name in (FOREIGN_ENVELOPES, FOREIGN_INSURANCE)
+}
+
+
+def _french_rules_before_2025(
+    year: int,
+    treaty_rates: Mapping[str, TreatyRate],
+    boxes: Mapping[str, Box],
+    *more_sources: Source,
+    treaty_ends: Mapping[str, TreatyEnd] | None = None,
+) -> FrenchRules:
+    """12.8 % and 17.2 %, on income and on gains alike: read for each of these years."""
+    simulator = f"https://simulateur-ir-ifi.impots.gouv.fr/calcul_impot/{year + 1}"
+    name = f"impots.gouv.fr {year + 1}"
+    return FrenchRules(
+        income_tax_rate=0.128,
+        social_rate_on_income=0.172,
+        social_rate_on_gains=0.172,
+        treaty_rates=treaty_rates,
+        boxes=boxes,
+        treaty_ends=treaty_ends or {},
+        sources=(
+            Source(N_("Taux sur les plus-values"), name, f"{simulator}/aides/gains.htm"),
+            Source(
+                N_("Taux sur les dividendes et les intérêts"),
+                name,
+                f"{simulator}/aides/capitaux_mobiliers.htm",
+            ),
+            Source(N_("Cases de la déclaration"), name, f"{simulator}/complet/index.htm"),
+            *_GAIN_SOURCES,
+            Source(
+                N_("Revenus étrangers, crédit d'impôt et cases"),
+                "Notice 2047-NOT",
+                f"{_NOTICES}/notices{year}/2047/notice2047.pdf",
+            ),
+            _ACCOUNTS_ABROAD,
+            *more_sources,
+        ),
+    )
+
+
+_BROCHURES = "https://www.impots.gouv.fr/www2/fichiers/documentation/brochure"
+
+
+def _treaty_end_source(document: str) -> Source:
+    url = f"https://bofip.impots.gouv.fr/doctrine/{document}"
+    return Source(N_("Convention arrêtée en cours d'année"), document, url)
+
+
+def _accounts_box_source(year: int, url: str) -> Source:
+    return Source(N_("Case des comptes hors de France"), f"Brochure IR {year + 1}", url)
+
+
+FRANCE_2020 = _french_rules_before_2025(2020, TREATY_RATES_2020, BOXES_2020_AND_2021)
+FRANCE_2021 = _french_rules_before_2025(2021, TREATY_RATES_2021, BOXES_2020_AND_2021)
+FRANCE_2022 = _french_rules_before_2025(
+    2022,
+    TREATY_RATES_2022,
+    BOXES_2022_TO_2024,
+    # No longer on the site of the tax authority: the copy of 12 May 2023.
+    _accounts_box_source(
+        2022,
+        "https://web.archive.org/web/20230512013733/"
+        f"{_BROCHURES}/ir_2023/pdf_integral/Brochure-IR-2023.pdf",
+    ),
+)
+FRANCE_2023 = _french_rules_before_2025(
+    2023,
+    TREATY_RATES_2023,
+    BOXES_2022_TO_2024,
+    _accounts_box_source(2023, f"{_BROCHURES}/ir_2024/pdf_integral/Brochure-IR-2024.pdf"),
+    _treaty_end_source("BOI-INT-CVB-RUS"),
+    _treaty_end_source("BOI-INT-CVB-BFA"),
+    treaty_ends=TREATY_ENDS_2023,
+)
+FRANCE_2024 = _french_rules_before_2025(
+    2024,
+    TREATY_RATES_2024,
+    BOXES_2022_TO_2024,
+    _accounts_box_source(2024, f"{_BROCHURES}/ir_2025/pdf_integral/Brochure-IR-2025.pdf"),
+    _treaty_end_source("BOI-INT-CVB-MLI"),
+    _treaty_end_source("BOI-INT-CVB-BLR"),
+    _treaty_end_source("BOI-INT-CVB-NER"),
+    treaty_ends=TREATY_ENDS_2024,
 )
 
 
@@ -293,6 +464,11 @@ NETHERLANDS_2026 = DutchRules(
 )
 
 RULES: dict[tuple[str, int], FrenchRules | DutchRules] = {
+    (FRANCE, 2020): FRANCE_2020,
+    (FRANCE, 2021): FRANCE_2021,
+    (FRANCE, 2022): FRANCE_2022,
+    (FRANCE, 2023): FRANCE_2023,
+    (FRANCE, 2024): FRANCE_2024,
     (FRANCE, 2025): FRANCE_2025,
     (NETHERLANDS, 2026): NETHERLANDS_2026,
 }

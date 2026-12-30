@@ -193,6 +193,7 @@ PAGES = [
     "/dividendes?year=1999", "/ventes", "/ventes?envelope=999", "/ventes?asset=1",
     "/fiscalite?country=fr&year=2025", "/fiscalite?country=nl&year=2025",
     "/fiscalite/imprimer?country=fr&year=2025", "/fiscalite/details?country=fr&year=2025",
+    "/fiscalite?country=fr&year=2020", "/fiscalite/imprimer?country=fr&year=2023",
     "/fiscalite?country=nl&year=2026", "/fiscalite/imprimer?country=nl&year=2026",
     "/fiscalite/details?country=nl&year=2026",
     "/lots/new", "/lots/1/edit", "/lots/3/edit",

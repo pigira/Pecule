@@ -46,7 +46,7 @@ what it cost, what it is worth today and what selling has already earned, in EUR
   The sales, the income and the official sources are folded, with their number and total; a click on
   an amount to declare opens its rows.
   It prints (or saves as a PDF from the browser) and downloads as a CSV. For now: France, income of
-  2025, and the Netherlands, box 3 of 2026. Always an estimate to check: see [Tax report](#tax-report).
+  2020 to 2025, and the Netherlands, box 3 of 2026. Always an estimate to check: see [Tax report](#tax-report).
 - **Page of an asset** ("Ouvrir la fiche", in the expanded row and the "⋯" menu, or its name in
   "Ventes"): "Ajouter un achat" and "Vendre" at the top, the same key figures and chart as the
   dashboard, its position in each Envelope, all its purchases with subtotals by origin, all its
@@ -586,7 +586,9 @@ tax          = gains * (income tax + social charges on gains)
 - Only the CTO is taxed each year. PEA, PEA-PME, assurance-vie and PER are taxed when money is
   withdrawn, which Pécule does not track.
 - Losses only lower gains, first those of the year, then the previous ones you typed.
-- The foreign tax credit stops at the rate of the tax treaty, and at the French tax.
+- The foreign tax credit stops at the rate of the tax treaty, and at the French tax. The rates are those
+  of the notice of each year. When a treaty stopped within a year (Russia, Burkina Faso, Mali, Belarus,
+  Niger), the payment date decides: from that day on, no credit is counted, and the report says so.
 - Two details are optional, per year: previous losses, and tax already paid. Without them, or when an
   account has no country, the report is shown as "Incomplet". They are not in the CSV exports: only
   the backup of the database holds them.
@@ -594,7 +596,7 @@ tax          = gains * (income tax + social charges on gains)
 
 In the CSV, the rows `average_purchase`, `average_split` and `average_sale` with the `sale_id` of a
 `sale` are what its average price is made of. A fee in units raises that average, without a row. Each box is the sum of its rows: `box` for the gross amount or the
-gain, `credit_box` for the credit, `net_box` for the net amount. The rows of a loss are
+gain, `credit_box` for the credit, `net_box` for the net amount (in 2025 only). The rows of a loss are
 negative; the box holds it without its sign. `to_check` is `asset_type` for a dividend from a security
 that Pécule does not know: it is counted as one from a share, and may be one from a fund.
 

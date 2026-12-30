@@ -40,9 +40,11 @@ class IncomeRow:
     withheld_eur: float
     credit_eur: float  # the part of it that lowers the French tax
     credit_box: Box | None
-    net_box: Box | None  # where the net amount goes too, as the base of the credit
+    net_box: Box | None  # where the net amount goes too, as the base of the credit, if any
     # No Asset tells a share from a fund, and the box depends on it: counted as a share.
     is_type_unknown: bool = False
+    # Taxed abroad, and paid once the treaty had stopped within the year: no credit is counted.
+    is_after_treaty_end: bool = False
 
     @property
     def net_eur(self) -> float:
@@ -162,6 +164,10 @@ class FrenchReport:
     @property
     def unknown_types(self) -> int:
         return sum(row.is_type_unknown for row in self.income)
+
+    @property
+    def paid_after_treaty_end(self) -> int:
+        return sum(row.is_after_treaty_end for row in self.income)
 
     @property
     def has_income_abroad(self) -> bool:
@@ -319,7 +325,7 @@ def _income_row(
 
     # The country of the issuer; interest without an ISIN comes from that of the Envelope.
     source = income.isin[:2] if income.isin else income.envelope.country or countries.FRANCE
-    treaty = rules.treaty_rates.get(source)
+    treaty = rules.treaty_rate(source, income.pay_date)
     is_dividend = income.type in DIVIDENDS
     treaty_rate = treaty and (treaty.dividends if is_dividend else treaty.interest)
     credit_eur = taxation.credit_for_foreign_tax(
@@ -329,7 +335,7 @@ def _income_row(
     is_type_unknown = False
     if not is_dividend:
         box = tax_rules.INTEREST
-    elif types <= {"stock"} and (treaty or source == countries.FRANCE):
+    elif types <= {"stock"} and (treaty or source in tax_rules.EUROPEAN_UNION):
         box = tax_rules.SHARE_DIVIDENDS
         is_type_unknown = not types
     else:
@@ -337,7 +343,7 @@ def _income_row(
     credit_box = net_box = None
     if credit_eur and is_abroad(income.envelope):
         credit_box = rules.boxes[tax_rules.CREDIT_ABROAD]
-        net_box = rules.boxes[tax_rules.CREDIT_BASE_ABROAD]
+        net_box = rules.boxes.get(tax_rules.CREDIT_BASE_ABROAD)
     elif credit_eur:
         credit_box = rules.boxes[tax_rules.CREDIT_IN_FRANCE]
     return IncomeRow(
@@ -349,6 +355,7 @@ def _income_row(
         credit_box,
         net_box,
         is_type_unknown,
+        is_after_treaty_end=withheld_eur > 0 and rules.has_treaty_ended(source, income.pay_date),
     )
 
 
@@ -443,7 +450,7 @@ def _boxes(
     gains: taxation.NetGains,
     foreign_envelopes: Sequence[Envelope],
 ) -> list[BoxTotal]:
-    """Those with something to write in, in the order of the rules."""
+    """Those that the year has, with something to write in, in the order of the rules."""
     boxes = rules.boxes
     insurance = sum(foreign_box(e) == tax_rules.FOREIGN_INSURANCE for e in foreign_envelopes)
 
@@ -472,7 +479,7 @@ def _boxes(
     return [
         BoxTotal(boxes[name], amount, detail, is_count=detail == "envelopes")
         for name, (amount, detail) in found.items()
-        if amount >= HALF_A_CENT
+        if name in boxes and amount >= HALF_A_CENT
     ]
 
 
