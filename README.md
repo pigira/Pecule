@@ -48,7 +48,8 @@ what it cost, what it is worth today and what selling has already earned, in EUR
   an amount to declare opens its rows.
   It prints (or saves as a PDF from the browser) and downloads as a CSV. For now: France, income of
   2020 to 2025, and the Netherlands, 2026: box 3 and
-  the main home (box 1); the main home only for 2027. Always an estimate to check: see [Tax report](#tax-report).
+  the main home (box 1); the main home only for 2027. It also
+  checks a Dutch provisional refund. Always an estimate to check: see [Tax report](#tax-report).
 - **Page of an asset** ("Ouvrir la fiche", in the expanded row and the "⋯" menu, or its name in
   "Ventes"): "Ajouter un achat" and "Vendre" at the top, the same key figures and chart as the
   dashboard, its position in each Envelope, all its purchases with subtotals by origin, all its
@@ -653,6 +654,21 @@ to declare   = home balance - deduction for a small debt, when the balance is ab
   `home_since`, `home_loan_interest`, `home_cost`, and `home_step` for the steps, with the whole
   property in `amount_eur` and your part in `declared_eur`.
 
+The report also checks your provisional refund ("Avance d'impôt", *voorlopige aanslag*), what the Dutch
+tax authority pays every month ahead of the tax return:
+
+- Type the amount of the year and the home balance written on the letter, for you and for your tax
+  partner, in "Compléter ou corriger mes informations". A new letter replaces the one before.
+- The report compares the balance of the letters with its own. When they deduct less, the refund looks
+  too low; when they deduct more, it looks too high. Below 100 EUR, it says that both match.
+- The difference is one of home balance, not of tax. When something is missing, the report says why it
+  cannot compare.
+- It reminds you of two dates: December, when the refund of the next year arrives, and spring, when the
+  tax return settles it. Pécule sends nothing to the tax authority.
+- It is neither income nor a gain: no figure of the portfolio changes.
+- In the CSV: `detail` for what you typed, `refund_step` for the comparison, with `too_low` or `too_high`
+  in `to_check` (no `difference` row when both match), and `refund_not_comparable` for each reason not to compare.
+
 ## Project layout
 
 ```
@@ -691,7 +707,7 @@ app/
                      dividends_page.py (what "Dividendes" shows), sales_page.py (what "Ventes" shows),
                      history_lists.py (their groups by year and filters), tax_report.py (the French
                      Tax report), dutch_report.py (the Dutch one), dutch_home.py
-                     (its main home), tax_report_file.py and
+                     (its main home, the check of the provisional refund), tax_report_file.py and
                      dutch_report_file.py (their CSV)
   routers/           pages.py, lots.py, sales.py, splits.py, unit_fees.py, income.py, imports.py, tax.py,
                      properties.py (Immobilier), loans.py, yearly_amounts.py (WOZ values,

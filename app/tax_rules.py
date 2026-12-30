@@ -497,6 +497,8 @@ class HomeRules:
 
 
 _HOME = "https://www.belastingdienst.nl/wps/wcm/connect/nl/koopwoning/content"
+_REFUND = "https://www.belastingdienst.nl/wps/wcm/connect/nl/voorlopige-aanslag/content"
+REFUND_CHANGE_URL = f"{_REFUND}/hoe-kan-ik-mijn-voorlopige-aanslag-wijzigen"
 _LOW_BRACKETS = ((12_500, 0.0), (25_000, 0.001), (50_000, 0.002), (75_000, 0.0025))
 
 
@@ -536,6 +538,17 @@ def _home_sources(year: int, adjustment: str) -> tuple[Source, ...]:
             f"Fiscaal partnerschap {year}",
             f"https://www.belastingdienst.nl/wps/wcm/connect/fisin/fisin{year}/"
             "fiscaal_partnerschap",
+        ),
+        Source(
+            N_("Avance d'impôt : renouvellement chaque année"),
+            "Voorlopige aanslag aanvragen",
+            f"{_REFUND}/moet-ik-ieder-jaar-opnieuw-een-maandelijkse-voorlopige-aanslag-aanvragen",
+        ),
+        Source(
+            N_("Avance d'impôt : changement après le 15 octobre"),
+            "Nieuwe voorlopige aanslag wijzigen",
+            f"{_REFUND}/wijzig-nieuwe-voorlopige-aanslag-als-wijziging-oude-voorlopige-aanslag-"
+            "niet-is-verwerkt",
         ),
     )
 

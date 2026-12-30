@@ -50,6 +50,21 @@
       {% endif %}
     </div>
   </section>
+  {% if country == "nl" %}
+  <section class="card form-section" id="refund" aria-labelledby="refund-title">
+    <header class="card-header">
+      <h2 id="refund-title" class="card-title">{{ t("Avance d'impôt de {year}", year=year) }}</h2>
+      <p class="card-note">{{ t("Les montants de votre lettre du fisc néerlandais (voorlopige aanslag {year}). Laissez vide si vous n'en avez pas. Si vous en recevez une nouvelle, corrigez les montants : elle remplace la précédente.", year=year) }}</p>
+    </header>
+    <div class="form-grid">
+      {% set balance_hint = t("« Saldo inkomsten en aftrekkosten eigen woning ». Gardez le signe de la lettre : ce solde est le plus souvent négatif.") %}
+      {{ amount_field("refund_owner", t("Votre avance pour l'année"), t("Le total de l'année, pas le montant d'un mois.")) }}
+      {{ amount_field("refund_owner_balance", t("Solde du logement sur votre lettre"), balance_hint) }}
+      {{ amount_field("refund_partner", t("Avance de votre partenaire fiscal pour l'année"), t("S'il reçoit sa propre lettre.")) }}
+      {{ amount_field("refund_partner_balance", t("Solde du logement sur sa lettre"), balance_hint) }}
+    </div>
+  </section>
+  {% endif %}
   <div class="form-actions">
     <button type="submit" class="btn btn-primary">{{ icon("check") }}{{ t("Enregistrer") }}</button>
     <a class="btn" href="{{ back_url }}">{{ t("Annuler") }}</a>

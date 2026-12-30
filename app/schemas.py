@@ -779,6 +779,25 @@ class DutchTaxDetailsForm(BaseModel):
     debts: OptionalDecimal = None
     debt_interest: OptionalDecimal = None
     partner: OptionalDecimal = None  # 1: a tax partner all year; 0: none
+    # The Provisional refund of each, from its letter, and the Home balance it is based on.
+    refund_owner: OptionalDecimal = None
+    refund_owner_balance: OptionalDecimal = None  # usually negative
+    refund_partner: OptionalDecimal = None
+    refund_partner_balance: OptionalDecimal = None
+
+    @field_validator("refund_owner", "refund_partner")
+    @classmethod
+    def _refund(cls, value: float | None) -> float | None:
+        return None if value is None else check_positive(value)
+
+    @field_validator("refund_owner_balance", "refund_partner_balance")
+    @classmethod
+    def _balance_of_a_refund(cls, value: float | None, info: ValidationInfo) -> float | None:
+        # An invalid refund is absent from `data`, and has its own message.
+        refund = info.data.get(str(info.field_name).removesuffix("_balance"), 0.0)
+        if value is not None and refund is None:
+            raise ValueError(t("Indiquez aussi le montant de l'avance"))
+        return value
 
     @field_validator("savings", "other_assets", "debts", "debt_interest")
     @classmethod

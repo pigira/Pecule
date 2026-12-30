@@ -1,8 +1,10 @@
 """The main home (box 1) in the Dutch Tax report of a year: its Home balance, what it is made of
-and what is missing. Derived on every read, never stored."""
+and what is missing. Then the Provisional refund, checked against that balance. Derived on every
+read, never stored."""
 
 from dataclasses import dataclass
 from datetime import date
+from typing import ClassVar
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -16,11 +18,14 @@ from app.schemas import DutchTaxDetailsForm
 from app.services import tax_report
 from app.services.loans import terms_of
 from app.services.properties import WITH_ALL_ROWS
-from app.tax_rules import HOME_RULES, HomeRules
+from app.tax_rules import HOME_RULES, REFUND_CHANGE_URL, HomeRules
 from app.timeutil import local_today
 
 # What is paid once to obtain a Loan. Not the estate agent, the purchase deed nor the transfer tax.
 LOAN_COSTS = ("financial_adviser", "valuation", "guarantee", NOTARY_LOAN)
+
+# A smaller difference between a Provisional refund and the Home balance is not worth a change.
+REPORTED_DIFFERENCE_EUR = 100
 
 
 def is_deductible(loan: Loan) -> bool:
@@ -144,6 +149,109 @@ class HomePart:
 
 
 @dataclass(frozen=True)
+class RefundLetter:
+    """The Provisional refund of one person for the year, as its letter gives it."""
+
+    person: str  # "owner" or "partner"
+    amount_eur: float
+    balance_eur: float | None  # the Home balance it is based on, with its sign
+
+
+@dataclass(frozen=True)
+class RefundPart:
+    """The Provisional refunds of a year, checked against the Home balance worked out for it."""
+
+    details: DutchTaxDetailsForm
+    home: HomePart
+    reported_difference_eur: ClassVar[int] = REPORTED_DIFFERENCE_EUR
+    change_url: ClassVar[str] = REFUND_CHANGE_URL
+
+    @property
+    def letters(self) -> list[RefundLetter]:
+        details = self.details
+        found = (
+            ("owner", details.refund_owner, details.refund_owner_balance),
+            ("partner", details.refund_partner, details.refund_partner_balance),
+        )
+        return [
+            RefundLetter(person, amount, balance)
+            for person, amount, balance in found
+            if amount is not None
+        ]
+
+    @property
+    def total_refund_eur(self) -> float:
+        return sum(letter.amount_eur for letter in self.letters)
+
+    @property
+    def letters_balance_eur(self) -> float | None:
+        """The Home balance of the letters together. None when one does not give it."""
+        balances = [one.balance_eur for one in self.letters if one.balance_eur is not None]
+        return sum(balances) if balances and len(balances) == len(self.letters) else None
+
+    @property
+    def computed_balance_eur(self) -> int | None:
+        """That of the report: for both Tax partners together, or for the share of the owner.
+        Before the deduction for a small debt, which a letter gives apart."""
+        if len(self.home.homes) != 1:
+            return None
+        return self.home.homes[0].declared.balance_eur
+
+    @property
+    def obstacles(self) -> list[str]:
+        """Why both cannot be compared."""
+        if not self.letters:
+            return []
+        homes, partner = self.home.homes, self.details.partner
+        has_partner_letter = self.details.refund_partner is not None
+        found = {
+            "letter_balance": self.letters_balance_eur is None,
+            "no_home": not homes,
+            "several_homes": len(homes) > 1,
+            "home_incomplete": self.home.has_missing,
+            # What the owner declares depends on it.
+            "partner_unknown": bool(homes) and partner is None,
+            "no_partner": has_partner_letter and partner == 0,
+        }
+        return [name for name, is_met in found.items() if is_met]
+
+    @property
+    def _gap_eur(self) -> float | None:
+        """Above zero, the letters deduct less than the report. None: nothing to compare."""
+        letters, computed = self.letters_balance_eur, self.computed_balance_eur
+        if self.obstacles or letters is None or computed is None:
+            return None
+        return round(letters - computed, 2)
+
+    @property
+    def verdict(self) -> str | None:
+        """Of the refunds: "too_low", "too_high" or "close". None: nothing to compare."""
+        gap = self._gap_eur
+        if gap is None:
+            return None
+        if abs(gap) < REPORTED_DIFFERENCE_EUR:
+            return "close"
+        return "too_low" if gap > 0 else "too_high"
+
+    @property
+    def difference_eur(self) -> float | None:
+        """In Home balance, not in tax, without its sign. None when there is none to report."""
+        gap = self._gap_eur
+        return None if gap is None or self.verdict == "close" else abs(gap)
+
+    @property
+    def assumes_one_letter(self) -> bool:
+        """Compared as if the other Tax partner had no refund, which nothing says."""
+        return bool(self.verdict and self.details.partner and len(self.letters) == 1)
+
+    @property
+    def has_doubtful_sign(self) -> bool:
+        """A balance above zero is possible, but a forgotten minus sign is more likely."""
+        is_positive = any((letter.balance_eur or 0.0) > 0 for letter in self.letters)
+        return self.difference_eur is not None and is_positive
+
+
+@dataclass(frozen=True)
 class HomeOnlyReport:
     """The Dutch Tax report of a year whose box 3 is not worked out yet."""
 
@@ -161,6 +269,10 @@ class HomeOnlyReport:
     @property
     def is_complete(self) -> bool:
         return not (self.missing_details or self.home.has_missing)
+
+    @property
+    def refund(self) -> RefundPart:
+        return RefundPart(self.details, self.home)
 
 
 def build(session: Session, settings: Settings, country: str, year: int) -> HomeOnlyReport:
