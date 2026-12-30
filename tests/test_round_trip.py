@@ -134,6 +134,7 @@ def everything(
     session.commit()
 
 
+@pytest.mark.usefixtures("stopped_clock")
 def test_everything_is_the_same_after_the_round_trip(
     client: TestClient, everything: None, empty: FastAPI
 ) -> None:

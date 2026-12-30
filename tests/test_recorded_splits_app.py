@@ -319,6 +319,7 @@ def test_the_export_holds_the_recorded_splits_only(
     assert (split["isin"], split["envelope"], split["quantity"]) == (ETF["isin"], "", "")
 
 
+@pytest.mark.usefixtures("stopped_clock")
 def test_the_round_trip_with_a_split(
     app: FastAPI,
     client: TestClient,

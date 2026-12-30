@@ -23,7 +23,7 @@ from fastapi import FastAPI  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 from sqlalchemy.orm import Session  # noqa: E402
 
-from app import seed_dividends  # noqa: E402
+from app import main, seed_dividends  # noqa: E402
 from app.config import Settings  # noqa: E402
 from app.formatting import NBSP  # noqa: E402
 from app.main import create_app  # noqa: E402
@@ -31,7 +31,7 @@ from app.models import Envelope, Transaction  # noqa: E402
 from app.schemas import EnvelopeForm, LotForm, SaleForm  # noqa: E402
 from app.services import backfill, envelopes, expected, fetching, lots, pricing, sales  # noqa: E402
 from app.services.portfolio import PortfolioView  # noqa: E402
-from app.timeutil import freeze_today  # noqa: E402
+from app.timeutil import freeze_today, utc_now  # noqa: E402
 
 # The app only answers to its own host names (see app/security.py).
 BASE_URL = "http://127.0.0.1:8000"
@@ -143,6 +143,15 @@ def _running_clock() -> Iterator[None]:
     """The dividends demo stops it for the whole process."""
     yield
     freeze_today(None)
+
+
+@pytest.fixture
+def stopped_clock(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Today at noon, for the whole test. The pages show the time of the prices: two of them,
+    rendered one after the other, would differ whenever a minute passes in between."""
+    # Every new app starts the clock again, unless its settings say otherwise.
+    monkeypatch.setattr(main, "freeze_today", lambda day: None)
+    freeze_today(utc_now().date())
 
 
 @pytest.fixture(autouse=True)

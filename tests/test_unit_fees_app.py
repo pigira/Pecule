@@ -208,6 +208,7 @@ def test_the_export_holds_the_fees(importer: Importer, client: TestClient) -> No
     assert first["transaction_id"] != second["transaction_id"]
 
 
+@pytest.mark.usefixtures("stopped_clock")
 def test_the_round_trip_with_fees(
     client: TestClient, importer: Importer, settings: Settings, tmp_path: Path, pea: Envelope
 ) -> None:
