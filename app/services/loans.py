@@ -265,9 +265,13 @@ def create_loan(session: Session, parent: Property, form: LoanForm) -> Loan:
 
 
 def update_loan(session: Session, stored: Loan, form: LoanForm) -> None:
-    """Refused when a recorded change would no longer be possible."""
+    """Refused when a recorded change, or the interest of a year, would no longer be possible."""
     _check_name_is_free(session, stored.property, form.name, own_id=stored.id)
     check_changes(form, stored.changes)
+    first = min((row.year for row in stored.interests), default=None)
+    if first is not None and first < form.start_date.year:
+        text = N_("Des intérêts sont enregistrés pour {year} : le prêt ne peut pas commencer après")
+        raise FormError("start_date", t(text, year=first))
     _apply(stored, form)
     session.commit()
 

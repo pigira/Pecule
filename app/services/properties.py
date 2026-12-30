@@ -23,6 +23,14 @@ from app.schemas import PropertyCostForm, PropertyForm, WozValueForm
 from app.services.errors import FormError
 from app.services.loans import LoanFigures, PropertyLoans, loans_of
 
+# To read Properties with every row they hold, in a few queries.
+WITH_ALL_ROWS = (
+    selectinload(Property.costs),
+    selectinload(Property.woz_values),
+    selectinload(Property.loans).selectinload(Loan.changes),
+    selectinload(Property.loans).selectinload(Loan.interests),
+)
+
 # Labels of models.PROPERTY_USES and COST_CATEGORIES, in the order the forms offer them.
 USE_LABELS = {
     "main_home": N_("Résidence principale"),
@@ -114,10 +122,7 @@ def all_properties(session: Session, today: date) -> list[PropertyView]:
     """By name."""
     found = session.scalars(
         select(Property).options(
-            selectinload(Property.costs),
-            selectinload(Property.woz_values),
-            selectinload(Property.loans).selectinload(Loan.changes),
-            selectinload(Property.loans).selectinload(Loan.interests),
+            *WITH_ALL_ROWS,
         )
     )
     return [

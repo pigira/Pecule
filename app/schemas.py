@@ -167,6 +167,11 @@ def check_past_year(year: int, info: ValidationInfo) -> int:
     return year
 
 
+def yes_or_no(value: bool | None) -> str:
+    """As `parse_yes_or_no` reads it back."""
+    return {None: "", True: "yes", False: "no"}[value]
+
+
 def parse_yes_or_no(value: Any) -> Any:
     """Empty: not specified."""
     if not isinstance(value, str):

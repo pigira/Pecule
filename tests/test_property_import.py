@@ -309,3 +309,11 @@ def test_another_woz_value_for_a_known_year_is_refused(importer: Importer) -> No
     importer.run(HEADER + FLAT_ROW + WOZ_ROW)
     preview = importer.preview(HEADER + FLAT_ROW + WOZ_ROW.replace("310000", "320000"))
     assert importer.counts(preview) == {"Nouvelles lignes": 0, "Refusées": 1, "Déjà présentes": 1}
+
+
+def test_the_interest_of_a_loan_that_differs_is_refused(importer: Importer) -> None:
+    importer.run(LOAN_FILE)
+    interest = "Appartement,loan_interest,2024-12-31,,30,,,,,,Prêt,,,,\n"
+    assert importer.refused(importer.preview(LOAN_FILE + interest)) == {}
+    refused = importer.refused(importer.preview(LOAN_FILE.replace(",1200,", ",2400,") + interest))
+    assert "La ligne de ce prêt est refusée" in refused[6]

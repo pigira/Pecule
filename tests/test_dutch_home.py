@@ -188,6 +188,29 @@ def test_what_was_paid_before_moving_in_is_to_be_checked(client: TestClient, hom
     assert "Avant le" not in text_of(client.get(page_of(2027)).text)
 
 
+def test_a_whole_year_before_moving_in_deducts_nothing(
+    client: TestClient, session: Session, settings: Settings, home: None
+) -> None:
+    """Bought in 2025, lived in from 2027: it may have been let in 2026."""
+    post(client, "/properties/1", {**HOME, "purchase_date": "01/08/2025",
+                                   "main_home_since": "10/01/2027"})  # fmt: skip
+    found = of_year(session, settings)
+    assert (found.days, parts(found.whole)) == (0, (0, 0, 0, 0))
+    page = text_of(client.get(page_of(2026)).text)
+    assert "les 4 740,00 € d'intérêts du prêt « Prêt démo », car ce bien n'était pas encore" in page
+    assert "jusqu'à trois ans après l'année d'achat" in page and "Pécule les compte" not in page
+    checks = {r["to_check"] for r in csv_of(client, 2026) if r["kind"] == "home_loan_interest"}
+    assert checks == {"before_main_home"}
+
+
+def test_the_year_of_the_purchase_counts_even_without_a_day_lived_in(
+    client: TestClient, session: Session, settings: Settings, home: None
+) -> None:
+    post(client, "/properties/1", {**HOME, "main_home_since": "10/01/2027"})
+    assert parts(of_year(session, settings).whole) == (0, 4_740, 4_401, -9_141)
+    assert "Pécule les compte : vérifiez-le" in text_of(client.get(page_of(2026)).text)
+
+
 def test_a_loan_without_an_instalment_yet_still_gives_its_costs(
     client: TestClient, session: Session, settings: Settings, home: None
 ) -> None:
@@ -259,6 +282,23 @@ def test_a_loan_without_the_right_to_deduct_is_named(
     assert (found.whole.interest_eur, found.whole.costs_eur) == (0, 0)
     page = text_of(client.get(page_of(2026)).text)
     assert reason in page and "aucun prêt de ce bien ne donne droit à la déduction" in page
+
+
+def test_the_costs_are_to_be_checked_beside_a_loan_without_the_right(
+    client: TestClient, home: None
+) -> None:
+    text = "Un autre prêt de ce bien ne donne pas ce droit"
+    assert text not in text_of(client.get(page_of(2026)).text)
+    other = {**LOAN, "name": "Prêt familial", "repayment_type": "interest_only"}
+    post(client, "/properties/1/loans", other)
+    assert text in text_of(client.get(page_of(2026)).text)
+
+
+def test_the_costs_that_never_count_are_listed(client: TestClient, home: None) -> None:
+    page = text_of(client.get(page_of(2026)).text)
+    listed = page.split("Jamais déductible : ")[1].split("€).")[0]
+    for label in ("Notaire : acte d'achat", "Agent immobilier (makelaar)", "Taxe d'achat"):
+        assert label in listed, listed
 
 
 def test_the_user_can_say_that_an_old_loan_keeps_the_right(
@@ -401,6 +441,14 @@ def test_the_interest_of_a_year_is_edited_and_deleted(client: TestClient, home: 
     assert 'value="0"' in client.get("/loan-interests/1/edit").text
     answer = post(client, "/loan-interests/1/delete")
     assert said(answer) == "Intérêts supprimés : Prêt démo, 2026"
+
+
+def test_a_loan_cannot_start_after_its_typed_interest(client: TestClient, home: None) -> None:
+    """Its export would otherwise be refused."""
+    post(client, "/loans/1/interests", {"year": "2026", "amount_eur": "4700"})
+    answer = post(client, "/loans/1", {**LOAN, "start_date": "15/01/2027"})
+    assert answer.status_code == 422
+    assert "Des intérêts sont enregistrés pour 2026" in text_of(answer.text)
 
 
 @pytest.mark.parametrize(

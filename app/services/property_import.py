@@ -14,7 +14,7 @@ from threading import Lock
 
 from pydantic import ValidationError
 from sqlalchemy import select
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm import Session
 
 from app.config import Settings
 from app.i18n import t
@@ -55,7 +55,7 @@ from app.services.loans import (
     new_interest,
     new_loan,
 )
-from app.services.properties import new_cost, new_property, new_woz_value
+from app.services.properties import WITH_ALL_ROWS, new_cost, new_property, new_woz_value
 from app.timeutil import local_today
 
 REQUIRED_COLUMNS = ["name", "type", "date", "amount_eur"]
@@ -172,10 +172,7 @@ def plan_import(session: Session, settings: Settings, text: str) -> ImportPlan:
 def _stored(session: Session) -> dict[str, Property]:
     found = session.scalars(
         select(Property).options(
-            selectinload(Property.costs),
-            selectinload(Property.woz_values),
-            selectinload(Property.loans).selectinload(Loan.changes),
-            selectinload(Property.loans).selectinload(Loan.interests),
+            *WITH_ALL_ROWS,
         )
     )
     return {row.name: row for row in found}
@@ -319,6 +316,15 @@ def _plan_loan_interests(valid: list[PlannedRow], stored: dict[str, Property]) -
         for loan in parent.loans:
             loans[name, loan.name] = loan
             known |= {((name, loan.name), row.year): row for row in loan.interests}
+    # Meant for another Loan than the one stored, as for the changes.
+    differing = {
+        row.entry.loan_key
+        for row in valid
+        if row.entry.is_loan
+        and row.status == REFUSED
+        and row.entry.loan_key in loans
+        and not _is_same(loans[row.entry.loan_key], row.entry.form)
+    }
     lines: dict[tuple[tuple[str, str], int], int] = {}
     for row in valid:
         entry = row.entry
@@ -332,7 +338,9 @@ def _plan_loan_interests(valid: list[PlannedRow], stored: dict[str, Property]) -
         key = (entry.loan_key, entry.form.year)
         _plan_yearly(row, known.get(key), lines.get(key))
         lines.setdefault(key, row.row.line)
-        if row.status == NEW:
+        if row.status == NEW and entry.loan_key in differing:
+            row.status, row.reason = REFUSED, t("La ligne de ce prêt est refusée")
+        elif row.status == NEW:
             try:
                 check_interest(loan, [], entry.form)
             except FormError as exc:

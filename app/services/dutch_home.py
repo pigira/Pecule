@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from datetime import date
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm import Session
 
 from app import box1, countries, loans
 from app.box1 import HomeBalance
@@ -15,6 +15,7 @@ from app.models import ACQUISITION, NOTARY, NOTARY_LOAN, Loan, Property, Propert
 from app.schemas import DutchTaxDetailsForm
 from app.services import tax_report
 from app.services.loans import terms_of
+from app.services.properties import WITH_ALL_ROWS
 from app.tax_rules import HOME_RULES, HomeRules
 from app.timeutil import local_today
 
@@ -78,8 +79,18 @@ class HomeYear:
         return self.start > max(self.property.purchase_date, date(self.year, 1, 1))
 
     @property
+    def is_before_home(self) -> bool:
+        return _is_before_home(self.property, self.days, self.year)
+
+    @property
     def deductible_loans(self) -> list[LoanYear]:
+        """Those that would be, in a year before the main home: nothing of it is deducted."""
         return [row for row in self.loans if row.is_deductible]
+
+    @property
+    def has_mixed_loans(self) -> bool:
+        """A deducted cost may have served to obtain a Loan without the right to deduct."""
+        return bool(self.deducted_costs) and not all(map(is_deductible, self.property.loans))
 
     @property
     def other_loans(self) -> list[LoanYear]:
@@ -105,6 +116,12 @@ class HomeYear:
     @property
     def other_costs(self) -> list[PropertyCost]:
         return [cost for cost in self.costs if cost.category == "other"]
+
+    @property
+    def excluded_costs(self) -> list[PropertyCost]:
+        """Never deducted, whatever the Loan."""
+        named = (*LOAN_COSTS, NOTARY, "other")
+        return [cost for cost in self.costs if cost.category not in named]
 
     @property
     def is_shared(self) -> bool:
@@ -160,10 +177,7 @@ def home_part(session: Session, year: int, today: date, has_partner: bool) -> Ho
         select(Property)
         .where(Property.country == countries.NETHERLANDS, Property.use == "main_home")
         .options(
-            selectinload(Property.costs),
-            selectinload(Property.woz_values),
-            selectinload(Property.loans).selectinload(Loan.changes),
-            selectinload(Property.loans).selectinload(Loan.interests),
+            *WITH_ALL_ROWS,
         )
     )
     homes = [
@@ -187,12 +201,16 @@ def _home_year(row: Property, year: int, rules: HomeRules, has_partner: bool) ->
         notional = box1.notional_amount(woz.amount_eur, rules) * days / days_in_year
     loan_years = [found for loan in row.loans if (found := _loan_year(loan, year))]
     costs = _costs_of(row, year)
+    counted_loans, counted_costs = [], []
+    if not _is_before_home(row, days, year):
+        counted_loans = [one for one in loan_years if one.is_deductible]
+        counted_costs = _deducted(row, costs)
 
     def balance(share_pct: float) -> HomeBalance:
         return box1.home_balance(
             notional_eur=notional,
-            interest_eur=sum(one.interest_eur for one in loan_years if one.is_deductible),
-            costs_eur=sum(cost.amount_eur for cost in _deducted(row, costs)),
+            interest_eur=sum(one.interest_eur for one in counted_loans),
+            costs_eur=sum(cost.amount_eur for cost in counted_costs),
             rules=rules,
             share_pct=share_pct,
         )
@@ -210,6 +228,12 @@ def _home_year(row: Property, year: int, rules: HomeRules, has_partner: bool) ->
         whole=balance(100.0),
         declared=balance(100.0 if has_partner else row.share_pct),
     )
+
+
+def _is_before_home(row: Property, days: int, year: int) -> bool:
+    """A year after the purchase that ends before the Property is the main home. It may be let:
+    only the year of the purchase is taken for a home that waits for its owner."""
+    return not days and row.purchase_date.year < year
 
 
 def _costs_of(row: Property, year: int) -> list[PropertyCost]:

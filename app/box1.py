@@ -40,7 +40,7 @@ def is_repaid_in_time(repayment_type: str, months: int) -> bool:
 
 @dataclass(frozen=True)
 class HomeBalance:
-    """The Home balance of a year, or a share of it, in whole euros."""
+    """The Home balance of a year in whole euros: the whole Property, or the share of one owner."""
 
     notional_eur: int | None  # None: the WOZ value is not known
     interest_eur: int

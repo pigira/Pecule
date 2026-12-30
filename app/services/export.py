@@ -7,7 +7,7 @@ import csv
 import io
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session, joinedload, selectinload
+from sqlalchemy.orm import Session, joinedload
 
 from app.models import (
     LOAN,
@@ -24,9 +24,11 @@ from app.models import (
     Transaction,
     UnitFee,
 )
+from app.schemas import yes_or_no
 from app.services import income, income_file
 from app.services.csv_file import plain_number
 from app.services.envelopes import COST_FIELDS
+from app.services.properties import WITH_ALL_ROWS
 
 CSV_COLUMNS = [
     "transaction_id",
@@ -239,10 +241,7 @@ def properties_csv(session: Session) -> str:
     properties = (
         select(Property)
         .options(
-            selectinload(Property.costs),
-            selectinload(Property.woz_values),
-            selectinload(Property.loans).selectinload(Loan.changes),
-            selectinload(Property.loans).selectinload(Loan.interests),
+            *WITH_ALL_ROWS,
         )
         .order_by(Property.id)
     )
@@ -311,7 +310,7 @@ def _loan_cells(loan: Loan) -> dict[str, object]:
         "months": loan.months,
         "rate_pct": plain_number(loan.rate_pct),
         "repayment_type": loan.repayment_type,
-        "interest_deductible": {None: "", True: "yes", False: "no"}[loan.interest_deductible],
+        "interest_deductible": yes_or_no(loan.interest_deductible),
     }
 
 

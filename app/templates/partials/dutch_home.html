@@ -54,18 +54,27 @@
   <ul class="tax-checks">
     {% if home.is_start_assumed %}<li>{{ t("Résidence principale depuis : la date d'achat ({date}), car la date d'inscription à l'adresse n'est pas remplie.", date=home.start | date_fr) }}</li>
     {% else %}<li>{{ t("Montant forfaitaire compté depuis le {date}.", date=home.start | date_fr) }}</li>{% endif %}
+    {% if home.is_before_home %}
+    {% for one in home.deductible_loans %}
+    <li>{{ t("<strong>Non compté :</strong> les {amount} d'intérêts du prêt « {name} », car ce bien n'était pas encore votre résidence principale.", name=one.loan.name, amount=one.interest_eur | money) }}</li>
+    {% endfor %}
+    {% if home.deducted_costs %}<li>{{ t("<strong>Non compté :</strong> {costs}, car ce bien n'était pas encore votre résidence principale.", costs=cost_list(home.deducted_costs)) }}</li>{% endif %}
+    <li>{{ t("S'il était vide ou en construction, en attendant votre arrivée, ces montants se déduisent peut-être, jusqu'à trois ans après l'année d'achat : vérifiez-le.") }}</li>
+    {% else %}
     {% for one in home.deductible_loans %}
     <li>{% if one.is_typed %}{{ t("Prêt « {name} » : {amount} d'intérêts, selon le montant de la banque que vous avez tapé.", name=one.loan.name, amount=one.interest_eur | money) }}{% else %}{{ t("Prêt « {name} » : {amount} d'intérêts, selon l'échéancier calculé par Pécule.", name=one.loan.name, amount=one.interest_eur | money) }}{% endif %}
       {%- if one.loan.interest_deductible %} {{ t("Vous l'avez indiqué comme déductible.") }}{% endif %}</li>
     {% endfor %}
+    {% endif %}
     {% for one in home.other_loans %}
-    <li><strong>{{ t("Non compté :") }}</strong> {% if one.loan.interest_deductible is not none %}{{ t("les {amount} d'intérêts du prêt « {name} », que vous avez indiqué comme non déductible.", name=one.loan.name, amount=one.interest_eur | money) }}{% elif one.loan.repayment_type == "interest_only" %}{{ t("les {amount} d'intérêts du prêt « {name} », car il est in fine. S'il date d'avant 2013, il garde peut-être ce droit : corrigez-le dans le prêt.", name=one.loan.name, amount=one.interest_eur | money) }}{% else %}{{ t("les {amount} d'intérêts du prêt « {name} », car il dure plus de 360 mois.", name=one.loan.name, amount=one.interest_eur | money) }}{% endif %}</li>
+    <li>{% if one.loan.interest_deductible is not none %}{{ t("<strong>Non compté :</strong> les {amount} d'intérêts du prêt « {name} », que vous avez indiqué comme non déductible.", name=one.loan.name, amount=one.interest_eur | money) }}{% elif one.loan.repayment_type == "interest_only" %}{{ t("<strong>Non compté :</strong> les {amount} d'intérêts du prêt « {name} », car il est in fine. S'il date d'avant 2013, il garde peut-être ce droit : corrigez-le dans le prêt.", name=one.loan.name, amount=one.interest_eur | money) }}{% else %}{{ t("<strong>Non compté :</strong> les {amount} d'intérêts du prêt « {name} », car il dure plus de 360 mois.", name=one.loan.name, amount=one.interest_eur | money) }}{% endif %}</li>
     {% endfor %}
-    {% if home.deducted_costs %}<li>{{ t("Frais déduits en une fois, l'année du paiement, s'ils ont servi à obtenir le prêt : {costs}.", costs=cost_list(home.deducted_costs)) }}</li>{% endif %}
-    {% if home.costs_without_loan %}<li><strong>{{ t("Non compté :") }}</strong> {{ t("{costs}, car aucun prêt de ce bien ne donne droit à la déduction.", costs=cost_list(home.costs_without_loan)) }}</li>{% endif %}
-    {% if home.unspecified_notary %}<li><strong>{{ t("Non compté :") }}</strong> {{ t("{costs}. Seul l'acte de prêt se déduit : précisez lequel des deux actes a été payé.", costs=cost_list(home.unspecified_notary)) }}</li>{% endif %}
-    {% if home.other_costs %}<li><strong>{{ t("Non compté, à vérifier :") }}</strong> {{ cost_list(home.other_costs) }}.</li>{% endif %}
-    {% if home.moved_in_later %}<li>{{ t("Avant le {date}, les intérêts et les frais ne se déduisent que si le logement était vide ou en construction, en attendant votre arrivée. Pécule les compte : vérifiez-le.", date=home.start | date_fr) }}</li>{% endif %}
+    {% if home.deducted_costs and not home.is_before_home %}<li>{{ t("Frais déduits en une fois, l'année du paiement, s'ils ont servi à obtenir le prêt : {costs}.", costs=cost_list(home.deducted_costs)) }}{% if home.has_mixed_loans %} {{ t("Un autre prêt de ce bien ne donne pas ce droit : ceux qui ont servi à l'obtenir ne se déduisent pas. Vérifiez-les.") }}{% endif %}</li>{% endif %}
+    {% if home.costs_without_loan %}<li>{{ t("<strong>Non compté :</strong> {costs}, car aucun prêt de ce bien ne donne droit à la déduction.", costs=cost_list(home.costs_without_loan)) }}</li>{% endif %}
+    {% if home.unspecified_notary %}<li>{{ t("<strong>Non compté :</strong> {costs}. Seul l'acte de prêt se déduit : précisez lequel des deux actes a été payé.", costs=cost_list(home.unspecified_notary)) }}</li>{% endif %}
+    {% if home.other_costs %}<li>{{ t("<strong>Non compté, à vérifier :</strong> {costs}.", costs=cost_list(home.other_costs)) }}</li>{% endif %}
+    {% if home.excluded_costs %}<li>{{ t("<strong>Jamais déductible :</strong> {costs}.", costs=cost_list(home.excluded_costs)) }}</li>{% endif %}
+    {% if home.moved_in_later and not home.is_before_home %}<li>{{ t("Avant le {date}, les intérêts et les frais ne se déduisent que si le logement était vide ou en construction, en attendant votre arrivée. Pécule les compte : vérifiez-le.", date=home.start | date_fr) }}</li>{% endif %}
     {% if home.has_partner and property.share_pct != 100 %}<li>{{ t("Le rapport suppose que vous et votre partenaire possédez le bien entier à vous deux.") }}</li>
     {% elif property.share_pct < 50 %}<li>{{ t("Vous possédez moins de la moitié du bien : il ne relève de la « box 1 » que si les propriétaires qui y habitent en ont ensemble au moins la moitié.") }}</li>{% endif %}
     <li>{{ t("Un prêt ne compte que pour la part qui a servi à acheter, améliorer ou entretenir ce logement. Les loyers du terrain (erfpacht) et les pénalités de la banque se déduisent aussi, mais Pécule ne les connaît pas.") }}</li>

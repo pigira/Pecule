@@ -4,7 +4,7 @@ import csv
 import io
 
 from app.services.csv_file import plain_number
-from app.services.dutch_home import HomeOnlyReport, HomePart, HomeYear
+from app.services.dutch_home import HomeOnlyReport, HomePart, HomeYear, LoanYear
 from app.services.dutch_report import DutchReport, Valuation
 from app.services.tax_report import lacks_rate
 from app.services.tax_report_file import INCOME_KINDS, envelope_cells, number
@@ -140,6 +140,21 @@ def _write_homes(writer: csv.DictWriter, part: HomePart) -> None:
             writer.writerow({"property": home.property.name, **row})
 
 
+def _start_check(home: HomeYear) -> str:
+    """`moved_in_later`: what was paid before that day may not be deductible."""
+    if home.is_start_assumed:
+        return "purchase_date"
+    return "moved_in_later" if home.moved_in_later else ""
+
+
+def _loan_check(home: HomeYear, one: LoanYear) -> str:
+    if not one.is_deductible:
+        return "not_deductible"
+    if home.is_before_home:
+        return "before_main_home"
+    return "typed" if one.is_typed else "schedule"
+
+
 def _home_rows(home: HomeYear) -> list[dict[str, str]]:
     valuation_day = f"{home.woz_year}-01-01"
     rows = []
@@ -152,7 +167,7 @@ def _home_rows(home: HomeYear) -> list[dict[str, str]]:
         {
             "kind": "home_since",
             "date": home.start.isoformat(),
-            "to_check": "purchase_date" if home.is_start_assumed else "",
+            "to_check": _start_check(home),
         }
     )
     for one in home.loans:
@@ -161,12 +176,11 @@ def _home_rows(home: HomeYear) -> list[dict[str, str]]:
                 "kind": "home_loan_interest",
                 "name": one.loan.name,
                 "amount_eur": number(one.interest_eur),
-                "to_check": ("typed" if one.is_typed else "schedule")
-                if one.is_deductible
-                else "not_deductible",
+                "to_check": _loan_check(home, one),
             }
         )
-    checks = {cost.id: "deducted" for cost in home.deducted_costs}
+    deducted = "before_main_home" if home.is_before_home else "deducted"
+    checks = {cost.id: deducted for cost in home.deducted_costs}
     checks |= {cost.id: "no_deductible_loan" for cost in home.costs_without_loan}
     checks |= {cost.id: "unspecified" for cost in home.unspecified_notary}
     checks |= {cost.id: "to_check" for cost in home.other_costs}
@@ -181,7 +195,7 @@ def _home_rows(home: HomeYear) -> list[dict[str, str]]:
             }
         )
     whole, declared = home.whole, home.declared
-    for name, amount, part in (
+    for name, amount, own in (
         ("notional_amount", whole.notional_eur, declared.notional_eur),
         ("loan_interest", -whole.interest_eur, -declared.interest_eur),
         ("deductible_costs", -whole.costs_eur, -declared.costs_eur),
@@ -198,7 +212,7 @@ def _home_rows(home: HomeYear) -> list[dict[str, str]]:
                 "kind": "home_step",
                 "name": name,
                 "amount_eur": "" if amount is None else number(amount),
-                "declared_eur": "" if part is None else number(part),
+                "declared_eur": "" if own is None else number(own),
             }
         )
     return rows

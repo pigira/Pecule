@@ -13,7 +13,7 @@ from app.i18n import N_, t
 from app.loans import CONSTANT_INSTALMENT, LOWER_INSTALMENT, schedule
 from app.models import EARLY_REPAYMENT, LOAN_CHANGE_KINDS, RATE_CHANGE, Loan, LoanChange, Property
 from app.routers.properties import back_to, errors_of, property_or_404, validation_context
-from app.schemas import LoanChangeForm, LoanForm
+from app.schemas import LoanChangeForm, LoanForm, yes_or_no
 from app.services import loans
 from app.services.errors import FormError
 from app.timeutil import local_today
@@ -82,7 +82,7 @@ def edit_loan_page(
         "months": str(loan.months),
         "rate_pct": format_input_number(loan.rate_pct),
         "repayment_type": loan.repayment_type,
-        "interest_deductible": {None: "", True: "yes", False: "no"}[loan.interest_deductible],
+        "interest_deductible": yes_or_no(loan.interest_deductible),
     }
     return _render_loan(request, session, settings, loan.property, values, loan=loan)
 
