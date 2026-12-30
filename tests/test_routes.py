@@ -108,11 +108,19 @@ def test_no_fx_split_without_foreign_assets(
 def test_settings_start_with_what_is_used_most(client: TestClient) -> None:
     html = client.get("/settings").text
     titles = re.findall(r'<h2[^>]*class="card-title">([^<]*)</h2>', html)
-    assert titles == ["Comptes", "Vos données", "Affichage", "Informations techniques"]
+    assert titles == ["Comptes", "Vos données", "Affichage", "Informations techniques", "À propos"]
     # Folded: the data sources and the path of the database, there only.
     before, folded = html.split('<details class="fold"')
     for text in ("Durée du cache", "Base de données", "sqlite"):
         assert text in folded and text not in before
+
+
+def test_settings_credit_the_author(client: TestClient) -> None:
+    """The credit, the license and the source code that NOTICE asks every copy to show."""
+    html = client.get("/settings").text
+    about = html[html.index('id="about"') :]
+    assert "Pierre Giraud (pigira)" in about and "AGPL" in about
+    assert "https://github.com/pigira/Pecule" in about
 
 
 def test_settings_page_and_csv_export(client: TestClient, demo_portfolio: None) -> None:

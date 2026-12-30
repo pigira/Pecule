@@ -119,5 +119,17 @@
     </dl>
     {% endcall %}
   </section>
+
+  {# The author credit that NOTICE asks every copy to keep. #}
+  <section class="card" id="about" aria-labelledby="about-title">
+    <header class="card-header">
+      <h2 id="about-title" class="card-title">{{ t("À propos") }}</h2>
+    </header>
+    <dl class="settings-list">
+      <div><dt>{{ t("Auteur") }}</dt><dd>{{ app_name }}, © 2026 Pierre Giraud (pigira)</dd></div>
+      <div><dt>{{ t("Licence") }}</dt><dd><a href="https://www.gnu.org/licenses/agpl-3.0.html" target="_blank" rel="noopener">GNU AGPL v3</a> <span class="dd-note">{{ t("Logiciel libre, fourni sans aucune garantie. Vous pouvez le redistribuer selon les termes de cette licence.") }}</span></dd></div>
+      <div><dt>{{ t("Code source") }}</dt><dd><a href="https://github.com/pigira/Pecule" target="_blank" rel="noopener">github.com/pigira/Pecule</a></dd></div>
+    </dl>
+  </section>
 </div>
 {% endblock %}
