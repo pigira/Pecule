@@ -49,7 +49,7 @@ what it cost, what it is worth today and what selling has already earned, in EUR
   It prints (or saves as a PDF from the browser) and downloads as a CSV. For now: France, income of
   2020 to 2025, and the Netherlands, 2026: box 3 and
   the main home (box 1); the main home only for 2027. It also
-  checks a Dutch provisional refund. Always an estimate to check: see [Tax report](#tax-report).
+  checks a Dutch provisional refund, and estimates the tax that the main home saves. Always an estimate to check: see [Tax report](#tax-report).
 - **Page of an asset** ("Ouvrir la fiche", in the expanded row and the "⋯" menu, or its name in
   "Ventes"): "Ajouter un achat" and "Vendre" at the top, the same key figures and chart as the
   dashboard, its position in each Envelope, all its purchases with subtotals by origin, all its
@@ -669,6 +669,29 @@ tax authority pays every month ahead of the tax return:
 - In the CSV: `detail` for what you typed, `refund_step` for the comparison, with `too_low` or `too_high`
   in `to_check` (no `difference` row when both match), and `refund_not_comparable` for each reason not to compare.
 
+It then estimates the tax that the home balance saves, and with a tax partner, who could declare it:
+
+```
+taxable income = gross amount - expat scheme (27 or 30 %, up to 262,000 EUR in 2026, 273,000 EUR in 2027)
+                 or the taxable amount of the annual statement (jaaropgaaf), once typed
+saving         = tax without the home balance - tax with it
+tax            = brackets of box 1 + limit on the rate of the interest and costs
+                 - general and labour tax credits, never below zero
+```
+
+- Type the income from work of the year, for you and for your tax partner, in "Compléter ou corriger mes
+  informations". It is used for this estimate only.
+- With a tax partner all year, three lines are compared: you alone, your partner alone, and the best
+  division in whole percents. Below 50 EUR between the best and the worst, the report says that it makes
+  no real difference. Without a partner, only the saving on your share is estimated.
+- It is an estimate, not advice: other deductions and the effect of box 3 on the general tax credit are
+  left out, and it only holds below the state pension age. The gross amount often overstates the taxable
+  income, because pension contributions come off it.
+- When something is missing, the report names it and compares nothing.
+- In the CSV: `detail` for what you typed, `saving_income` for the taxable incomes (`estimate` or
+  `annual_statement` in `to_check`), `saving_split` for the three lines, with the part of the owner in
+  `rate`, `saving_step` without a partner, and `saving_not_estimated` for each reason.
+
 ## Project layout
 
 ```
@@ -682,7 +705,7 @@ app/
   splits.py          prices around a share split, recorded or published (pure)
   loans.py           schedule of a loan: instalments, changes of rate, early repayments (pure)
   taxation.py        weighted average price, losses, foreign tax credit (pure)
-  box1.py            Dutch home balance: notional amount, interest, costs (pure)
+  box1.py            Dutch home balance: notional amount, interest, costs, tax it saves (pure)
   box3.py            Dutch notional and actual returns (pure)
   tax_rules.py       tax rules per country and year, with their sources
   countries.py       countries an account can be held in
@@ -707,7 +730,8 @@ app/
                      dividends_page.py (what "Dividendes" shows), sales_page.py (what "Ventes" shows),
                      history_lists.py (their groups by year and filters), tax_report.py (the French
                      Tax report), dutch_report.py (the Dutch one), dutch_home.py
-                     (its main home, the check of the provisional refund), tax_report_file.py and
+                     (its main home, the check of the provisional refund, the tax
+                     it saves), tax_report_file.py and
                      dutch_report_file.py (their CSV)
   routers/           pages.py, lots.py, sales.py, splits.py, unit_fees.py, income.py, imports.py, tax.py,
                      properties.py (Immobilier), loans.py, yearly_amounts.py (WOZ values,

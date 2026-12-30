@@ -537,8 +537,8 @@ GitHub issue #43.
 
 ## Main home in the Dutch Tax report
 
-First part of the box 1 work (GitHub issue #44). The amounts to declare only: no tax is estimated,
-and no income from work is asked.
+First part of the box 1 work (GitHub issue #44). The amounts to declare only: the tax
+they save is the third part.
 
 | # | Decision | Why |
 |---|---|---|
@@ -568,6 +568,24 @@ Second part (GitHub issue #100): the Provisional refund, checked against the Hom
 | 362 | Nothing is compared when the computed balance is incomplete, when no main home or several are recorded, when the question of the tax partner has no answer, or when a letter is for a partner and the answer is no. Each reason is named; without a home, the question of the tax partner is not asked. | A verdict drawn from half the figures would push the user to change a refund that is right. |
 | 363 | A difference of 100 EUR or more is reported, in Home balance, as too low or too high. Below, the report says that both match. | The issue. The tax belongs to the third part. |
 | 364 | The two dates are always shown, each with its year: December of the year of the report for the refund of the next one, spring of the year after for the tax return. | The dates matter also to someone who has not typed their letter. |
+
+Third part (GitHub issue #101): the tax that the Home balance saves, and the Partner split. The
+sources were read in December 2026.
+
+| # | Decision | Why |
+|---|---|---|
+| 365 | Box 1 below the state pension age, contributions included: in 2026, 35.75 % up to 38,883 EUR, 37.56 % up to 78,426 EUR, then 49.50 %; in 2027, 35.84 % up to 39,337 EUR, 38.02 % up to 80,819 EUR, then 49.50 %. | [Box 1, 2026](https://www.belastingdienst.nl/wps/wcm/connect/bldcontentnl/belastingdienst/prive/inkomstenbelasting/heffingskortingen_boxen_tarieven/boxen_en_tarieven/box_1/box_1) and [rates of 2027](https://www.belastingdienst.nl/wps/wcm/connect/nl/voorlopige-aanslag/content/voorlopige-aanslag-tarieven-en-heffingskortingen). |
+| 366 | The limit on the rate applies to the interest and the costs, before the notional amount: in the top bracket, they give back 11.94 % (2026) or 11.48 % (2027) of themselves. The notional amount is taxed at the full 49.50 %, and the deduction for a small debt is not limited. | Article 2.10, paragraphs 2 and 3, of the [income tax act](https://wetten.overheid.nl/BWBR0011353/): it names the "aftrekbare kosten" of article 3.120 only. The percentage of 2027 is in the [order of the year](https://zoek.officielebekendmakingen.nl/stcrt-2026-43889.html). |
+| 367 | The expat scheme gives nothing more above a gross amount of 262,000 EUR in 2026 and 273,000 EUR in 2027. | Article 31a, paragraph 8, of the wage tax act points to the general maximum of the WNT, [set for 2027 in August 2026](https://zoek.officielebekendmakingen.nl/stcrt-2026-29611.html). |
+| 368 | The estimate is worked out without rounding, then shown to the nearest euro. The Home balance it starts from is the one to declare, already rounded (346). | No rule of rounding was found for this. The law rounds the tax at the start of each bracket, which changes less than 1 EUR. |
+| 369 | The tax credits never exceed the tax, so the labour credit is counted too, though the Home balance does not change it. | Article 8.8. Without it, an income of 20,000 EUR would seem to save 3,584 EUR on a balance of -10,000 EUR in 2027, when only 684 EUR of tax was left to pay. It could name the wrong split. |
+| 370 | Three optional details per person and per year, beside those of 358: the gross amount, the scheme (27 or 30 %) and the taxable amount of the annual statement. No new table: the database stays at version 13. Zero is an answer; an empty field is a missing one. | They are what these details already are. A missing income does not make the report "Incomplet": the amounts to declare do not need it. |
+| 371 | The percentage of the scheme is taken as it is typed, whatever the year. The minimum taxable salary of the scheme and a part of a year are not checked. | Who keeps 30 % in 2027 depends on a date that Pécule does not know; the form says the rule. The annual statement settles the rest. |
+| 372 | The best split is looked for among the 101 whole percents. When several save the same, 100 % for one person comes first. "No real difference" compares the best with the worst of the 101, not rounded. | The saving is not a straight line: it depends on where each income crosses a bracket. The simplest split is the easiest to declare. |
+| 373 | The interest and the costs follow the split, like the balance. | Article 2.17 divides the income from the home as one item. |
+| 374 | Nothing is estimated in the cases of 362 that concern the home or the tax partner, nor without an income that is needed. Each reason is named. Without a main home, the card is not shown. | Half the figures would name a split at random. |
+| 375 | A positive Home balance gives a negative saving, and the page says that it adds tax. | It is the same computation. The best split is then the one that adds the least. |
+| 376 | Not counted: the higher credit of a partner born before 1963 (article 8.9), and a loss carried to another year when the deduction exceeds the income. | Both are rare below the state pension age, and need facts that Pécule does not hold. |
 
 ## Monthly update with an AI tool
 

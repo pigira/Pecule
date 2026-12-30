@@ -768,6 +768,10 @@ class TaxDetailsForm(BaseModel):
         return None if value is None else check_not_negative(value)
 
 
+# The part of the gross amount that the Dutch expat scheme ("ruling") leaves untaxed, in percent.
+EXPAT_SCHEMES = (27, 30)
+
+
 class DutchTaxDetailsForm(BaseModel):
     """What the owner may add to a Dutch Tax report: what Pécule does not hold, on 1 January, and
     what it earned or cost over the year. Empty: not filled in, which is not zero."""
@@ -784,6 +788,21 @@ class DutchTaxDetailsForm(BaseModel):
     refund_owner_balance: OptionalDecimal = None  # usually negative
     refund_partner: OptionalDecimal = None
     refund_partner_balance: OptionalDecimal = None
+    # The Work income of each: the gross amount, the percentage of the expat scheme, and the
+    # taxable amount of the employer's annual statement, which replaces both.
+    work_owner: OptionalDecimal = None
+    work_owner_scheme: OptionalDecimal = None  # empty: none
+    work_owner_statement: OptionalDecimal = None
+    work_partner: OptionalDecimal = None
+    work_partner_scheme: OptionalDecimal = None
+    work_partner_statement: OptionalDecimal = None
+
+    @field_validator("work_owner_scheme", "work_partner_scheme")
+    @classmethod
+    def _scheme(cls, value: float | None) -> float | None:
+        if value is not None and value not in EXPAT_SCHEMES:
+            raise ValueError(t("Valeur invalide ou manquante"))
+        return value
 
     @field_validator("refund_owner", "refund_partner")
     @classmethod
@@ -799,7 +818,16 @@ class DutchTaxDetailsForm(BaseModel):
             raise ValueError(t("Indiquez aussi le montant de l'avance"))
         return value
 
-    @field_validator("savings", "other_assets", "debts", "debt_interest")
+    @field_validator(
+        "savings",
+        "other_assets",
+        "debts",
+        "debt_interest",
+        "work_owner",
+        "work_owner_statement",
+        "work_partner",
+        "work_partner_statement",
+    )
     @classmethod
     def _amount(cls, value: float | None) -> float | None:
         return None if value is None else check_not_negative(value)
