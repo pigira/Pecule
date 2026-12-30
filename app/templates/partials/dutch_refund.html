@@ -30,7 +30,7 @@
       <tr><th scope="row">{{ t({"owner": N_("Vous"), "partner": N_("Votre partenaire fiscal")}[letter.person]) }}</th><td>{{ letter.amount_eur | money }}</td><td>{{ t("non rempli") if letter.balance_eur is none else letter.balance_eur | money }}</td></tr>
       {% endfor %}
       {% if refund.letters | length > 1 %}
-      <tr class="cost-total"><th scope="row">{{ t("Ensemble") }}</th><td>{{ refund.total_eur | money }}</td><td>{{ t("non calculable") if refund.letters_eur is none else refund.letters_eur | money }}</td></tr>
+      <tr class="cost-total"><th scope="row">{{ t("Ensemble") }}</th><td>{{ refund.total_refund_eur | money }}</td><td>{{ t("non calculable") if refund.letters_balance_eur is none else refund.letters_balance_eur | money }}</td></tr>
       {% endif %}
     </tbody>
   </table>
@@ -40,16 +40,18 @@
   <table class="cost-table">
     <caption class="sr-only">{{ t("Comparaison avec le calcul de Pécule") }}</caption>
     <tbody>
-      {{ cost_line(t("Solde du logement selon les lettres") if refund.letters | length > 1 else t("Solde du logement selon la lettre"), refund.letters_eur, none) }}
-      {{ cost_line(t("Solde du logement calculé"), refund.computed_eur, none) }}
+      {{ cost_line(t("Solde du logement selon les lettres") if refund.letters | length > 1 else t("Solde du logement selon la lettre"), refund.letters_balance_eur, none) }}
+      {{ cost_line(t("Solde du logement calculé"), refund.computed_balance_eur, none) }}
       {% if refund.difference_eur is not none %}{{ cost_line(t("Écart"), refund.difference_eur, none, is_total=true) }}{% endif %}
     </tbody>
   </table>
   <p class="notice {% if refund.verdict != "close" %}notice-warn {% endif %}loan-note">{{ icon("info" if refund.verdict == "close" else "alert") }}<span>
-    {%- if refund.verdict == "too_low" %}<strong>{{ t("Votre avance semble trop basse.") }}</strong> {{ t("Elle compte moins de déductions que Pécule : le reste viendra avec la déclaration.") }}
-    {%- elif refund.verdict == "too_high" %}<strong>{{ t("Votre avance semble trop haute.") }}</strong> {{ t("Elle compte plus de déductions que Pécule : une partie sera peut-être à rembourser.") }}
-    {%- else %}{{ t("Les deux soldes correspondent, à moins de 100 euros près.") }}{% endif %}
-    {%- if refund.verdict != "close" %} {{ t("C'est un écart de solde, pas un écart d'impôt.") }}{% endif -%}
+    {%- if refund.verdict == "too_low" %}<strong>{{ t("L'avance semble trop basse.") }}</strong> {{ t("Elle compte moins de déductions que Pécule : le reste viendra avec la déclaration.") }}
+    {%- elif refund.verdict == "too_high" %}<strong>{{ t("L'avance semble trop haute.") }}</strong> {{ t("Elle compte plus de déductions que Pécule : une partie sera peut-être à rembourser.") }}
+    {%- else %}{{ t("Les deux soldes correspondent, à moins de {amount} euros près.", amount=refund.reported_difference_eur) }}{% endif %}
+    {%- if refund.verdict != "close" %} {{ t("C'est un écart de solde, pas un écart d'impôt.") }}{% endif %}
+    {%- if refund.has_doubtful_sign %} {{ t("Le solde d'une lettre est positif, ce qui est rare : vérifiez son signe.") }}{% endif %}
+    {%- if refund.assumes_one_letter %} {{ t("Une seule lettre est comptée : si l'autre partenaire en a une aussi, ajoutez-la.") }}{% endif -%}
   </span></p>
   {% else %}
   <p>{{ t("Pécule ne peut pas comparer :") }}</p>
@@ -70,7 +72,7 @@
   <p class="loan-note">{{ t("Pécule n'envoie rien au fisc : un changement se demande sur son site.") }}</p>
   <div class="tax-downloads">
     <a class="btn" href="{{ tax_url(report.country, report.year, "/details") }}#refund">{{ icon("pencil") }}{{ t("Corriger l'avance") if refund.letters else t("Ajouter une avance") }}</a>
-    <a class="btn" href="https://www.belastingdienst.nl/wps/wcm/connect/nl/voorlopige-aanslag/content/hoe-kan-ik-mijn-voorlopige-aanslag-wijzigen" target="_blank" rel="noopener noreferrer">{{ t("Changer une avance, sur le site du fisc (en néerlandais)") }}<span class="sr-only"> {{ t("(nouvel onglet)") }}</span></a>
+    <a class="btn" href="{{ refund.change_url }}" target="_blank" rel="noopener noreferrer">{{ t("Changer une avance, sur le site du fisc (en néerlandais)") }}<span class="sr-only"> {{ t("(nouvel onglet)") }}</span></a>
   </div>
   {% endif %}
 </section>

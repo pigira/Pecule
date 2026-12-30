@@ -667,7 +667,7 @@ tax authority pays every month ahead of the tax return:
   tax return settles it. Pécule sends nothing to the tax authority.
 - It is neither income nor a gain: no figure of the portfolio changes.
 - In the CSV: `detail` for what you typed, `refund_step` for the comparison, with `too_low` or `too_high`
-  in `to_check`, and `refund_not_comparable` for each reason not to compare.
+  in `to_check` (no `difference` row when both match), and `refund_not_comparable` for each reason not to compare.
 
 ## Project layout
 

@@ -498,6 +498,7 @@ class HomeRules:
 
 _HOME = "https://www.belastingdienst.nl/wps/wcm/connect/nl/koopwoning/content"
 _REFUND = "https://www.belastingdienst.nl/wps/wcm/connect/nl/voorlopige-aanslag/content"
+REFUND_CHANGE_URL = f"{_REFUND}/hoe-kan-ik-mijn-voorlopige-aanslag-wijzigen"
 _LOW_BRACKETS = ((12_500, 0.0), (25_000, 0.001), (50_000, 0.002), (75_000, 0.0025))
 
 

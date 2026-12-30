@@ -67,10 +67,10 @@ def test_a_refund_based_on_part_of_a_year_is_too_low_for_a_full_one(
     woz(client, "2026", "280000")
     type_details(client, OWNER, 2027)
     refund = refund_of(session, settings, 2027)
-    assert (refund.letters_eur, refund.computed_eur) == (-4_430, -6_140)
+    assert (refund.letters_balance_eur, refund.computed_balance_eur) == (-4_430, -6_140)
     assert (refund.verdict, refund.difference_eur) == ("too_low", 1_710)
     card = card_of(client, 2027)
-    assert "Votre avance semble trop basse" in card and "1 710,00 €" in card
+    assert "L'avance semble trop basse" in card and "1 710,00 €" in card
     assert "pas un écart d'impôt" in card
 
 
@@ -84,7 +84,7 @@ def test_a_refund_that_deducts_more_is_too_high(
     refund = refund_of(session, settings)
     assert (refund.verdict, refund.difference_eur) == ("too_high", 1_570.5)
     card = card_of(client)
-    assert "Votre avance semble trop haute" in card and "à rembourser" in card
+    assert "L'avance semble trop haute" in card and "à rembourser" in card
 
 
 @pytest.mark.usefixtures("home")
@@ -121,7 +121,11 @@ def test_the_letters_of_both_partners_are_added_up(
     """Against the whole balance: 5 000 + 3 858 = 8 858."""
     type_details(client, BOTH)
     refund = refund_of(session, settings)
-    assert (refund.letters_eur, refund.computed_eur, refund.verdict) == (-8_858, -8_858, "close")
+    assert (refund.letters_balance_eur, refund.computed_balance_eur, refund.verdict) == (
+        -8_858,
+        -8_858,
+        "close",
+    )
     card = card_of(client)
     assert "Votre partenaire fiscal" in card and "2 100,00 €" in card  # both refunds
 
@@ -137,6 +141,20 @@ def test_one_letter_is_compared_with_the_whole_balance_of_two_partners(
     type_details(client, only_partner)
     refund = refund_of(session, settings)
     assert (refund.verdict, refund.difference_eur) == ("too_low", 5_000)
+    text = "Une seule lettre est comptée"
+    assert text in card_of(client)
+    type_details(client, BOTH)
+    assert text not in card_of(client)
+    type_details(client, OWNER)  # without a partner, there is no other letter
+    assert text not in card_of(client)
+
+
+@pytest.mark.usefixtures("home")
+def test_a_forgotten_minus_sign_is_pointed_out(client: TestClient) -> None:
+    type_details(client, {**OWNER, "refund_owner_balance": "4430"})
+    assert "vérifiez son signe" in card_of(client)
+    type_details(client, {**OWNER, "refund_owner_balance": "-3000"})
+    assert "vérifiez son signe" not in card_of(client)
 
 
 # ---- what cannot be compared -----------------------------------------------------------
@@ -239,7 +257,7 @@ def test_the_printable_page_and_the_csv_hold_it(
 ) -> None:
     type_details(client, {**OWNER, "refund_owner_balance": "-3000"})
     printed = client.get(page_of(2026).replace("?", "/imprimer?")).text
-    assert "Votre avance semble trop basse" in text_of(printed)
+    assert "L'avance semble trop basse" in text_of(printed)
     assert "/fiscalite/details" not in printed
     rows = csv_of(client, 2026)
     typed = {r["name"]: float(r["amount_eur"]) for r in rows

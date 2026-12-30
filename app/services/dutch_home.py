@@ -4,6 +4,7 @@ read, never stored."""
 
 from dataclasses import dataclass
 from datetime import date
+from typing import ClassVar
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -17,7 +18,7 @@ from app.schemas import DutchTaxDetailsForm
 from app.services import tax_report
 from app.services.loans import terms_of
 from app.services.properties import WITH_ALL_ROWS
-from app.tax_rules import HOME_RULES, HomeRules
+from app.tax_rules import HOME_RULES, REFUND_CHANGE_URL, HomeRules
 from app.timeutil import local_today
 
 # What is paid once to obtain a Loan. Not the estate agent, the purchase deed nor the transfer tax.
@@ -162,6 +163,8 @@ class RefundPart:
 
     details: DutchTaxDetailsForm
     home: HomePart
+    reported_difference_eur: ClassVar[int] = REPORTED_DIFFERENCE_EUR
+    change_url: ClassVar[str] = REFUND_CHANGE_URL
 
     @property
     def letters(self) -> list[RefundLetter]:
@@ -177,17 +180,17 @@ class RefundPart:
         ]
 
     @property
-    def total_eur(self) -> float:
+    def total_refund_eur(self) -> float:
         return sum(letter.amount_eur for letter in self.letters)
 
     @property
-    def letters_eur(self) -> float | None:
+    def letters_balance_eur(self) -> float | None:
         """The Home balance of the letters together. None when one does not give it."""
         balances = [one.balance_eur for one in self.letters if one.balance_eur is not None]
         return sum(balances) if balances and len(balances) == len(self.letters) else None
 
     @property
-    def computed_eur(self) -> int | None:
+    def computed_balance_eur(self) -> int | None:
         """That of the report: for both Tax partners together, or for the share of the owner.
         Before the deduction for a small debt, which a letter gives apart."""
         if len(self.home.homes) != 1:
@@ -202,7 +205,7 @@ class RefundPart:
         homes, partner = self.home.homes, self.details.partner
         has_partner_letter = self.details.refund_partner is not None
         found = {
-            "letter_balance": self.letters_eur is None,
+            "letter_balance": self.letters_balance_eur is None,
             "no_home": not homes,
             "several_homes": len(homes) > 1,
             "home_incomplete": self.home.has_missing,
@@ -213,22 +216,39 @@ class RefundPart:
         return [name for name, is_met in found.items() if is_met]
 
     @property
+    def _gap_eur(self) -> float | None:
+        """Above zero, the letters deduct less than the report. None: nothing to compare."""
+        letters, computed = self.letters_balance_eur, self.computed_balance_eur
+        if self.obstacles or letters is None or computed is None:
+            return None
+        return round(letters - computed, 2)
+
+    @property
     def verdict(self) -> str | None:
         """Of the refunds: "too_low", "too_high" or "close". None: nothing to compare."""
-        if self.obstacles or self.letters_eur is None or self.computed_eur is None:
+        gap = self._gap_eur
+        if gap is None:
             return None
-        gap = round(self.letters_eur - self.computed_eur, 2)
         if abs(gap) < REPORTED_DIFFERENCE_EUR:
             return "close"
-        return "too_low" if gap > 0 else "too_high"  # a higher balance deducts less
+        return "too_low" if gap > 0 else "too_high"
 
     @property
     def difference_eur(self) -> float | None:
         """In Home balance, not in tax, without its sign. None when there is none to report."""
-        if self.verdict in (None, "close"):
-            return None
-        assert self.letters_eur is not None and self.computed_eur is not None
-        return round(abs(self.letters_eur - self.computed_eur), 2)
+        gap = self._gap_eur
+        return None if gap is None or self.verdict == "close" else abs(gap)
+
+    @property
+    def assumes_one_letter(self) -> bool:
+        """Compared as if the other Tax partner had no refund, which nothing says."""
+        return bool(self.verdict and self.details.partner and len(self.letters) == 1)
+
+    @property
+    def has_doubtful_sign(self) -> bool:
+        """A balance above zero is possible, but a forgotten minus sign is more likely."""
+        is_positive = any((letter.balance_eur or 0.0) > 0 for letter in self.letters)
+        return self.difference_eur is not None and is_positive
 
 
 @dataclass(frozen=True)

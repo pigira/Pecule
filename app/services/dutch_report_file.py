@@ -150,8 +150,8 @@ def _write_refund(writer: csv.DictWriter, refund: RefundPart) -> None:
     if refund.verdict is None:
         return
     for name, amount in (
-        ("letters_home_balance", refund.letters_eur),
-        ("computed_home_balance", refund.computed_eur),
+        ("letters_home_balance", refund.letters_balance_eur),
+        ("computed_home_balance", refund.computed_balance_eur),
         ("difference", refund.difference_eur),
     ):
         if amount is not None:
