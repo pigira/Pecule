@@ -745,3 +745,17 @@ This report describes the first version, before Envelopes, origins and sales.
   a PEA, an assurance-vie or a PER, and accounts that Pécule does not know.
 - The Dutch tax report assumes a whole year in the Netherlands. It leaves out the main home (box 1),
   green investments, unvested shares and credits carried over from earlier years.
+
+## License
+
+Copyright (C) 2026 Pierre Giraud (pigira). Pécule is free software, under the
+[GNU Affero General Public License, version 3](LICENSE) (`AGPL-3.0-only`), with the additional
+terms of [NOTICE](NOTICE). In short, the two files being what counts:
+
+- You may use, study, change and share Pécule, commercially included.
+- If you share it, or let others use a modified version over a network, you give them its source
+  code under the same license.
+- You keep the author credit, in the files and in the app, and you say what you changed.
+- It comes without any warranty. Its figures, tax included, are estimates to check.
+
+A contribution to this repository is accepted under the same terms.

@@ -612,6 +612,11 @@ ENGLISH: dict[str, str] = {
     "Il faut au moins un compte pour enregistrer un achat.": "At least one account is needed to save a purchase.",
     "« {name} » contient des achats ou des ventes : supprimez-les d'abord, ou déplacez les achats vers un autre compte.": "“{name}” contains purchases or sales: delete them first, or move the purchases to another account.",
     "« {name} » contient des revenus : supprimez-les d'abord.": "“{name}” contains income: delete it first.",
+    "À propos": "About",
+    "Auteur": "Author",
+    "Licence": "License",
+    "Logiciel libre, fourni sans aucune garantie. Vous pouvez le redistribuer selon les termes de cette licence.": "Free software, provided without any warranty. You may redistribute it under the terms of this license.",
+    "Code source": "Source code",
     # ---- account form ----
     "Modifier un compte": "Edit an account",
     "Le compte n'a pas été enregistré : corrigez les champs signalés ci-dessous.": "The account was not saved: correct the fields marked below.",
