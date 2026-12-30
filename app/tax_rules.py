@@ -479,7 +479,89 @@ NETHERLANDS_2026 = DutchRules(
     ),
 )
 
-RULES: dict[tuple[str, int], FrenchRules | DutchRules] = {
+
+@dataclass(frozen=True)
+class HomeRules:
+    """The main home (box 1) in one year."""
+
+    # (WOZ value up to which it applies, rate on the whole value), then above the threshold.
+    brackets: tuple[tuple[float, float], ...]
+    threshold_amount_eur: float
+    rate_above: float  # on what exceeds the threshold
+    small_debt_rate: float  # the part of a positive Home balance that is deducted
+    sources: tuple[Source, ...]
+
+    @property
+    def threshold_eur(self) -> float:
+        return self.brackets[-1][0]
+
+
+_HOME = "https://www.belastingdienst.nl/wps/wcm/connect/nl/koopwoning/content"
+_LOW_BRACKETS = ((12_500, 0.0), (25_000, 0.001), (50_000, 0.002), (75_000, 0.0025))
+
+
+def _home_sources(year: int, adjustment: str) -> tuple[Source, ...]:
+    """`adjustment`: the order that sets the amounts of the year."""
+    return (
+        Source(
+            N_("Logement : montant forfaitaire et petite dette"),
+            "Eigenwoningforfait",
+            f"{_HOME}/hoe-werkt-eigenwoningforfait",
+        ),
+        Source(
+            N_("Logement : montants de l'année"),
+            f"Bijstellingsregeling directe belastingen {year}",
+            f"https://zoek.officielebekendmakingen.nl/{adjustment}",
+        ),
+        Source(
+            N_("Logement : date d'évaluation, prêts et intérêts"),
+            f"Eigen woning {year}",
+            f"https://www.belastingdienst.nl/wps/wcm/connect/fisin/fisin{year}/"
+            "eigen_woning_en_restschuld_vroegere",
+        ),
+        Source(
+            N_("Logement : année d'achat"),
+            "Deel van het jaar eigen woning",
+            "https://www.belastingdienst.nl/wps/wcm/connect/bldcontentnl/belastingdienst/prive/"
+            "woning/eigenwoningforfait/deel_van_het_jaar_eigen_woning/"
+            "deel_van_het_jaar_eigen_woning",
+        ),
+        Source(
+            N_("Logement : frais déductibles"),
+            "Eigen woning - welke kosten mag ik aftrekken?",
+            f"{_HOME}/eigen-woning-aftrekbare-kosten",
+        ),
+        Source(
+            N_("Logement : répartition entre partenaires"),
+            f"Fiscaal partnerschap {year}",
+            f"https://www.belastingdienst.nl/wps/wcm/connect/fisin/fisin{year}/"
+            "fiscaal_partnerschap",
+        ),
+    )
+
+
+HOME_RULES: dict[int, HomeRules] = {
+    2026: HomeRules(
+        brackets=(*_LOW_BRACKETS, (1_350_000, 0.0035)),
+        threshold_amount_eur=4_725,
+        rate_above=0.0235,
+        small_debt_rate=0.71867,
+        sources=_home_sources(2026, "stcrt-2025-40487.html"),
+    ),
+    2027: HomeRules(
+        brackets=(*_LOW_BRACKETS, (1_370_000, 0.0035)),
+        # The order says 4,795; the page "fisin2027" says 4,950, which 0.35 % does not give.
+        threshold_amount_eur=4_795,
+        rate_above=0.0235,
+        small_debt_rate=0.67067,
+        sources=_home_sources(2027, "stcrt-2026-43889.html"),
+    ),
+}
+
+Rules = FrenchRules | DutchRules | HomeRules
+
+# In the Netherlands, `HomeRules` alone: only the main home is worked out for that year.
+RULES: dict[tuple[str, int], Rules] = {
     (FRANCE, 2020): FRANCE_2020,
     (FRANCE, 2021): FRANCE_2021,
     (FRANCE, 2022): FRANCE_2022,
@@ -487,10 +569,11 @@ RULES: dict[tuple[str, int], FrenchRules | DutchRules] = {
     (FRANCE, 2024): FRANCE_2024,
     (FRANCE, 2025): FRANCE_2025,
     (NETHERLANDS, 2026): NETHERLANDS_2026,
+    (NETHERLANDS, 2027): HOME_RULES[2027],
 }
 
 
-def rules_of(country: str, year: int) -> FrenchRules | DutchRules | None:
+def rules_of(country: str, year: int) -> Rules | None:
     return RULES.get((country, year))
 
 

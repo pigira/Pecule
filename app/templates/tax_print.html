@@ -18,7 +18,7 @@
         <a class="btn" href="{{ tax_url(report.country, report.year) }}">{{ t("Retour au rapport") }}</a>
       </div>
     </header>
-    {% include "partials/dutch_report.html" if report.country == "nl" else "partials/tax_report.html" %}
+    {% include report_partial(report) %}
   </main>
 </body>
 </html>

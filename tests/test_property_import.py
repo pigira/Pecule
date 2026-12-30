@@ -1,6 +1,7 @@
 """The CSV file of the Properties, with their Acquisition costs and their Works: export, import,
 template (GitHub issue #42)."""
 
+import re
 from html import unescape
 
 import pytest
@@ -164,7 +165,7 @@ def test_the_template_is_not_imported_until_filled_in(
     assert importer.counts(preview)["Nouvelles lignes"] == 0
     assert set(importer.refused(preview).values()) == {"Ligne d'exemple du modèle"}
     assert importer.run(text) == 0
-    assert importer.run(text.replace(importer.example, "Appartement")) == 6
+    assert importer.run(text.replace(importer.example, "Appartement")) == 8
 
 
 def test_paramètres_offers_the_import_and_the_export(client: TestClient) -> None:
@@ -243,3 +244,76 @@ def test_an_identical_early_repayment_is_flagged(importer: Importer) -> None:
     text = (LOAN_FILE + EARLY_ROW).replace(",500,", ",50,")
     assert importer.preview(text).count("Identique à une autre ligne du fichier") == 1
     assert importer.run(text) == 5
+
+
+# ---- the main home in the Dutch Tax report (GitHub issue #44) --------------------------
+
+WOZ_ROW = "Appartement,woz_value,2025-01-01,,310000,,,,,\n"
+
+
+def test_the_export_gives_back_what_the_dutch_report_needs(
+    client: TestClient,
+    empty: FastAPI,  # noqa: F811
+) -> None:
+    post(client, "/properties", {**FLAT, "main_home_since": "15/04/2024"})
+    post(client, "/properties/1/woz-values", {"year": "2025", "amount_eur": "310000"})
+    loan = {"name": "Ancien", "amount_eur": "1000", "start_date": "01/03/2024", "months": "120",
+            "rate_pct": "3", "repayment_type": "interest_only"}  # fmt: skip
+    for name, answer in (("Ancien", "yes"), ("Privé", "no"), ("Autre", "")):
+        post(client, "/properties/1/loans", {**loan, "name": name, "interest_deductible": answer})
+    post(client, "/loans/1/interests", {"year": "2025", "amount_eur": "30.5"})
+    text = client.get("/export/properties.csv").text
+    rows = data_of(text)
+    assert [r["interest_deductible"] for r in rows if r["type"] == "loan"] == ["yes", "no", ""]
+    yearly = ("woz_value", "loan_interest")
+    assert [(r["type"], r["date"]) for r in rows if r["type"] in yearly] == [
+        ("woz_value", "2025-01-01"),
+        ("loan_interest", "2025-12-31"),
+    ]  # fmt: skip
+    with TestClient(empty, base_url=BASE_URL) as other:
+        importer = Importer(other, "properties")
+        assert importer.run(text) == 6
+        assert data_of(other.get("/export/properties.csv").text) == rows
+        assert importer.counts(importer.preview(text))["Déjà présentes"] == 6
+
+
+def test_an_older_file_is_still_known_once_completed(
+    importer: Importer, client: TestClient
+) -> None:
+    """Its notary cost does not say which deed it paid for, and it has no registration date."""
+    assert importer.run(FILE) == 3
+    post(client, "/property-costs/1", {**NOTARY, "category": "notary_purchase_deed"})
+    post(client, "/properties/1", {**FLAT, "name": "Appartement", "address": "",
+                                   "main_home_since": "15/04/2024"})  # fmt: skip
+    assert importer.counts(importer.preview(FILE))["Déjà présentes"] == 3
+    assert importer.run(FILE) == 0
+
+
+@pytest.mark.parametrize(
+    ("row", "reason"),
+    [
+        (WOZ_ROW, "Cette année est déjà sur la ligne 3"),
+        (WOZ_ROW.replace("01-01", "06-01"), "Une valeur WOZ est celle d'un 1er janvier"),
+        (WOZ_ROW.replace("2025", "2099"), "date : L'année ne peut pas être dans le futur"),
+        (WOZ_ROW.replace("Appartement", "Maison"), "Bien inconnu : « Maison »"),
+        (WOZ_ROW.replace("woz_value", "loan_interest"), "Prêt inconnu : « »"),
+    ],
+)
+def test_a_refused_yearly_amount_says_why(importer: Importer, row: str, reason: str) -> None:
+    preview = importer.preview(HEADER + FLAT_ROW + WOZ_ROW + row)
+    (refused,) = importer.refused(preview).values()
+    assert re.sub(r"\s+", " ", refused) == reason
+
+
+def test_another_woz_value_for_a_known_year_is_refused(importer: Importer) -> None:
+    importer.run(HEADER + FLAT_ROW + WOZ_ROW)
+    preview = importer.preview(HEADER + FLAT_ROW + WOZ_ROW.replace("310000", "320000"))
+    assert importer.counts(preview) == {"Nouvelles lignes": 0, "Refusées": 1, "Déjà présentes": 1}
+
+
+def test_the_interest_of_a_loan_that_differs_is_refused(importer: Importer) -> None:
+    importer.run(LOAN_FILE)
+    interest = "Appartement,loan_interest,2024-12-31,,30,,,,,,Prêt,,,,\n"
+    assert importer.refused(importer.preview(LOAN_FILE + interest)) == {}
+    refused = importer.refused(importer.preview(LOAN_FILE.replace(",1200,", ",2400,") + interest))
+    assert "La ligne de ce prêt est refusée" in refused[6]

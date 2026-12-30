@@ -25,6 +25,7 @@ from app.routers import (
     splits,
     tax,
     unit_fees,
+    yearly_amounts,
 )
 from app.routers import settings as settings_pages  # `settings` is the configuration below
 from app.security import SameOriginMiddleware
@@ -72,6 +73,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(tax.router)
     app.include_router(properties.router)
     app.include_router(loans.router)
+    app.include_router(yearly_amounts.router)
     app.include_router(settings_pages.router)
     app.include_router(fragments.router)
     return app

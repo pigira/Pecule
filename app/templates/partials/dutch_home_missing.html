@@ -1,0 +1,5 @@
+{# What the main home lacks: the items of a list, on both Dutch reports. #}
+{% for home in report.home.homes %}
+{% if home.lacks_woz %}<li>{{ t("la valeur WOZ de {name} au 1er janvier {year} : le solde du logement n'est pas calculé ;", name=home.property.name, year=home.woz_year) }}</li>{% endif %}
+{% if home.unspecified_notary %}<li>{{ t("l'acte que paient des frais de notaire de {name} : ils ne sont pas comptés ;", name=home.property.name) }}</li>{% endif %}
+{% endfor %}

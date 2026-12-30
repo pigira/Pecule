@@ -7,11 +7,13 @@ import csv
 import io
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session, joinedload, selectinload
+from sqlalchemy.orm import Session, joinedload
 
 from app.models import (
     LOAN,
+    LOAN_INTEREST,
     PURCHASE,
+    WOZ_VALUE,
     Asset,
     Envelope,
     Loan,
@@ -22,9 +24,11 @@ from app.models import (
     Transaction,
     UnitFee,
 )
+from app.schemas import yes_or_no
 from app.services import income, income_file
 from app.services.csv_file import plain_number
 from app.services.envelopes import COST_FIELDS
+from app.services.properties import WITH_ALL_ROWS
 
 CSV_COLUMNS = [
     "transaction_id",
@@ -222,19 +226,22 @@ PROPERTY_COLUMNS = [
     "rate_pct",
     "repayment_type",
     "effect",  # of an early repayment
+    # Then for the Dutch Tax report.
+    "main_home_since",
+    "interest_deductible",  # yes, no, or empty when it is worked out
 ]
 
 
 def properties_csv(session: Session) -> str:
-    """Each Property, followed by its Acquisition costs, its Works and its Loans, each with its
-    changes of rate and its early repayments."""
+    """Each Property, followed by its WOZ values, its Acquisition costs, its Works and its Loans,
+    each with its changes of rate, its early repayments and the interest typed for a year."""
     buffer = io.StringIO()
     writer = csv.DictWriter(buffer, PROPERTY_COLUMNS, restval="", lineterminator="\n")
     writer.writeheader()
     properties = (
         select(Property)
         .options(
-            selectinload(Property.costs), selectinload(Property.loans).selectinload(Loan.changes)
+            *WITH_ALL_ROWS,
         )
         .order_by(Property.id)
     )
@@ -250,8 +257,19 @@ def properties_csv(session: Session) -> str:
                 "share_pct": plain_number(row.share_pct),
                 "address": row.address or "",
                 "created_at": row.created_at.isoformat(timespec="seconds"),
+                "main_home_since": (row.main_home_since.isoformat() if row.main_home_since else ""),
             }
         )
+        for woz in row.woz_values:
+            writer.writerow(
+                {
+                    "name": row.name,
+                    "type": WOZ_VALUE,
+                    "date": f"{woz.year}-01-01",
+                    "amount_eur": plain_number(woz.amount_eur),
+                    "created_at": woz.created_at.isoformat(timespec="seconds"),
+                }
+            )
         for cost in row.costs:
             writer.writerow(
                 {
@@ -267,6 +285,17 @@ def properties_csv(session: Session) -> str:
         for loan in row.loans:
             writer.writerow(_loan_cells(loan))
             writer.writerows(_loan_change_cells(change) for change in loan.changes)
+            for interest in loan.interests:
+                writer.writerow(
+                    {
+                        "name": row.name,
+                        "type": LOAN_INTEREST,
+                        "date": f"{interest.year}-12-31",
+                        "amount_eur": plain_number(interest.amount_eur),
+                        "created_at": interest.created_at.isoformat(timespec="seconds"),
+                        "loan": loan.name,
+                    }
+                )
     return buffer.getvalue()
 
 
@@ -281,6 +310,7 @@ def _loan_cells(loan: Loan) -> dict[str, object]:
         "months": loan.months,
         "rate_pct": plain_number(loan.rate_pct),
         "repayment_type": loan.repayment_type,
+        "interest_deductible": yes_or_no(loan.interest_deductible),
     }
 
 

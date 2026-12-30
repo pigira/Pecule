@@ -4,6 +4,7 @@ import csv
 import io
 
 from app.services.csv_file import plain_number
+from app.services.dutch_home import HomeOnlyReport, HomePart, HomeYear, LoanYear
 from app.services.dutch_report import DutchReport, Valuation
 from app.services.tax_report import lacks_rate
 from app.services.tax_report_file import INCOME_KINDS, envelope_cells, number
@@ -36,6 +37,9 @@ CSV_COLUMNS = [
     "amount_eur",
     "rate",
     "to_check",
+    # Of the main home, whose `amount_eur` is for the whole Property.
+    "property",
+    "declared_eur",  # what the owner declares; with a tax partner, both together
 ]
 
 
@@ -90,11 +94,7 @@ def report_csv(report: DutchReport) -> str:
         )
     for name in report.missing_details:
         writer.writerow({"kind": "missing_detail", "name": name})
-    for name, amount in report.details.model_dump().items():
-        if amount is not None:
-            column = "to_check" if name == "partner" else "amount_eur"
-            value = ("yes" if amount else "no") if name == "partner" else number(amount)
-            writer.writerow({"kind": "detail", "name": name, column: value})
+    _write_details(writer, report)
     provisional = "provisional_rate" if report.rules.has_provisional_rates else ""
     checks = {"savings_return": provisional, "debts_return": provisional}
     if report.lower:
@@ -109,7 +109,113 @@ def report_csv(report: DutchReport) -> str:
                 "to_check": checks.get(name, ""),
             }
         )
+    _write_homes(writer, report.home)
     return buffer.getvalue()
+
+
+def home_csv(report: HomeOnlyReport) -> str:
+    """The same columns, for a year with the main home only."""
+    buffer = io.StringIO()
+    writer = csv.DictWriter(buffer, CSV_COLUMNS, restval="", lineterminator="\n")
+    writer.writeheader()
+    for name in report.missing_details:
+        writer.writerow({"kind": "missing_detail", "name": name})
+    _write_details(writer, report)
+    _write_homes(writer, report.home)
+    return buffer.getvalue()
+
+
+def _write_details(writer: csv.DictWriter, report: DutchReport | HomeOnlyReport) -> None:
+    for name, amount in report.details.model_dump().items():
+        if amount is not None:
+            column = "to_check" if name == "partner" else "amount_eur"
+            value = ("yes" if amount else "no") if name == "partner" else number(amount)
+            writer.writerow({"kind": "detail", "name": name, column: value})
+
+
+def _write_homes(writer: csv.DictWriter, part: HomePart) -> None:
+    """Per main home: what it is made of, then each step of its Home balance ("home_step")."""
+    for home in part.homes:
+        for row in _home_rows(home):
+            writer.writerow({"property": home.property.name, **row})
+
+
+def _start_check(home: HomeYear) -> str:
+    """`moved_in_later`: what was paid before that day may not be deductible."""
+    if home.is_start_assumed:
+        return "purchase_date"
+    return "moved_in_later" if home.moved_in_later else ""
+
+
+def _loan_check(home: HomeYear, one: LoanYear) -> str:
+    if not one.is_deductible:
+        return "not_deductible"
+    if home.is_before_home:
+        return "before_main_home"
+    return "typed" if one.is_typed else "schedule"
+
+
+def _home_rows(home: HomeYear) -> list[dict[str, str]]:
+    valuation_day = f"{home.woz_year}-01-01"
+    rows = []
+    if home.woz:
+        amount = number(home.woz.amount_eur)
+        rows.append({"kind": "home_woz_value", "date": valuation_day, "amount_eur": amount})
+    elif home.lacks_woz:
+        rows.append({"kind": "missing_woz_value", "date": valuation_day})
+    rows.append(
+        {
+            "kind": "home_since",
+            "date": home.start.isoformat(),
+            "to_check": _start_check(home),
+        }
+    )
+    for one in home.loans:
+        rows.append(
+            {
+                "kind": "home_loan_interest",
+                "name": one.loan.name,
+                "amount_eur": number(one.interest_eur),
+                "to_check": _loan_check(home, one),
+            }
+        )
+    deducted = "before_main_home" if home.is_before_home else "deducted"
+    checks = {cost.id: deducted for cost in home.deducted_costs}
+    checks |= {cost.id: "no_deductible_loan" for cost in home.costs_without_loan}
+    checks |= {cost.id: "unspecified" for cost in home.unspecified_notary}
+    checks |= {cost.id: "to_check" for cost in home.other_costs}
+    for cost in home.costs:
+        rows.append(
+            {
+                "kind": "home_cost",
+                "name": cost.category,
+                "date": cost.cost_date.isoformat(),
+                "amount_eur": number(cost.amount_eur),
+                "to_check": checks.get(cost.id, "not_deductible"),
+            }
+        )
+    whole, declared = home.whole, home.declared
+    for name, amount, own in (
+        ("notional_amount", whole.notional_eur, declared.notional_eur),
+        ("loan_interest", -whole.interest_eur, -declared.interest_eur),
+        ("deductible_costs", -whole.costs_eur, -declared.costs_eur),
+        ("home_balance", whole.balance_eur, declared.balance_eur),
+        (
+            "small_debt_deduction",
+            -whole.small_debt_deduction_eur,
+            -declared.small_debt_deduction_eur,
+        ),
+        ("to_declare", whole.declared_eur, declared.declared_eur),
+    ):
+        rows.append(
+            {
+                "kind": "home_step",
+                "name": name,
+                "amount_eur": "" if amount is None else number(amount),
+                "declared_eur": "" if own is None else number(own),
+            }
+        )
+    return rows
 
 
 def _steps(report: DutchReport) -> list[tuple[str, float | None, float | None]]:

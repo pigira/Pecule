@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% from "macros.html" import icon %}
-{% from "property_macros.html" import cost_line, share_head, loans_section, pocket_section %}
+{% from "property_macros.html" import cost_line, share_head, loans_section, pocket_section, woz_section %}
 {% block title %}{{ t("Immobilier") }}{% endblock %}
 {% block heading %}{{ t("Immobilier") }}{% endblock %}
 
@@ -49,6 +49,7 @@
 {% set gone = [] %}
 {% if view.acquisition %}{% set _ = gone.append(tn(view.acquisition | length, "{count} ligne de frais d'achat", "{count} lignes de frais d'achat")) %}{% endif %}
 {% if view.works %}{% set _ = gone.append(tn(view.works | length, "{count} ligne de travaux", "{count} lignes de travaux")) %}{% endif %}
+{% if view.property.woz_values %}{% set _ = gone.append(tn(view.property.woz_values | length, "{count} valeur WOZ", "{count} valeurs WOZ")) %}{% endif %}
 {% if view.loans %}{% set _ = gone.append(tn(view.loans.views | length, "{count} prêt", "{count} prêts")) %}{% endif %}
 {{- t("Supprimer le bien « {name} » ?", name=name) }}{% if gone %} {{ t("Seront aussi supprimés : {rows}.", rows=gone | join(", ")) }}{% endif -%}
 {%- endmacro %}
@@ -78,7 +79,7 @@
     <header class="property-header">
       <div>
         <h2 id="property-{{ property.id }}-title" class="card-title">{{ property.name }} <span class="badge">{{ t(property_use_labels[property.use]) }}</span></h2>
-        <p class="card-note">{{ country_name(property.country) }} · {{ t("acheté le {date}", date=property.purchase_date | date_fr) }}{% if property.address %} · {{ property.address }}{% endif %}</p>
+        <p class="card-note">{{ country_name(property.country) }} · {{ t("acheté le {date}", date=property.purchase_date | date_fr) }}{% if property.main_home_since and property.use == "main_home" %} · {{ t("résidence principale depuis le {date}", date=property.main_home_since | date_fr) }}{% endif %}{% if property.address %} · {{ property.address }}{% endif %}</p>
       </div>
       <div class="actions">
         <a class="icon-btn" href="/properties/{{ property.id }}/edit" title="{{ t("Modifier ce bien") }}"
@@ -104,6 +105,7 @@
 
     {{ cost_list(property, "acquisition", t("Frais d'achat"), view.acquisition, t("Ajouter des frais"), t("Agent immobilier, notaire, taxe d'achat, expertise… : aucun pour l'instant.")) }}
     {{ cost_list(property, "works", t("Travaux"), view.works, t("Ajouter des travaux"), t("Aucuns travaux pour l'instant.")) }}
+    {{ woz_section(property) }}
     {{ loans_section(view) }}
     {% if view.loans %}{{ pocket_section(view) }}{% endif %}
   </article>

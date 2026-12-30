@@ -15,11 +15,11 @@ from app.tax_rules import DutchRules
 _RESIDUE = 1e-6
 
 
-def _down(value: float) -> int:
+def round_down(value: float) -> int:
     return math.floor(value + _RESIDUE)
 
 
-def _up(value: float) -> int:
+def round_up(value: float) -> int:
     return math.ceil(value - _RESIDUE)
 
 
@@ -58,19 +58,19 @@ class NotionalReturn:
 def notional_return(wealth: Wealth, rules: DutchRules) -> NotionalReturn:
     """With a partner, for both together: how they share it does not change the total, but for
     the rounding."""
-    savings = _down(wealth.savings_eur)
-    assets = _down(wealth.investments_eur + wealth.other_eur)
-    debts = _up(max(wealth.debts_eur - rules.debt_threshold_eur * wealth.persons, 0.0))
-    savings_return = _down(savings * rules.savings_rate)
-    assets_return = _down(assets * rules.assets_rate)
-    debts_return = _up(debts * rules.debts_rate)
+    savings = round_down(wealth.savings_eur)
+    assets = round_down(wealth.investments_eur + wealth.other_eur)
+    debts = round_up(max(wealth.debts_eur - rules.debt_threshold_eur * wealth.persons, 0.0))
+    savings_return = round_down(savings * rules.savings_rate)
+    assets_return = round_down(assets * rules.assets_rate)
+    debts_return = round_up(debts * rules.debts_rate)
     taxable_return = savings_return + assets_return - debts_return
 
     base = max(savings + assets - debts, 0)
     allowance = rules.allowance_eur * wealth.persons
     taxed_base = max(base - allowance, 0)
-    share = _down(safe_ratio(taxed_base, base) * 10_000) / 10_000
-    income = _down(max(taxable_return, 0) * share)
+    share = round_down(safe_ratio(taxed_base, base) * 10_000) / 10_000
+    income = round_down(max(taxable_return, 0) * share)
     return NotionalReturn(
         savings_return_eur=savings_return,
         assets_return_eur=assets_return,
@@ -82,7 +82,7 @@ def notional_return(wealth: Wealth, rules: DutchRules) -> NotionalReturn:
         taxed_base_eur=taxed_base,
         share=share,
         income_eur=income,
-        tax_eur=_down(income * rules.tax_rate),
+        tax_eur=round_down(income * rules.tax_rate),
     )
 
 
@@ -123,11 +123,11 @@ class ActualReturn:
     @property
     def taxed_eur(self) -> float:
         """Never negative, and a loss is not carried to another year. No allowance."""
-        return max(_down(self.total_eur), 0)
+        return max(round_down(self.total_eur), 0)
 
 
 def actual_tax(result: ActualReturn, rules: DutchRules) -> float:
-    return _down(result.taxed_eur * rules.tax_rate)
+    return round_down(result.taxed_eur * rules.tax_rate)
 
 
 def after_credits(

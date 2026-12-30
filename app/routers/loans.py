@@ -13,7 +13,7 @@ from app.i18n import N_, t
 from app.loans import CONSTANT_INSTALMENT, LOWER_INSTALMENT, schedule
 from app.models import EARLY_REPAYMENT, LOAN_CHANGE_KINDS, RATE_CHANGE, Loan, LoanChange, Property
 from app.routers.properties import back_to, errors_of, property_or_404, validation_context
-from app.schemas import LoanChangeForm, LoanForm
+from app.schemas import LoanChangeForm, LoanForm, yes_or_no
 from app.services import loans
 from app.services.errors import FormError
 from app.timeutil import local_today
@@ -74,7 +74,7 @@ def edit_loan_page(
     session: Session = Depends(get_session),
     settings: Settings = Depends(get_settings),
 ) -> HTMLResponse:
-    loan = _loan_or_404(session, loan_id)
+    loan = loan_or_404(session, loan_id)
     values = {
         "name": loan.name,
         "amount_eur": format_input_number(loan.amount_eur),
@@ -82,6 +82,7 @@ def edit_loan_page(
         "months": str(loan.months),
         "rate_pct": format_input_number(loan.rate_pct),
         "repayment_type": loan.repayment_type,
+        "interest_deductible": yes_or_no(loan.interest_deductible),
     }
     return _render_loan(request, session, settings, loan.property, values, loan=loan)
 
@@ -94,7 +95,7 @@ def update_loan(
     session: Session = Depends(get_session),
     settings: Settings = Depends(get_settings),
 ):
-    loan = _loan_or_404(session, loan_id)
+    loan = loan_or_404(session, loan_id)
     try:
         form = LoanForm.model_validate(data, context=validation_context(settings))
         loans.update_loan(session, loan, form)
@@ -109,7 +110,7 @@ def update_loan(
 @router.post("/loans/{loan_id}/delete")
 def delete_loan(loan_id: int, session: Session = Depends(get_session)) -> RedirectResponse:
     """The page has asked for a confirmation."""
-    loan = _loan_or_404(session, loan_id)
+    loan = loan_or_404(session, loan_id)
     message, anchor = t("Prêt supprimé : {name}", name=loan.name), f"loans-{loan.property_id}"
     loans.delete_loan(session, loan)
     return back_to(message, anchor)
@@ -122,7 +123,7 @@ def delete_loan(loan_id: int, session: Session = Depends(get_session)) -> Redire
 def new_change_page(
     request: Request, loan_id: int, kind: str = "", session: Session = Depends(get_session)
 ) -> HTMLResponse:
-    loan = _loan_or_404(session, loan_id)
+    loan = loan_or_404(session, loan_id)
     values = {"effect": LOWER_INSTALMENT}
     return _render_change(request, session, loan, _known_kind(kind), values)
 
@@ -135,7 +136,7 @@ def create_change(
     data: dict[str, str] = Depends(read_form),
     session: Session = Depends(get_session),
 ):
-    loan = _loan_or_404(session, loan_id)
+    loan = loan_or_404(session, loan_id)
     values = {**data, "kind": _known_kind(kind)}
     try:
         created = loans.create_change(session, loan, LoanChangeForm.model_validate(values))
@@ -206,7 +207,7 @@ def _known_kind(kind: str) -> str:
     return kind
 
 
-def _loan_or_404(session: Session, loan_id: int) -> Loan:
+def loan_or_404(session: Session, loan_id: int) -> Loan:
     loan = session.get(Loan, loan_id)
     if loan is None:
         raise HTTPException(status_code=404, detail=t("Prêt introuvable"))

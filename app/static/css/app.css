@@ -1428,6 +1428,11 @@ input[type="file"] { max-width: 100%; }
 .tax-compare .tax-step-total { padding-top: 6px; border-top: 1px solid var(--border); font-weight: 650; }
 .tax-compare .cell-note { font-weight: 500; white-space: normal; }
 .tax-accounts { margin-bottom: 8px; }
+.tax-year { margin: 0; }
+.tax-home .cost-table { margin-bottom: 4px; }
+.tax-home-title { margin: 20px 0 8px; font-size: 0.9375rem; font-weight: 600; }
+.tax-home .tax-downloads { margin-top: 16px; }
+.tax-home .btn { max-width: 100%; white-space: normal; }
 .tax-checks, .tax-sources { display: grid; gap: 6px; padding-left: 18px; list-style: disc; }
 .tax section[id] { scroll-margin-top: 90px; }
 .tax-print-header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }

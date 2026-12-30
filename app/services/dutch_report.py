@@ -16,8 +16,9 @@ from app.config import Settings
 from app.i18n import name_key
 from app.models import Asset, Envelope, Income, Transaction
 from app.schemas import DutchTaxDetailsForm
-from app.services import backfill, curves, history, pricing, tax_report
-from app.tax_rules import DutchRules
+from app.services import backfill, curves, dutch_home, history, pricing, tax_report
+from app.services.dutch_home import HomeOnlyReport, HomePart
+from app.tax_rules import DutchRules, HomeRules
 from app.taxation import HALF_A_CENT
 from app.timeutil import local_today
 
@@ -100,6 +101,7 @@ class DutchReport:
     rows_without_rate: (
         int  # Income, purchases and Sales in a foreign currency, counted as if in EUR
     )
+    home: HomePart  # box 1, apart from all the rest, which is box 3
 
     @property
     def start_day(self) -> date:
@@ -167,7 +169,9 @@ class DutchReport:
 
     @property
     def is_complete(self) -> bool:
-        return not (self.missing_details or self.missing or self.rows_without_rate)
+        return not (
+            self.missing_details or self.missing or self.rows_without_rate or self.home.has_missing
+        )
 
     @property
     def has_old_prices(self) -> bool:
@@ -190,9 +194,13 @@ class DutchReport:
         return [envelope for envelope in found.values() if envelope.envelope_type in types]
 
 
-def build(session: Session, settings: Settings, country: str, year: int) -> DutchReport | None:
+def build(
+    session: Session, settings: Settings, country: str, year: int
+) -> DutchReport | HomeOnlyReport | None:
     """None: there are no rules for that year."""
     rules = tax_rules.rules_of(country, year)
+    if isinstance(rules, HomeRules):
+        return dutch_home.build(session, settings, country, year)
     if not isinstance(rules, DutchRules):
         return None
     today = local_today(settings.display_timezone)
@@ -231,6 +239,7 @@ def build(session: Session, settings: Settings, country: str, year: int) -> Dutc
         missing=missing,
         rows_without_rate=sum(tax_report.lacks_rate(row.income) for row in income)
         + sum(row.rows_without_rate for row in positions),
+        home=dutch_home.home_part(session, year, today, bool(details.partner)),
     )
 
 

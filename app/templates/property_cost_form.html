@@ -28,11 +28,12 @@
       <div class="field">
         <label for="category">{{ t("Catégorie") }}</label>
         <select id="category" name="category" {{ describedby(errors, "category") }}>
-          {% for code, label in cost_category_labels[kind].items() %}
+          {% for code, label in cost_category_labels[kind].items() if code != "notary" or values.get("category") == "notary" %}
           <option value="{{ code }}"{% if values.get("category") == code %} selected{% endif %}>{{ t(label) }}</option>
           {% endfor %}
         </select>
         {{ field_error(errors, "category") }}
+        {% if not is_works %}<p class="hint">{{ t("Notaire : deux lignes si la facture couvre les deux actes. Seul l'acte de prêt se déduit aux Pays-Bas.") }}</p>{% endif %}
       </div>
       <div class="field">
         <label for="amount_eur">{{ t("Montant") }} <span class="label-note">€</span></label>

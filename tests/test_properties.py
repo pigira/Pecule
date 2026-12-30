@@ -20,7 +20,12 @@ FLAT = {
     "share_pct": "50",
     "address": "1 rue de l'Exemple",
 }
-NOTARY = {"category": "notary", "cost_date": "02/03/2024", "amount_eur": "1 500,50", "note": "Acte"}
+NOTARY = {
+    "category": "notary_loan_deed",
+    "cost_date": "02/03/2024",
+    "amount_eur": "1 500,50",
+    "note": "Acte",
+}
 TAX = {"category": "transfer_tax", "cost_date": "02/03/2024", "amount_eur": "6000"}
 KITCHEN = {"category": "kitchen", "cost_date": "10/06/2024", "amount_eur": "12 000", "note": "Pose"}
 
@@ -148,12 +153,12 @@ def test_a_cost_is_edited_and_deleted(client: TestClient, flat: None) -> None:
     form = unescape(client.get("/property-costs/1/edit").text)
     assert 'value="1500,5"' in form and 'value="Acte"' in form
     answer = post(client, "/property-costs/1", {**NOTARY, "amount_eur": "2000"})
-    assert said(answer) == "Frais d'achat modifiés : Notaire, 02/03/2024"
+    assert said(answer) == "Frais d'achat modifiés : Notaire : acte de prêt, 02/03/2024"
     assert answer.headers["location"] == "/immobilier#acquisition-1"
     assert breakdown(page(client))["Frais d'achat"][0] == "8 000,00 €"
 
     answer = post(client, "/property-costs/1/delete")
-    assert said(answer) == "Frais d'achat supprimés : Notaire, 02/03/2024"
+    assert said(answer) == "Frais d'achat supprimés : Notaire : acte de prêt, 02/03/2024"
     assert breakdown(page(client))["Frais d'achat"][0] == "6 000,00 €"
 
 
@@ -170,7 +175,7 @@ def test_works_are_edited_and_deleted(client: TestClient, flat: None) -> None:
 def test_what_is_added_is_confirmed_without_its_amount(client: TestClient) -> None:
     assert said(post(client, "/properties", FLAT)) == "Bien ajouté : Appartement démo"
     answer = post(client, "/properties/1/costs?kind=acquisition", NOTARY)
-    assert said(answer) == "Frais d'achat ajoutés : Notaire, 02/03/2024"
+    assert said(answer) == "Frais d'achat ajoutés : Notaire : acte de prêt, 02/03/2024"
     answer = post(client, "/properties/1/costs?kind=works", KITCHEN)
     assert said(answer) == "Travaux ajoutés : Cuisine, 10/06/2024"
 
