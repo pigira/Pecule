@@ -9,7 +9,7 @@ import pytest
 
 from app import box3
 from app.box3 import ActualReturn, PositionYear, Wealth
-from app.tax_rules import NETHERLANDS_2026
+from app.tax_rules import NETHERLANDS, NETHERLANDS_2026, DutchRules, rules_of
 
 
 @pytest.mark.parametrize(
@@ -101,3 +101,137 @@ def test_foreign_tax_lowers_the_tax_to_zero_at_most() -> None:
 def test_the_british_treaty_rate_is_known() -> None:
     """Its page has no country code in the official list, unlike the others."""
     assert NETHERLANDS_2026.treaty_rates["GB"] == 0.10
+
+
+# ---- 2020 to 2025 ------------------------------------------------------------------------
+
+
+def dutch(year: int) -> DutchRules:
+    rules = rules_of(NETHERLANDS, year)
+    assert isinstance(rules, DutchRules)
+    return rules
+
+
+def old_return(wealth: Wealth, rules: DutchRules) -> box3.OldReturn:
+    assert rules.old_method is not None
+    return box3.old_return(wealth, rules.old_method, rules)
+
+
+@pytest.mark.parametrize(
+    ("year", "wealth", "declared_part", "debts_return", "income", "tax"),
+    [
+        # The new method of 2021 and 2022, whichever one the report keeps.
+        (2021, Wealth(350_000, other_eur=250_000, debts_eur=90_000), 1, 2_136, 10_931, 3_388),
+        (2022, Wealth(150_000), 1, 0, 0, 0),
+        (2022, Wealth(350_000, 50_000, has_partner=True), 0.5, 0, 1_032, 319),
+        (2022, Wealth(100_000, 150_000, debts_eur=50_000, has_partner=True), 1, 994, 3_717, 1_152),
+        (2023, Wealth(150_000), 1, 0, 855, 273),
+        (2023, Wealth(350_000, has_partner=True), 0.5, 0, 1_085, 347),
+        (2023, Wealth(100_000, 150_000, 0, 50_000, True), 1, 1_063, 4_088, 1_308),
+        (2024, Wealth(150_000), 1, 0, 1_339, 482),
+        (2024, Wealth(150_000, has_partner=True), 0.5, 0, 259, 93),
+        (2024, Wealth(150_000, 75_000, 200_000, 100_000), 1, 2_513, 13_437, 4_837),
+        (2024, Wealth(150_000, 75_000, 200_000, 100_000, True), 0.5, 2_417, 5_372, 1_933),
+        (2024, Wealth(5_000, 7_498, 250_000, has_partner=True), 1, 0, 8_838, 3_181),
+        (2025, Wealth(150_000), 1, 0, 1_264, 455),
+        (2025, Wealth(150_000, has_partner=True), 0.5, 0, 237, 85),
+        (2025, Wealth(150_000, 75_000, 200_000, 100_000), 1, 2_597, 12_885, 4_638),
+        (2025, Wealth(150_000, 75_000, 200_000, 100_000, True), 0.5, 2_495, 5_135, 1_848),
+        (2025, Wealth(5_000, 97_376, 250_000, has_partner=True), 1, 0, 13_781, 4_961),
+    ],
+)  # fmt: skip
+def test_the_official_examples_of_the_past_years(
+    year: int, wealth: Wealth, declared_part: float, debts_return: float, income: float, tax: float
+) -> None:
+    """Every example of the pages "Hoe wordt mijn box 3-inkomen over 2021 (to 2025) berekend?". With
+    a part of 0.5, each partner declares half of the base: the amounts are those of one of them."""
+    result = box3.notional_return(wealth, dutch(year), declared_part=declared_part)
+    assert (result.debts_return_eur, result.income_eur, result.tax_eur) == (
+        debts_return, income, tax,
+    )  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("wealth", "income", "tax"),
+    [
+        # The appendix of the "Besluit rechtsherstel box 3" (Staatscourant 2022, 17063) gives
+        # 5 450.30 and 1 624.11. Its debts are those above the threshold of 3 200.
+        (Wealth(110_000, 100_000, debts_eur=13_200), 5_450, 1_689),
+        (Wealth(110_000, other_eur=100_000, debts_eur=98_200), 1_624, 503),
+    ],
+)
+def test_the_old_method_of_the_official_examples(wealth: Wealth, income: float, tax: float) -> None:
+    result = old_return(wealth, dutch(2021))
+    assert (result.income_eur, result.tax_eur) == (income, tax)
+
+
+@pytest.mark.parametrize(
+    ("year", "steps", "income", "tax"),
+    [
+        # The three brackets of "Oude methode box 3-inkomen", for a base of 1 100 000 after the
+        # allowance: 72 797 x 1.789 % + 932 775 x 4.185 % + 94 428 x 5.28 %, then 30 %.
+        (2020, [72_797, 932_775, 94_428], 45_324, 13_597),
+        # 50 000 x 1.898 % + 900 000 x 4.501 % + 150 000 x 5.69 %, then 31 %.
+        (2021, [50_000, 900_000, 150_000], 49_993, 15_497),
+        # 50 650 x 1.818 % + 911 700 x 4.366 % + 137 650 x 5.53 %, then 31 %.
+        (2022, [50_650, 911_700, 137_650], 48_337, 14_984),
+    ],
+)
+def test_the_old_method_has_three_brackets(
+    year: int, steps: list[float], income: float, tax: float
+) -> None:
+    rules = dutch(year)
+    result = old_return(Wealth(1_100_000 + rules.allowance_eur), rules)
+    assert [step.amount_eur for step in result.steps] == steps
+    assert (result.income_eur, result.tax_eur) == (income, tax)
+
+
+def test_the_old_method_gives_each_partner_half_of_the_wealth() -> None:
+    """Its brackets are per person. 300 000 - 100 000 = 200 000, so 100 000 each:
+    50 000 x 1.898 % + 50 000 x 4.501 % = 3 199.50, then 31 %: 991 each."""
+    result = old_return(Wealth(300_000, has_partner=True), dutch(2021))
+    assert (result.taxed_base_eur, result.persons, result.base_per_person_eur) == (
+        200_000,
+        2,
+        100_000,
+    )
+    assert (result.income_per_person_eur, result.income_eur, result.tax_eur) == (
+        3_199,
+        6_398,
+        1_982,
+    )
+
+
+@pytest.mark.parametrize("wealth", [Wealth(), Wealth(50_000), Wealth(10, debts_eur=90_000)])
+def test_the_old_method_taxes_nothing_up_to_the_allowance(wealth: Wealth) -> None:
+    result = old_return(wealth, dutch(2021))
+    assert (result.taxed_base_eur, result.income_eur, result.tax_eur) == (0, 0, 0)
+
+
+@pytest.mark.parametrize("year", [2023, 2024, 2025, 2026])
+def test_there_is_no_old_method_since_2023(year: int) -> None:
+    assert dutch(year).old_method is None
+
+
+@pytest.mark.parametrize(
+    ("year", "country", "rate"),
+    [
+        # "Verdragsstaten IB - Ingezetenen" of January 2024 and of January 2025.
+        (2024, "US", 0.15), (2024, "IN", 0.15), (2024, "TJ", 0.15), (2024, "TR", 0.20),
+        (2025, "US", 0.15), (2025, "IN", 0.15), (2025, "TJ", None), (2025, "AD", 0.15),
+        # The edition of 2024 announced it for that year; the next ones say 1 January 2025.
+        (2024, "AD", None),
+        (2026, "IN", 0.10),
+    ],
+)  # fmt: skip
+def test_the_treaty_rates_are_those_of_the_table_of_each_year(
+    year: int, country: str, rate: float | None
+) -> None:
+    rates = dutch(year).treaty_rates
+    assert rates is not None
+    assert rates.get(country) == rate
+
+
+@pytest.mark.parametrize("year", [2020, 2021, 2022, 2023])
+def test_a_year_without_its_table_has_no_treaty_rate(year: int) -> None:
+    assert dutch(year).treaty_rates is None

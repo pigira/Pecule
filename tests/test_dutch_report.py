@@ -379,10 +379,11 @@ def test_income_and_sources_are_folded_on_screen_only(client: TestClient, fictio
     assert "Rompu" in text_of(printed)
 
 
-def test_without_a_last_choice_the_only_known_year_is_shown(client: TestClient) -> None:
-    """2025 would be the last full year in 2026, but it has no rules."""
+def test_without_a_last_choice_the_last_full_year_is_shown(client: TestClient) -> None:
     freeze_today(date(2026, 7, 1))
-    assert "Pas encore de règles" not in text_of(client.get("/fiscalite?country=nl").text)
+    page = client.get("/fiscalite?country=nl").text
+    assert '<option value="2025" selected>' in page
+    assert "Pas encore de règles" not in text_of(page)
 
 
 def test_the_csv_holds_everything(client: TestClient, fictional: dict) -> None:

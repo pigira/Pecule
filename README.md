@@ -47,8 +47,8 @@ what it cost, what it is worth today and what selling has already earned, in EUR
   The sales, the income and the official sources are folded, with their number and total; a click on
   an amount to declare opens its rows.
   It prints (or saves as a PDF from the browser) and downloads as a CSV. For now: France, income of
-  2020 to 2025, and the Netherlands, 2026: box 3 and
-  the main home (box 1); the main home only for 2027. It also
+  2020 to 2025, and the Netherlands: box 3 for 2020 to 2026, and the main home (box 1) for 2026
+  and 2027. It also
   checks a Dutch provisional refund, and estimates the tax that the main home saves. Always an estimate to check: see [Tax report](#tax-report).
 - **Page of an asset** ("Ouvrir la fiche", in the expanded row and the "⋯" menu, or its name in
   "Ventes"): "Ajouter un achat" and "Vendre" at the top, the same key figures and chart as the
@@ -615,8 +615,23 @@ notional = (savings * rate + investments and other assets * rate - debts above t
            * (net wealth - allowance) / net wealth
 actual   = value at the end - value at the start - purchases + sales, fees left out
            + gross dividends and interest + what you typed; never below zero, no allowance
-tax      = 36 % of either
+tax      = 36 % of either (30 % in 2020, 31 % in 2021 and 2022, 32 % in 2023)
 ```
+
+Until 2022, the notional return has a second, older method, which only looks at the size of the wealth:
+
+```
+old notional = (net wealth - allowance) of each person, taxed by three brackets of return
+```
+
+- For 2021 and 2022, the page keeps the method with the lower tax, says which one, and unfolds the other.
+- With a tax partner, the old method splits the wealth in two equal parts: its brackets are per person.
+- For 2020, "Compléter ou corriger mes informations" asks whether your tax was contested in time, or
+  was not final on 24 December 2021. Yes: like 2021. No: the old method only, without the actual
+  return. Empty: everything is shown, and the report is "Incomplet".
+- The official tables of tax treaties were found for 2024, 2025 and 2026. For 2020 to 2023, no foreign
+  tax credit is counted, and the report says so.
+- Before 2026, the main home is not worked out.
 
 - 1 January is a day without trading: the last close and FX rate of the year before stand for it. When
   one is missing, the security is named and left out, never counted as zero.
@@ -627,7 +642,9 @@ tax      = 36 % of either
 - Until 31 December, the actual return is marked "à ce jour".
 - The CSV has a `kind` per row: `position`, the types of Income, `detail` (what you typed), `step` (both
   computations, in the order of the page) and `missing_price`, `missing_rate`, `missing_detail`.
-  `to_check` flags a provisional rate, an FX rate counted as 1, and the `lower` of both taxes.
+  `to_check` flags a provisional rate, an FX rate counted as 1, a dividend taxed abroad in a year
+  without its table of treaties (`no_treaty_table`), and the `lower` of the taxes. The steps of the old
+  method start with `old_`; `old_bracket_1` to `3` are for one person.
 
 A main home in the Netherlands belongs to box 1, with the income from work. The report gives the
 amounts to declare, not a tax:

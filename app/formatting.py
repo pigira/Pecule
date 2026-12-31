@@ -58,10 +58,10 @@ def format_money(value: float, currency: str = "EUR", signed: bool = False) -> s
     return _sign(rounded, signed) + unit + _digits(rounded, 2)
 
 
-def format_percent(ratio: float, signed: bool = False) -> str:
+def format_percent(ratio: float, signed: bool = False, decimals: int = 2) -> str:
     """0.2383 -> "23,83 %" or "23.83%"."""
     space = "" if is_english() else NBSP
-    return f"{format_number(ratio * 100, 2, signed)}{space}%"
+    return f"{format_number(ratio * 100, decimals, signed)}{space}%"
 
 
 def format_quantity(value: float) -> str:

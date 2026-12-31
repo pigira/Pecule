@@ -15,7 +15,16 @@ from app.formatting import format_input_number
 from app.schemas import EXPAT_SCHEMES, form_errors
 from app.services import dutch_report, dutch_report_file, tax_report, tax_report_file
 from app.services.dutch_home import HomeOnlyReport
-from app.tax_rules import FRANCE, TAX_COUNTRIES, HomeRules, rules_of, years_with_rules
+from app.tax_rules import (
+    FRANCE,
+    HOME_RULES,
+    NETHERLANDS,
+    TAX_COUNTRIES,
+    DutchRules,
+    HomeRules,
+    rules_of,
+    years_with_rules,
+)
 from app.timeutil import local_today
 from app.web import (
     COOKIE_SECONDS,
@@ -192,6 +201,7 @@ def _render_details(
     values: dict[str, str],
     errors: dict[str, str] | None = None,
 ) -> HTMLResponse:
+    rules = rules_of(country, year)
     context = page_context(
         request,
         session,
@@ -202,7 +212,9 @@ def _render_details(
         year=year,
         expat_schemes=EXPAT_SCHEMES,
         # For a year with the main home only, nothing on box 3 is asked.
-        is_home_only=isinstance(rules_of(country, year), HomeRules),
+        is_home_only=isinstance(rules, HomeRules),
+        has_home_rules=country == NETHERLANDS and year in HOME_RULES,
+        depends_on_contest=isinstance(rules, DutchRules) and rules.depends_on_contest,
         action=tax_url(country, year, "/details"),
         back_url=tax_url(country, year),
     )
