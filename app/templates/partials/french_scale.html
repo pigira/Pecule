@@ -25,7 +25,7 @@
     {%- else %}{{ t("D'après cette estimation, les deux donnent le même impôt.") }}{% endif %} {{ t("C'est une estimation, pas un conseil.") }}</span></p>
 
   <h3 class="tax-home-title">{{ t("Le calcul au barème") }}</h3>
-  <p class="card-note">{{ t("Couple marié ou pacsé") if household.is_couple else t("Personne seule") }}, {{ t("parts : {count}", count=household.parts | qty) }}</p>
+  <p class="card-note">{{ t("Couple marié ou pacsé, parts : {count}", count=household.parts | qty) if household.is_couple else t("Personne seule, parts : {count}", count=household.parts | qty) }}</p>
   <table class="cost-table">
     <caption class="sr-only">{{ t("Le calcul au barème") }}</caption>
     <tbody>
@@ -33,8 +33,8 @@
       {% if scale.gains_eur %}{{ cost_line(t("Plus-values imposables"), scale.gains_eur, none) }}{% endif %}
       {% if scale.holding_allowance_eur %}{{ cost_line(t("Abattement pour durée de détention"), -scale.holding_allowance_eur, none) }}{% endif %}
       {% if scale.investment_income_eur %}{{ cost_line(t("Dividendes et intérêts"), scale.investment_income_eur, none) }}{% endif %}
-      {% if scale.dividend_allowance_eur %}{% set label %}{{ t("Abattement sur les dividendes d'actions") }}<span class="dd-note">{{ t("{rate} de la case {code}", rate=scale.scale.dividend_allowance | pct, code=report.rules.boxes.share_dividends.code) }}</span>{% endset %}{{ cost_line(label, -scale.dividend_allowance_eur, none) }}{% endif %}
-      {% if scale.deducted_social_eur %}{% set label %}{{ t("Part déductible des prélèvements sociaux") }}<span class="dd-note">{{ t("{rate} des revenus reçus en France", rate=scale.scale.deductible_social_rate | pct) }}</span>{% endset %}{{ cost_line(label, -scale.deducted_social_eur, none) }}{% endif %}
+      {% if scale.dividend_allowance_eur %}{% set label %}{{ t("Abattement sur les dividendes d'actions") }}<span class="dd-note">{{ t("{rate} de la case {code}", rate=scale.rules.dividend_allowance | pct, code=report.rules.boxes.share_dividends.code) }}</span>{% endset %}{{ cost_line(label, -scale.dividend_allowance_eur, none) }}{% endif %}
+      {% if scale.deducted_social_eur %}{% set label %}{{ t("Part déductible des prélèvements sociaux") }}<span class="dd-note">{{ t("{rate} des revenus reçus en France", rate=scale.rules.deductible_social_rate | pct) }}</span>{% endset %}{{ cost_line(label, -scale.deducted_social_eur, none) }}{% endif %}
       {{ cost_line(t("Revenu imposable avec ces placements"), scale.income_with_eur, none, is_total=true) }}
       {{ cost_line(t("Impôt du foyer avec ces placements"), scale.tax_with_eur, none) }}
       {{ cost_line(t("Impôt du foyer sans eux"), -scale.tax_without_eur, none) }}
@@ -44,15 +44,17 @@
 
   {% if scale.holding_allowance_eur %}
   <h3 class="tax-home-title">{{ t("Actions achetées avant 2018") }}</h3>
-  <p class="card-note">{{ t("Au barème seulement, le gain baisse de 50 % après deux ans de détention, de 65 % après huit ans. Les actions vendues sont les plus anciennes ; les moins-values baissent d'abord les gains sans abattement.") }}</p>
-  {% if printed %}{{ holding_table(scale.slices, printed) }}{% else %}{% call folded(t("Actions achetées avant 2018")) %}{{ holding_table(scale.slices, printed) }}{% endcall %}{% endif %}
+  {% set (higher_years, higher), (lower_years, lower) = scale.rules.holding_allowances %}
+  {% set holding_note = t("Au barème seulement, le gain baisse de {lower} après {lower_years} ans de détention, de {higher} après {higher_years} ans. Les actions vendues sont les plus anciennes ; les moins-values baissent d'abord les gains sans abattement.", lower=lower | pct, lower_years=lower_years, higher=higher | pct, higher_years=higher_years) %}
+  {% if printed %}<p class="card-note">{{ holding_note }}</p>{{ holding_table(scale.slices, printed) }}{% else %}{% call folded(t("Actions achetées avant 2018")) %}<p class="card-note">{{ holding_note }}</p>{{ holding_table(scale.slices, printed) }}{% endcall %}{% endif %}
   {% endif %}
 
   <h3 class="tax-home-title">{{ t("Ce que l'estimation suppose") }}</h3>
   <ul class="tax-checks">
+    {% if scale.lost_flat_credit_eur %}<li>{{ t("Pour les comptes tenus en France, le crédit d'impôt étranger ne dépasse pas l'impôt sur le revenu du foyer : au taux forfaitaire, {amount} sont perdus et s'ajoutent à l'impôt estimé en haut du rapport.", amount=scale.lost_flat_credit_eur | money) }}</li>{% endif %}
     {% if scale.social_to_deduct_next_year_eur %}<li>{{ t("Au barème, {amount} de prélèvements sociaux baisseront aussi votre revenu imposable de {year}, l'année où vous les payez. Cette économie n'est pas comptée ici.", amount=scale.social_to_deduct_next_year_eur | money, year=report.year + 1) }}</li>{% endif %}
     {% if scale.unknown_funds %}<li>{{ t("Fonds ou ETF achetés avant 2018 : {names}. Ceux qui détiennent plus de 75 % d'actions ont droit à l'abattement pour durée de détention, qui n'est pas compté ici : l'impôt au barème est alors plus bas.", names=scale.unknown_funds | join(", ")) }}</li>{% endif %}
-    {% if scale.dividend_allowance_eur %}<li>{{ t("L'abattement de {rate} est compté pour toutes les actions. Les sociétés immobilières cotées (SIIC) et celles d'un pays sans convention fiscale avec la France n'y ont pas droit.", rate=scale.scale.dividend_allowance | pct) }}</li>{% endif %}
+    {% if scale.dividend_allowance_eur %}<li>{{ t("L'abattement de {rate} est compté pour toutes les actions. Les sociétés immobilières cotées (SIIC) et celles d'un pays sans convention fiscale avec la France n'y ont pas droit.", rate=scale.rules.dividend_allowance | pct) }}</li>{% endif %}
     <li>{{ t("La contribution sur les hauts revenus n'est pas calculée : elle commence à 250 000 € pour une personne seule, 500 000 € pour un couple.") }}</li>
     <li>{{ t("Vos réductions et crédits d'impôt personnels ne sont pas comptés.") }}</li>
     <li>{{ t("L'option s'applique aussi à vos placements absents de Pécule : ils ne sont pas comptés.") }}</li>

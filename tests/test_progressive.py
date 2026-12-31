@@ -143,6 +143,10 @@ def pool(*contents: tuple[date, object]) -> list[PoolMovement]:
     return [PoolMovement(i, day, content) for i, (day, content) in enumerate(contents)]  # type: ignore[arg-type]
 
 
+def parts(sale: taxation.TaxableSale) -> list[tuple[date, float]]:
+    return [(part.day, part.quantity) for part in sale.consumed]
+
+
 def test_a_sale_takes_the_oldest_shares_first() -> None:
     old, new, sold, later = date(2015, 1, 5), date(2019, 1, 5), date(2022, 1, 5), date(2023, 1, 5)
     sales = taxation.taxable_sales(
@@ -153,8 +157,8 @@ def test_a_sale_takes_the_oldest_shares_first() -> None:
             (later, Disposal(10, 300)),
         )
     )
-    assert sales[2].holdings == ((old, 4),)
-    assert sales[3].holdings == ((old, 6), (new, 4))
+    assert parts(sales[2]) == [(old, 4)]
+    assert parts(sales[3]) == [(old, 6), (new, 4)]
     # The gain still follows the average price: 300 - 10 x 20.
     assert sales[3].gain_eur == pytest.approx(100)
 
@@ -171,6 +175,34 @@ def test_splits_and_fees_in_units_change_every_purchase_alike() -> None:
         )
     )
     # 20 + 20 shares, of which the fee leaves nine tenths.
-    [(first, a), (second, b)] = sales[4].holdings
+    [(first, a), (second, b)] = parts(sales[4])
     assert (first, second) == (old, new)
     assert (a, b) == pytest.approx((18, 9))
+
+
+def test_a_split_changes_the_purchases_of_its_listing_only() -> None:
+    old, new, sold = date(2015, 1, 5), date(2019, 1, 5), date(2023, 1, 5)
+    sales = taxation.taxable_sales(
+        [
+            PoolMovement("a", old, Purchase(10, 100), listing=1),
+            PoolMovement("b", new, Purchase(10, 300), listing=2),
+            PoolMovement("split", date(2020, 1, 1), Split(2), listing=1),
+            PoolMovement("sold", sold, Disposal(20, 900), listing=1),
+        ]
+    )
+    assert parts(sales["sold"]) == [(old, 20)]
+
+
+def test_a_split_after_a_sale_of_shares_bought_on_another_listing() -> None:
+    old, new, sold = date(2015, 1, 5), date(2019, 1, 5), date(2020, 1, 5)
+    sales = taxation.taxable_sales(
+        [
+            PoolMovement("a", old, Purchase(10, 100), listing=1),
+            PoolMovement("b", new, Purchase(10, 300), listing=2),
+            # Takes the ten shares bought on the first listing, where ten are still held.
+            PoolMovement("sold", sold, Disposal(10, 500), listing=2),
+            PoolMovement("split", date(2021, 1, 1), Split(2), listing=1),
+            PoolMovement("last", date(2022, 1, 5), Disposal(20, 900), listing=1),
+        ]
+    )
+    assert parts(sales["last"]) == [(new, 20)]

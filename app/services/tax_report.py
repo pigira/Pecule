@@ -600,8 +600,8 @@ HOUSEHOLD_SITUATION = ("household_couple", "household_parts")
 
 
 def nearest_household(session: Session, year: int) -> tuple[int, dict[str, float]] | None:
-    """The situation and the parts of the nearest other year where both are filled in, the earlier
-    one when two are as near. None: there is none, or `year` has its own."""
+    """What `year` lacks of the situation and the parts, from the nearest other year where both are
+    filled in, the earlier one when two are as near. None: there is none, or nothing is missing."""
     rows = session.scalars(
         select(TaxDetail).where(
             TaxDetail.country == tax_rules.FRANCE, TaxDetail.name.in_(HOUSEHOLD_SITUATION)
@@ -610,11 +610,14 @@ def nearest_household(session: Session, year: int) -> tuple[int, dict[str, float
     by_year: dict[int, dict[str, float]] = {}
     for row in rows:
         by_year.setdefault(row.year, {})[row.name] = row.amount_eur
-    if year in by_year:
-        return None
+    missing = [name for name in HOUSEHOLD_SITUATION if name not in by_year.get(year, {})]
     filled = [y for y, values in by_year.items() if len(values) == len(HOUSEHOLD_SITUATION)]
+    if not missing:
+        return None
     nearest = min(filled, key=lambda y: (abs(y - year), y), default=None)
-    return None if nearest is None else (nearest, by_year[nearest])
+    return (
+        None if nearest is None else (nearest, {name: by_year[nearest][name] for name in missing})
+    )
 
 
 def save_details(session: Session, country: str, year: int, form: DetailsForm) -> None:

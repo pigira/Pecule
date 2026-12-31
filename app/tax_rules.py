@@ -61,15 +61,14 @@ class ProgressiveScale:
     single_relief_eur: float
     couple_relief_eur: float
     sources: tuple[Source, ...]
-    # The same from 2020 to 2025.
-    relief_rate: float = 0.4525
-    dividend_allowance: float = 0.40  # on what goes in 2DC
+    relief_rate: float
+    dividend_allowance: float  # on what goes in 2DC
     # The part of the social charges taken off the taxable income, in points. The increase of
     # 2025 did not change it.
-    deductible_social_rate: float = 0.068
-    holding_allowance_before: date = date(2018, 1, 1)  # the purchases before that day only
+    deductible_social_rate: float
+    holding_allowance_before: date  # the purchases before that day only
     # (full years of holding, part of the gain left untaxed), the longest first.
-    holding_allowances: tuple[tuple[int, float], ...] = ((8, 0.65), (2, 0.50))
+    holding_allowances: tuple[tuple[int, float], ...]
 
 
 @dataclass(frozen=True)
@@ -234,13 +233,18 @@ def _scale(
     calculator: str,
     *more_sources: Source,
 ) -> ProgressiveScale:
-    """The rates did not change from 2020 to 2025. `calculator`: the folder of that year in the
-    code of the tax authority."""
+    """The rates and allowances written here are the same from 2020 to 2025. `calculator`:
+    the folder of that year in the code of the tax authority."""
     return ProgressiveScale(
         brackets=tuple(zip(thresholds, (0.11, 0.30, 0.41, 0.45), strict=True)),
         half_part_cap_eur=half_part_cap_eur,
         single_relief_eur=single_relief_eur,
         couple_relief_eur=couple_relief_eur,
+        relief_rate=0.4525,
+        dividend_allowance=0.40,
+        deductible_social_rate=0.068,
+        holding_allowance_before=date(2018, 1, 1),
+        holding_allowances=((8, 0.65), (2, 0.50)),
         sources=(
             Source(
                 N_("Barème, parts, décote et CSG déductible"),

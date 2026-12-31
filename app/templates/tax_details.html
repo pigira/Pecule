@@ -81,7 +81,7 @@
   <section class="card form-section" id="household" aria-labelledby="household-title">
     <header class="card-header">
       <h2 id="household-title" class="card-title">{{ t("Votre foyer en {year}", year=year) }}</h2>
-      <p class="card-note">{{ t("Pour comparer le taux forfaitaire et le barème progressif. Il faut les trois : sinon, le rapport ne montre que le taux forfaitaire.") }}{% if household_year %} <strong>{{ t("Repris de {year} : la situation et les parts, à vérifier.", year=household_year) }}</strong>{% endif %}</p>
+      <p class="card-note">{{ t("Pour comparer le taux forfaitaire et le barème progressif. Il faut les trois : sinon, le rapport ne montre que le taux forfaitaire.") }}{% if household_year %} <strong>{{ t("Situation et parts : ce qui manquait est repris de {year}, à vérifier.", year=household_year) }}</strong>{% endif %}</p>
     </header>
     <div class="form-grid">
       {{ amount_field("household_income", t("Revenu imposable du foyer"), t("Celui de votre avis d'impôt, moins vos placements suivis ici s'il les contient déjà. Écrivez 0 si vous n'en avez pas.")) }}

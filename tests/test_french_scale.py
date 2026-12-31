@@ -192,8 +192,25 @@ def test_the_credit_of_an_account_in_france_stops_at_the_income_tax(
     household(client, 2024, "0")
     scale = compared(session, settings, 2024)
     assert (scale.credit_eur, scale.tax_eur) == pytest.approx((0, 172))
+    # At the flat rate, the credit stops at the 128 of income tax: it is not paid back.
+    assert (scale.flat_credit_eur, scale.flat_eur) == pytest.approx((128, 172))
+    assert scale.lower is None
+    assert "22,00 €" in text_of(section_of(client.get(url(2024)).text, TITLE)).replace(NBSP, " ")
     household(client, 2024, "50000")
     assert compared(session, settings, 2024).credit_eur == pytest.approx(150)
+
+
+def test_the_two_credits_share_the_income_tax(
+    client: TestClient, session: Session, settings: Settings, france: Envelope, abroad: Envelope
+) -> None:
+    for envelope in (france, abroad):
+        receive(session, envelope, "dividende", date(2024, 5, 5), 1000, 150, "US0000000001")
+    household(client, 2024, "0")
+    scale = compared(session, settings, 2024)
+    # Income tax of 256 at the flat rate: 128 go to the credit abroad (150), 128 are left.
+    assert scale.flat_credit_eur == pytest.approx(150 + 128)
+    # None at the scale: the credit abroad still lowers the social charges.
+    assert scale.credit_eur == pytest.approx(150)
 
 
 # ---- shares bought before 2018 --------------------------------------------------------------
@@ -306,8 +323,12 @@ def test_the_situation_and_the_parts_come_from_the_nearest_year(client: TestClie
     assert fields(2020) == ("", "0", "1")
     assert fields(2022) == ("", "0", "1")
     assert fields(2024) == ("60000", "1", "2,5")
-    assert "Repris de 2024" in text_of(client.get(url(2025, "/details")).text)
-    assert "Repris de" not in text_of(client.get(url(2024, "/details")).text)
+    assert "repris de 2024" in text_of(client.get(url(2025, "/details")).text)
+    assert "repris de" not in text_of(client.get(url(2024, "/details")).text)
+
+    # A year that has one of the two keeps it, and takes the other.
+    fill(client, 2025, household_parts="3")
+    assert fields(2025) == ("", "1", "3")
 
 
 @pytest.mark.parametrize(

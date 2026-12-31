@@ -35,7 +35,7 @@ class HoldingSlice:
 @dataclass(frozen=True)
 class ScaleComparison:
     household: Household
-    scale: ProgressiveScale
+    rules: ProgressiveScale
     slices: list[HoldingSlice]  # of the shares sold at a gain
     unknown_funds: list[str]  # held long enough, but their part of shares is unknown
     gains_eur: float  # the Taxable gains, before the allowance
@@ -46,21 +46,14 @@ class ScaleComparison:
     # withheld in France at the payment, of the next one otherwise.
     deducted_social_eur: float
     social_to_deduct_next_year_eur: float  # not counted in the estimate
+    income_with_eur: float  # what the household is taxed on, with the investments
     tax_with_eur: float  # the income tax of the household, with the investments
     tax_without_eur: float
     social_eur: float  # the same for both
     credit_eur: float
     flat_income_tax_eur: float
     flat_credit_eur: float
-
-    @property
-    def income_with_eur(self) -> float:
-        return taxable_income(
-            self.household,
-            self.gains_eur - self.holding_allowance_eur,
-            self.investment_income_eur - self.dividend_allowance_eur,
-            self.deducted_social_eur,
-        )
+    lost_flat_credit_eur: float  # counted in the report, which does not know the household
 
     @property
     def income_tax_eur(self) -> float:
@@ -88,7 +81,7 @@ class ScaleComparison:
 
     @property
     def sources(self) -> tuple[Source, ...]:
-        return self.scale.sources
+        return self.rules.sources
 
 
 def household_of(details: TaxDetailsForm) -> Household | None:
@@ -130,16 +123,25 @@ def compare(report: FrenchReport, details: TaxDetailsForm) -> ScaleComparison | 
     deducted = withheld_in_france * scale.deductible_social_rate
     next_year = report.gains.taxable_eur + report.income_eur - withheld_in_france
 
-    income_with = taxable_income(
-        household,
-        report.gains.taxable_eur - holding_allowance,
-        report.income_eur - dividend_allowance,
-        deducted,
-    )
+    added = report.gains.taxable_eur - holding_allowance + report.income_eur - dividend_allowance
+    income_with = max(household.income_eur + added - deducted, 0.0)
     tax_with = progressive.income_tax(household, income_with, scale)
+    tax_without = progressive.income_tax(household, household.income_eur, scale)
+    flat_income_tax = report.amount_of("income_tax")
+    credited = [row for row in report.counted_income if row.credit_eur and row.is_abroad]
+    gross_abroad = max(sum(row.gross_eur for row in credited), 0.0)
+    net_abroad = max(sum(row.net_eur for row in credited), 0.0)
+    average_rate = tax_with / income_with if income_with else 0.0
+    flat_credit = _credit(
+        report,
+        tax_without + flat_income_tax,
+        report.rules.income_tax_rate * gross_abroad,
+        gross_abroad,
+    )
+    lost_flat_credit = report.credit_eur - flat_credit
     return ScaleComparison(
         household=household,
-        scale=scale,
+        rules=scale,
         slices=slices,
         unknown_funds=unknown_funds if report.gains.taxable_eur else [],
         gains_eur=report.gains.taxable_eur,
@@ -148,19 +150,15 @@ def compare(report: FrenchReport, details: TaxDetailsForm) -> ScaleComparison | 
         dividend_allowance_eur=dividend_allowance,
         deducted_social_eur=deducted,
         social_to_deduct_next_year_eur=next_year * scale.deductible_social_rate,
+        income_with_eur=income_with,
         tax_with_eur=tax_with,
-        tax_without_eur=progressive.income_tax(household, household.income_eur, scale),
+        tax_without_eur=tax_without,
         social_eur=report.amount_of("social"),
-        credit_eur=_credit(report, tax_with, income_with),
-        flat_income_tax_eur=report.amount_of("income_tax"),
-        flat_credit_eur=report.credit_eur,
+        credit_eur=_credit(report, tax_with, average_rate * net_abroad, gross_abroad),
+        flat_income_tax_eur=flat_income_tax,
+        flat_credit_eur=flat_credit,
+        lost_flat_credit_eur=lost_flat_credit if lost_flat_credit >= HALF_A_CENT else 0.0,
     )
-
-
-def taxable_income(
-    household: Household, gains_eur: float, income_eur: float, deducted_eur: float
-) -> float:
-    return max(household.income_eur + gains_eur + income_eur - deducted_eur, 0.0)
 
 
 def _slices(report: FrenchReport, scale: ProgressiveScale) -> tuple[list[HoldingSlice], list[str]]:
@@ -172,10 +170,12 @@ def _slices(report: FrenchReport, scale: ProgressiveScale) -> tuple[list[Holding
         if result.gain_eur <= 0:
             continue
         per_unit = result.gain_eur / result.quantity
-        for bought_on, quantity in result.holdings:
-            rate = progressive.holding_rate(bought_on, row.sale.trade_date, scale)
+        for part in result.consumed:
+            rate = progressive.holding_rate(part.day, row.sale.trade_date, scale)
             if asset.asset_type == SHARE:
-                slices.append(HoldingSlice(row, bought_on, quantity, per_unit * quantity, rate))
+                slices.append(
+                    HoldingSlice(row, part.day, part.quantity, per_unit * part.quantity, rate)
+                )
             elif rate:
                 funds[asset.name] = None
     return slices, list(funds)
@@ -187,15 +187,15 @@ def _income_withheld_in_france(report: FrenchReport) -> float:
     return min(max(gross, 0.0), report.income_eur)
 
 
-def _credit(report: FrenchReport, tax_with_eur: float, income_with_eur: float) -> float:
-    """The foreign tax credit, limited as the calculator of the tax authority does: in France,
-    by the income tax of the household; abroad, by the income tax at its average rate on that
-    income, then by the social charges on it. Never more than at the flat rate."""
-    in_france = min(report.declared_eur(tax_rules.CREDIT_IN_FRANCE), tax_with_eur)
-    credited = [row for row in report.counted_income if row.credit_eur and row.is_abroad]
-    gross = max(sum(row.gross_eur for row in credited), 0.0)
-    net = max(sum(row.net_eur for row in credited), 0.0)
-    income_tax = tax_with_eur * min(net / income_with_eur, 1.0) if income_with_eur else 0.0
-    french_tax = income_tax + gross * report.rules.social_rate_on_income
-    abroad = min(report.declared_eur(tax_rules.CREDIT_ABROAD), french_tax)
+def _credit(
+    report: FrenchReport, household_tax_eur: float, tax_abroad_eur: float, gross_abroad_eur: float
+) -> float:
+    """The foreign tax credit, limited as the calculator of the tax authority does. For income
+    received abroad, by `tax_abroad_eur`, the income tax on it, and by the social charges on it.
+    For income received in France, by what is left of the income tax of the household: without
+    any, that credit is lost, at the flat rate too. Never more than in the report."""
+    social = gross_abroad_eur * report.rules.social_rate_on_income
+    abroad = min(report.declared_eur(tax_rules.CREDIT_ABROAD), tax_abroad_eur + social)
+    tax_left = max(household_tax_eur - min(abroad, tax_abroad_eur), 0.0)
+    in_france = min(report.declared_eur(tax_rules.CREDIT_IN_FRANCE), tax_left)
     return min(in_france + abroad, report.credit_eur)
