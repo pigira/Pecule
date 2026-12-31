@@ -116,6 +116,13 @@ def check_not_negative(value: float) -> float:
     return value
 
 
+def check_yes_or_no(value: float | None) -> float | None:
+    """An answer kept as a number: 1 or 0, or None when the question was left open."""
+    if value not in (None, 0, 1):
+        raise ValueError(t("Valeur invalide ou manquante"))
+    return value
+
+
 def one_line(value: Any, limit: int) -> str:
     """A text as an input keeps it, without line breaks, and as a CSV file gives it back,
     without a space at the end once cut."""
@@ -756,16 +763,43 @@ class LoanChangeForm(BaseModel):
         return value or LOWER_INSTALMENT
 
 
+MAX_PARTS = 20  # beyond, a typing error
+
+
 class TaxDetailsForm(BaseModel):
     """What the owner may add to a French Tax report. Empty: not filled in, which is not zero."""
 
     prior_losses: OptionalDecimal = None
     already_paid: OptionalDecimal = None
+    # The household, for the Progressive scale only: without the three, it is not compared.
+    household_income: OptionalDecimal = None  # without the investments held in Pécule
+    household_couple: OptionalDecimal = None  # 1: married or in a PACS; 0: alone
+    household_parts: OptionalDecimal = None
 
-    @field_validator("prior_losses", "already_paid")
+    @field_validator("prior_losses", "already_paid", "household_income")
     @classmethod
     def _amount(cls, value: float | None) -> float | None:
         return None if value is None else check_not_negative(value)
+
+    @field_validator("household_couple")
+    @classmethod
+    def _yes_or_no(cls, value: float | None) -> float | None:
+        return check_yes_or_no(value)
+
+    @field_validator("household_parts")
+    @classmethod
+    def _parts(cls, value: float | None, info: ValidationInfo) -> float | None:
+        if value is None:
+            return None
+        if info.data.get("household_couple") and value < 2:
+            raise ValueError(t("Au moins deux parts pour un couple"))
+        if value < 1:
+            raise ValueError(t("Au moins une part"))
+        if value > MAX_PARTS:
+            raise ValueError(t("Au plus {count} parts", count=MAX_PARTS))
+        if value * 4 % 1:
+            raise ValueError(t("Les parts se comptent par quarts : 1,25, 1,5, 2…"))
+        return value
 
 
 # The part of the gross amount that the Dutch expat scheme ("ruling") leaves untaxed, in percent.
@@ -837,9 +871,7 @@ class DutchTaxDetailsForm(BaseModel):
     @field_validator("partner", "contested")
     @classmethod
     def _yes_or_no(cls, value: float | None) -> float | None:
-        if value not in (None, 0, 1):
-            raise ValueError(t("Valeur invalide ou manquante"))
-        return value
+        return check_yes_or_no(value)
 
 
 def form_errors(error: ValidationError) -> dict[str, str]:

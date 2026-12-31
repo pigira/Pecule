@@ -77,6 +77,34 @@
       {% endif %}
     </div>
   </section>
+  {% if has_scale %}
+  <section class="card form-section" id="household" aria-labelledby="household-title">
+    <header class="card-header">
+      <h2 id="household-title" class="card-title">{{ t("Votre foyer en {year}", year=year) }}</h2>
+      <p class="card-note">{{ t("Pour comparer le taux forfaitaire et le barème progressif. Il faut les trois : sinon, le rapport ne montre que le taux forfaitaire.") }}{% if household_year %} <strong>{{ t("Repris de {year} : la situation et les parts, à vérifier.", year=household_year) }}</strong>{% endif %}</p>
+    </header>
+    <div class="form-grid">
+      {{ amount_field("household_income", t("Revenu imposable du foyer"), t("Celui de votre avis d'impôt, moins vos placements suivis ici s'il les contient déjà. Écrivez 0 si vous n'en avez pas.")) }}
+      <div class="field">
+        <label for="household_couple">{{ t("Situation") }} <span class="label-note">{{ t("facultatif") }}</span></label>
+        <select id="household_couple" name="household_couple" {{ describedby(errors, "household_couple", hint=true) }}>
+          {% for value, label in [("", N_("Non précisé")), ("0", N_("Personne seule")), ("1", N_("Couple marié ou pacsé"))] %}
+          <option value="{{ value }}"{% if values.get("household_couple", "") == value %} selected{% endif %}>{{ t(label) }}</option>
+          {% endfor %}
+        </select>
+        {{ field_error(errors, "household_couple") }}
+        <p class="hint" id="household_couple-hint">{{ t("Un couple qui déclare ses revenus ensemble. En union libre, chacun est une personne seule.") }}</p>
+      </div>
+      <div class="field">
+        <label for="household_parts">{{ t("Nombre de parts") }} <span class="label-note">{{ t("facultatif") }}</span></label>
+        <input id="household_parts" name="household_parts" value="{{ values.get("household_parts", "") }}" type="text"
+               inputmode="decimal" autocomplete="off" {{ describedby(errors, "household_parts", hint=true) }}>
+        {{ field_error(errors, "household_parts") }}
+        <p class="hint" id="household_parts-hint">{{ t("Il est écrit sur votre avis d'impôt : 1 pour une personne seule, 2 pour un couple, puis une demi-part pour chacun des deux premiers enfants.") }}</p>
+      </div>
+    </div>
+  </section>
+  {% endif %}
   {% if has_home_rules %}
   <section class="card form-section" id="work" aria-labelledby="work-title">
     <header class="card-header">

@@ -65,6 +65,9 @@ class TaxableSale:
     cost_eur: float
     proceeds_eur: float
     steps: list[PoolStep]  # from the first purchase to this Sale included
+    # Which shares left, for their holding period only: (day of the purchase, quantity), first in,
+    # first out, even though the gain follows the average price.
+    holdings: tuple[tuple[date, float], ...] = ()
 
     @property
     def gain_eur(self) -> float:
@@ -79,6 +82,7 @@ def taxable_sales(history: Sequence[PoolMovement]) -> dict[Hashable, TaxableSale
     leave nothing takes nothing."""
     held_on: dict[Hashable, float] = {}  # by listing
     held = cost_eur = 0.0  # over all of them
+    bought: list[tuple[date, float]] = []  # what is left of each purchase, the oldest first
     steps: list[PoolStep] = []
     sales: dict[Hashable, TaxableSale] = {}
     for movement in sorted(history, key=_rank):
@@ -89,6 +93,7 @@ def taxable_sales(history: Sequence[PoolMovement]) -> dict[Hashable, TaxableSale
             held += quantity
             cost_eur += amount_eur
             held_on[movement.listing] = held_on.get(movement.listing, 0.0) + quantity
+            bought.append((movement.day, quantity))
             average_eur = safe_ratio(cost_eur, held)
         elif isinstance(content, Split | UnitFee):
             on_listing, amount_eur = held_on.get(movement.listing, 0.0), 0.0
@@ -100,6 +105,8 @@ def taxable_sales(history: Sequence[PoolMovement]) -> dict[Hashable, TaxableSale
                 quantity = 0.0
             if not quantity:
                 continue
+            # Alike for every purchase, as in the FIFO of the rest of the app.
+            bought = [(day, left * (held + quantity) / held) for day, left in bought]
             held += quantity
             held_on[movement.listing] += quantity
             average_eur = safe_ratio(cost_eur, held)
@@ -110,11 +117,13 @@ def taxable_sales(history: Sequence[PoolMovement]) -> dict[Hashable, TaxableSale
             is_oversold = content.quantity - held > QUANTITY_TOLERANCE
             share = safe_ratio(quantity, content.quantity) if is_oversold else 1.0
             amount_eur = content.proceeds_eur * share
+            holdings, bought = _take_oldest(bought, quantity)
             held -= quantity
             held_on[movement.listing] = max(held_on.get(movement.listing, 0.0) - quantity, 0.0)
             if held <= QUANTITY_TOLERANCE:  # a float residue is not a share
                 held = 0.0
                 held_on.clear()
+                bought = []
             cost_eur = held * average_eur
         kind = _KINDS[type(content)]
         steps.append(
@@ -122,9 +131,24 @@ def taxable_sales(history: Sequence[PoolMovement]) -> dict[Hashable, TaxableSale
         )
         if kind == SALE:
             sales[movement.key] = TaxableSale(
-                quantity, average_eur, quantity * average_eur, amount_eur, list(steps)
+                quantity, average_eur, quantity * average_eur, amount_eur, list(steps), holdings
             )
     return sales
+
+
+def _take_oldest(
+    bought: list[tuple[date, float]], quantity: float
+) -> tuple[tuple[tuple[date, float], ...], list[tuple[date, float]]]:
+    """The purchases that `quantity` consumes, and what is left of them all."""
+    taken, left = [], []
+    for day, available_quantity in bought:
+        used = min(available_quantity, quantity)
+        quantity -= used
+        if used > QUANTITY_TOLERANCE:
+            taken.append((day, used))
+        if available_quantity - used > QUANTITY_TOLERANCE:
+            left.append((day, available_quantity - used))
+    return tuple(taken), left
 
 
 def _rank(movement: PoolMovement) -> tuple[date, int]:
