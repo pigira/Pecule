@@ -6,6 +6,8 @@
   "gains": {"income_tax": N_("Impôt sur les plus-values"), "social": N_("Prélèvements sociaux sur les plus-values")},
   "income": {"income_tax": N_("Impôt sur les dividendes et intérêts"), "social": N_("Prélèvements sociaux sur les dividendes et intérêts")},
 } %}
+{% set is_computed = report.has_computed_losses %}
+{% set computed_badge %}{% if is_computed %} <span class="badge badge-warn">{{ t("calculé par Pécule, à vérifier") }}</span>{% endif %}{% endset %}
 {% set details_url = tax_url(report.country, report.year, "/details") %}
 
 <div class="notice {% if not report.is_complete %}notice-warn{% endif %} tax-status">
@@ -15,7 +17,7 @@
     {% if not report.is_complete %}
     <p><strong>{{ t("Incomplet.") }}</strong> {{ t("Il manque :") }}</p>
     <ul>
-      {% if report.needs_prior_losses %}<li>{{ t("vos moins-values des années précédentes, qui baisseraient l'impôt ;") }}</li>{% endif %}
+      {% if report.needs_prior_losses %}<li>{% if is_computed %}{{ t("vos moins-values des années précédentes : Pécule en a calculé {amount}, à vérifier et à taper ;", amount=report.available_losses_eur | money) }}{% else %}{{ t("vos moins-values des années précédentes, qui baisseraient l'impôt ;") }}{% endif %}</li>{% endif %}
       {% if report.needs_already_paid %}<li>{{ t("l'impôt que vous avez déjà payé, pour savoir ce qui reste dû ;") }}</li>{% endif %}
       {% for envelope in report.envelopes_without_country %}
       {% set name %}{% if printed %}{{ envelope.name }}{% else %}<a href="/settings/envelopes/{{ envelope.id }}/edit">{{ envelope.name }}</a>{% endif %}{% endset %}
@@ -40,6 +42,7 @@
     <h2 class="kpi-label">{{ t("Plus-value imposable") }}</h2>
     <p class="kpi-value">{{ report.gains.taxable_eur | money }}</p>
     <p class="kpi-sub">{{ tn(report.sales | length, "{count} vente", "{count} ventes", zero="aucune vente") }}</p>
+    {% if report.gains.prior_used_eur %}<p class="kpi-sub">{{ t("après {amount} de moins-values précédentes", amount=report.gains.prior_used_eur | money) }}{{ computed_badge }}</p>{% endif %}
   </div>
   {{ noted_figure("tax-received", t("Dividendes et intérêts"), report.income_eur | money, t("bruts, avant toute retenue"), printed) }}
 </section>
@@ -112,11 +115,34 @@
   {{ sales_table(report.sales, printed) }}
   <dl class="tax-sums">
     <div><dt>{{ t("Total des ventes") }}</dt><dd>{{ gain(report.gains.net_eur) }}</dd></div>
-    {% if report.gains.prior_used_eur %}<div><dt>{{ t("Moins-values précédentes utilisées") }}</dt><dd>{{ (-report.gains.prior_used_eur) | money }}</dd></div>{% endif %}
+    {% if report.gains.prior_used_eur %}<div><dt>{{ t("Moins-values précédentes utilisées") }}{{ computed_badge }}</dt><dd>{{ (-report.gains.prior_used_eur) | money }}</dd></div>{% endif %}
     {% if report.gains.loss_eur %}<div><dt>{{ t("Moins-value à reporter sur les dix années suivantes") }}</dt><dd>{{ report.gains.loss_eur | money }}</dd></div>
     {% else %}<div><dt>{{ t("Plus-value imposable") }}</dt><dd>{{ report.gains.taxable_eur | money }}</dd></div>{% endif %}
   </dl>
 {% endcall %}
+{% endif %}
+
+{% if report.carried_losses %}
+<section class="card" id="tax-losses" aria-labelledby="tax-losses-title">
+  <header class="card-header">
+    {{ noted_title("tax-losses-title", t("Moins-values des années précédentes"), t("Elles baissent les plus-values imposables pendant dix ans, la plus ancienne d'abord, après les moins-values de l'année."), printed) }}
+  </header>
+  {% if is_computed %}<p class="tax-note">{{ computed_badge }}</p>{% endif %}
+  {% set columns = [t("Moins-value"), t("Utilisée avant {year}", year=report.year), t("Utilisée en {year}", year=report.year), t("Reste")] %}
+  <table class="tax-boxes tax-losses">
+    <thead><tr><th scope="col">{{ t("Année") }}</th>{% for column in columns %}<th scope="col">{{ column }}</th>{% endfor %}</tr></thead>
+    <tbody>
+      {% for loss in report.carried_losses %}
+      <tr><th scope="row">{{ t("Montant tapé pour {year}", year=loss.year) if loss.is_typed else loss.year }}</th>
+        {%- for amount in (loss.amount_eur, loss.used_before_eur, loss.used_eur, loss.left_eur) %} <td data-label="{{ columns[loop.index0] }}">{{ amount | money }}</td>{% endfor %}</tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  <ul class="tax-checks">
+    {% if report.carried_losses | selectattr("is_typed") | list %}<li>{{ t("Pécule ne connaît pas l'âge d'un montant tapé : retirez-en vous-même les moins-values de plus de dix ans.") }}</li>{% endif %}
+    {% if is_computed %}<li>{{ t("Pécule ne connaît que vos ventes enregistrées ici. Il ne compte ni celles d'avant {year}, ni celles faites chez un autre courtier : comparez avec vos déclarations, puis tapez le bon montant.", year=report.first_loss_year) }}</li>{% endif %}
+  </ul>
+</section>
 {% endif %}
 
 {% for id, title, rows in [("income", t("Dividendes et intérêts reçus"), report.counted_income), ("compensations", t("Indemnités, à qualifier"), report.compensations)] if rows %}

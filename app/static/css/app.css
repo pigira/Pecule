@@ -1414,6 +1414,7 @@ input[type="file"] { max-width: 100%; }
 .tax-plain .tax-row > td { border-top: 1px solid var(--border-strong); }
 .tax-plain .tax-steps { margin: 2px 0 8px 12px; width: calc(100% - 12px); }
 .tax-note { margin-bottom: 12px; }
+.tax-losses { margin-bottom: 8px; }
 .positions .tax-steps-row > td:nth-child(n) { padding: 0 0 12px; border-top: 0; text-align: left; }
 .tax-steps-row summary { width: fit-content; color: var(--link); cursor: pointer; }
 .tax-scroll { overflow-x: auto; }
@@ -1444,6 +1445,13 @@ input[type="file"] { max-width: 100%; }
   .tax-parts .tax-track { grid-row: 2; grid-column: 1 / -1; }
   .positions .tax-steps-row { margin-top: 12px; }
   .tax-boxes :is(th, td) { padding-right: 10px; }
+  /* Four amounts do not fit side by side: each takes a line, with the name of its column. */
+  .tax-losses, .tax-losses tbody, .tax-losses tr { display: block; }
+  .tax-losses thead { display: none; }
+  .tax-losses tr { padding: 8px 0; border-top: 1px solid var(--border); }
+  .tax-losses :is(th, td) { display: flex; justify-content: space-between; gap: 16px; padding: 2px 0; border: 0; }
+  .tax-losses th { font-weight: 600; }
+  .tax-losses td::before { content: attr(data-label); color: var(--muted); font-weight: 400; }
   .tax-boxes .cell-note { white-space: normal; }
 }
 /* A table inside a card stays a table: it scrolls sideways. */

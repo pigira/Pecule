@@ -216,6 +216,10 @@ def _render_details(
         has_home_rules=country == NETHERLANDS and year in HOME_RULES,
         depends_on_contest=isinstance(rules, DutchRules) and rules.depends_on_contest,
         counts_own_use=isinstance(rules, DutchRules) and rules.counts_own_use,
+        computed_losses=tax_report.computed_losses(session, country, year)
+        if country == FRANCE
+        else None,
+        first_loss_year=tax_report.first_loss_year(),
         action=tax_url(country, year, "/details"),
         back_url=tax_url(country, year),
     )

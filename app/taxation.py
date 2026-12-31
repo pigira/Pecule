@@ -4,13 +4,14 @@ The Taxable gain is computed beside FIFO, never instead of it (docs/adr/0003). T
 the boxes of a return are in tax_rules.py.
 """
 
-from collections.abc import Hashable, Iterable, Sequence
-from dataclasses import dataclass
+from collections.abc import Hashable, Iterable, Mapping, Sequence
+from dataclasses import dataclass, replace
 from datetime import date
 
 from app.calc import QUANTITY_TOLERANCE, Split, UnitFee, safe_ratio
 
 HALF_A_CENT = 0.005  # below, an amount in EUR is shown as zero
+YEARS_TO_USE_A_LOSS = 10  # after its own
 
 
 @dataclass(frozen=True)
@@ -150,6 +151,60 @@ def offset_losses(gains_eur: Iterable[float], prior_losses_eur: float) -> NetGai
         net = 0.0
     used = min(max(net, 0.0), prior_losses_eur)
     return NetGains(max(net, 0.0) - used, used, max(-net, 0.0))
+
+
+@dataclass(frozen=True)
+class CarriedLoss:
+    """A net loss of an earlier year in the report of a later one, or an amount that the owner
+    typed, which stands for every loss that came before."""
+
+    year: int  # of the loss; that for which the amount was typed
+    is_typed: bool
+    amount_eur: float
+    used_before_eur: float = 0.0  # by the gains of the years in between
+    used_eur: float = 0.0  # by those of the year of the report
+
+    @property
+    def available_eur(self) -> float:
+        """At the start of the year of the report."""
+        return self.amount_eur - self.used_before_eur
+
+    @property
+    def left_eur(self) -> float:
+        return self.available_eur - self.used_eur
+
+    @property
+    def last_year(self) -> int:
+        """The last one it can serve. The latest loss in a typed amount is of the year before."""
+        return self.year + YEARS_TO_USE_A_LOSS - self.is_typed
+
+
+def carried_losses(
+    nets_eur: Mapping[int, float], typed_eur: Mapping[int, float], year: int
+) -> list[CarriedLoss]:
+    """What `year` may use of the losses before it, the oldest first, and what it does use.
+
+    `nets_eur`: by year, the Sales together; `typed_eur`: the amounts available at the start of a
+    year, which replace what was worked out until then."""
+    losses: list[CarriedLoss] = []
+    for current in sorted(one for one in nets_eur if one <= year):
+        if current in typed_eur:
+            amount = typed_eur[current]
+            losses = [CarriedLoss(current, True, amount)] if amount else []
+        losses = [
+            replace(loss, used_before_eur=loss.used_before_eur + loss.used_eur, used_eur=0.0)
+            for loss in losses
+            if loss.last_year >= current
+        ]
+        gains = offset_losses([nets_eur[current]], sum(loss.available_eur for loss in losses))
+        to_use = gains.prior_used_eur
+        for index, loss in enumerate(losses):
+            used = min(loss.available_eur, to_use)
+            losses[index] = replace(loss, used_eur=used)
+            to_use -= used
+        if gains.loss_eur and current < year:
+            losses.append(CarriedLoss(current, False, gains.loss_eur))
+    return losses
 
 
 def credit_for_foreign_tax(

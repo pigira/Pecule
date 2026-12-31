@@ -637,3 +637,14 @@ GitHub issue #62. The rules were read on 31 December 2026.
 | 386 | Treaty rates: the tables of January 2024 and January 2025 for these years. Against 2026: India at 15 % instead of 10 % in both; Tajikistan at 15 % in 2024; no Andorra in 2024. For 2020 to 2023, no foreign credit, and the report says so. | [Verdragsstaten IB ingezetenen](https://www.belastingdienst.nl/wps/wcm/connect/bldcontentnl/themaoverstijgend/brochures_en_publicaties/verdragsstaten_ib_ingezetenen) only offers 2024 to 2026. The table of 2024 announced the treaty with Andorra for that year; those of 2025 and 2026 say 1 January 2025. Rates of another year are never applied (ADR 0003). |
 | 387 | Before 2026, the Dutch report holds box 3 only: no main home, no Provisional refund, no tax saved, and their fields are not asked. The report says so. | The rules of box 1 were read for 2026 and 2027 only. The issue is about box 3. |
 | 388 | The Dutch page now opens on the last full year, 2025 (amends the reason of 223). | It has its rules since this issue. |
+
+## Carried-forward losses of a French Tax report
+
+| # | Decision | Why |
+|---|---|---|
+| 389 | Pécule works out the Carried-forward losses from the Sales of the years with rules (2020 on): the oldest first, after the losses of the year, up to the tenth year after the loss included (amends 195). | GitHub issue #63. [BOI-RPPM-PVBMI-20-10-40](https://bofip.impots.gouv.fr/bofip/2841-PGP.html/identifiant=BOI-RPPM-PVBMI-20-10-40-20250410), whose example 3 is a test. On 31 December 2026 the sites of the French tax authority did not answer: the rule and the example were read in the extract that a search engine gives of that page, not on the page. |
+| 390 | A typed amount stands for everything available at the start of its year, zero included. What was worked out before is dropped, and the following years start from it. | It alone can hold another broker or the years before 2020. Adding both would count a loss twice. |
+| 391 | Without a typed amount, the computed one is used, marked "calculé par Pécule, à vérifier", and leaves the report incomplete even when no gain of the year uses it. | The issue asks for the mark as long as nothing is typed, and the later years depend on the amount. |
+| 392 | A typed amount has no age: the report asks the owner to drop what is older than ten years. Pécule drops it once even its latest possible loss, that of the year before, is too old. | Its parts are not known. This cannot happen before 2030. |
+| 393 | An earlier Sale without its FX rate makes the later reports incomplete, back to the last typed amount. | It was counted as in EUR (208), so the loss it gives may be wrong. |
+| 394 | The page "Compléter le rapport" shows the computed amount under the field, even when one is typed. | To compare both. Private mode hides it. |

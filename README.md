@@ -592,7 +592,12 @@ tax          = gains * (income tax + social charges on gains)
   FIFO: the report shows both (see `docs/adr/0003-taxable-gain-computed-beside-fifo.md`).
 - Only the CTO is taxed each year. PEA, PEA-PME, assurance-vie and PER are taxed when money is
   withdrawn, which Pécule does not track.
-- Losses only lower gains, first those of the year, then the previous ones you typed.
+- Losses only lower gains, first those of the year, then those of the previous years, the oldest
+  first, for ten years.
+- Pécule works the previous losses out from your sales since 2020, and shows for each year its loss,
+  what was used and what is left. It knows neither another broker nor the years before 2020: the
+  amount is marked "calculé par Pécule, à vérifier", and the report stays "Incomplet", until you type
+  one. What you type always wins, and the following years start from it. Zero means none.
 - The foreign tax credit stops at the rate of the tax treaty, and at the French tax. The rates are those
   of the notice of each year; without a treaty until 2023, Denmark gives the whole tax withheld. When a treaty stopped within a year (Russia, Burkina Faso, Mali, Belarus,
   Niger), the payment date decides: from that day on, no credit is counted, and the report says so.
@@ -601,7 +606,9 @@ tax          = gains * (income tax + social charges on gains)
   the backup of the database holds them.
 - Private mode hides the amounts on the page, not in the printable page nor in the CSV.
 
-In the CSV, the rows `average_purchase`, `average_split` and `average_sale` with the `sale_id` of a
+In the CSV, each previous loss has four rows, with its year in `date`: `prior_loss`,
+`prior_loss_used_before`, `prior_loss_used` and `prior_loss_left`. `to_check` says whether it is
+`computed` or `typed`. The rows `average_purchase`, `average_split` and `average_sale` with the `sale_id` of a
 `sale` are what its average price is made of. A fee in units raises that average, without a row. Each box is the sum of its rows: `box` for the gross amount or the
 gain, `credit_box` for the credit, `net_box` for the net amount (in 2025 only). The rows of a loss are
 negative; the box holds it without its sign. `to_check` is `asset_type` for a dividend from a security
