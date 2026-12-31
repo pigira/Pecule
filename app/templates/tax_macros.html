@@ -211,3 +211,26 @@
 </table>
 {% if printed %}</div>{% endif %}
 {%- endmacro %}
+
+{# french_scale.HoldingSlice rows: the shares sold at a gain, by purchase. #}
+{% macro holding_table(slices, printed) -%}
+{% if printed %}<div class="tax-scroll">{% endif %}
+<table class="{{ "tax-plain" if printed else "positions sales" }} tax-table">
+  <thead><tr>
+    <th scope="col" class="col-asset">{{ t("Titre") }}</th><th scope="col">{{ t("Achat") }}</th><th scope="col">{{ t("Vente") }}</th>
+    <th scope="col">{{ t("Quantité") }}</th><th scope="col">{{ t("Plus-value") }}</th><th scope="col">{{ t("Abattement") }}</th>
+  </tr></thead>
+  {% for one in slices %}
+  {% set sale = one.row.sale %}
+  <tbody{% if not printed %} class="position"{% endif %}><tr class="{{ "tax-row" if printed else "position-row" }}">
+    {{ title_cell(sale.asset.name, asset_url(sale.asset), sale.envelope, printed) }}
+    <td data-label="{{ t("Achat") }}">{{ one.bought_on | date_fr }}</td>
+    <td data-label="{{ t("Vente") }}">{{ sale.trade_date | date_fr }}</td>
+    <td data-label="{{ t("Quantité") }}">{{ one.quantity | qty }}</td>
+    <td data-label="{{ t("Plus-value") }}">{{ gain(one.gain_eur) }}</td>
+    <td data-label="{{ t("Abattement") }}">{{ one.rate | pct if one.rate else t("aucun") }}</td>
+  </tr></tbody>
+  {% endfor %}
+</table>
+{% if printed %}</div>{% endif %}
+{%- endmacro %}

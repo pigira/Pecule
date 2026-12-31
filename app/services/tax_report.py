@@ -3,7 +3,7 @@ estimated tax, and what is missing. Derived on every read, never stored (docs/ad
 the database only, but for `save_details`."""
 
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 
 from sqlalchemy import delete, func, select
@@ -15,9 +15,9 @@ from app.config import Settings
 from app.i18n import name_key
 from app.models import REINVESTED, Asset, Envelope, Income, TaxDetail, Transaction
 from app.schemas import DutchTaxDetailsForm, TaxDetailsForm
-from app.services import history
+from app.services import french_scale, history
 from app.services.envelopes import effective_opening_date
-from app.tax_rules import Box, FrenchRules
+from app.tax_rules import Box, FrenchRules, Source
 from app.taxation import HALF_A_CENT
 from app.timeutil import local_today
 
@@ -49,6 +49,10 @@ class IncomeRow:
     @property
     def net_eur(self) -> float:
         return self.gross_eur - self.withheld_eur
+
+    @property
+    def is_abroad(self) -> bool:
+        return is_abroad(self.income.envelope)
 
 
 @dataclass(frozen=True)
@@ -116,6 +120,8 @@ class FrenchReport:
     cancelled_eur: float  # cancellations above what was received: in no box
     rows_without_rate: int  # in a foreign currency, counted as if in EUR
     earlier_rows_without_rate: int  # the same, behind the losses of the earlier years only
+    # The Progressive scale beside the Flat tax. None: the household is not filled in.
+    scale: french_scale.ScaleComparison | None = None
 
     @property
     def tax_eur(self) -> float:
@@ -130,6 +136,19 @@ class FrenchReport:
     def income_eur(self) -> float:
         """Dividends and interest that are taxed, gross."""
         return next(part.base_eur for part in self.parts if part.kind == "income")
+
+    def amount_of(self, levy: str) -> float:
+        """ "income_tax" or "social", on gains and income together, at the flat rate."""
+        return sum(part.amount_eur for part in self.parts if part.levy == levy)
+
+    def declared_eur(self, box: str) -> float:
+        """What this box holds, by its name in the rules; 0 when it is not in the return."""
+        wanted = self.rules.boxes.get(box)
+        return next((total.amount for total in self.boxes if total.box == wanted), 0.0)
+
+    @property
+    def sources(self) -> tuple[Source, ...]:
+        return self.rules.sources + (self.scale.sources if self.scale else ())
 
     @property
     def counted_income(self) -> list[IncomeRow]:
@@ -179,7 +198,7 @@ class FrenchReport:
 
     @property
     def has_income_abroad(self) -> bool:
-        return any(is_abroad(row.income.envelope) for row in self.counted_income)
+        return any(row.is_abroad for row in self.counted_income)
 
     @property
     def sales_box(self) -> Box:
@@ -280,7 +299,7 @@ def build(session: Session, settings: Settings, country: str, year: int) -> Fren
     income_base = sum(declared.get(rules.boxes[name], 0.0) for name in INCOME_BOXES)
     credit = sum(declared.get(rules.boxes[name], 0.0) for name in CREDIT_BOXES)
     received = sum(row.gross_eur for row in income if row.box)
-    return FrenchReport(
+    report = FrenchReport(
         country=country,
         year=year,
         rules=rules,
@@ -305,6 +324,7 @@ def build(session: Session, settings: Settings, country: str, year: int) -> Fren
         rows_without_rate=len(sales_without_rate) + sum(lacks_rate(row.income) for row in income),
         earlier_rows_without_rate=len(_without_rate(earlier) - sales_without_rate),
     )
+    return replace(report, scale=french_scale.compare(report, details))
 
 
 def _open_in(session: Session, envelopes: Iterable[Envelope], year: int) -> list[Envelope]:
@@ -572,6 +592,32 @@ def read_details(session: Session, country: str, year: int) -> DetailsForm:
         select(TaxDetail).where(TaxDetail.country == country, TaxDetail.year == year)
     )
     return DETAILS_FORMS[country](**{row.name: row.amount_eur for row in rows})
+
+
+# What changes little from one year to the next. The income is never proposed: a wrong amount
+# would go unnoticed.
+HOUSEHOLD_SITUATION = ("household_couple", "household_parts")
+
+
+def nearest_household(session: Session, year: int) -> tuple[int, dict[str, float]] | None:
+    """What `year` lacks of the situation and the parts, from the nearest other year where both are
+    filled in, the earlier one when two are as near. None: there is none, or nothing is missing."""
+    rows = session.scalars(
+        select(TaxDetail).where(
+            TaxDetail.country == tax_rules.FRANCE, TaxDetail.name.in_(HOUSEHOLD_SITUATION)
+        )
+    )
+    by_year: dict[int, dict[str, float]] = {}
+    for row in rows:
+        by_year.setdefault(row.year, {})[row.name] = row.amount_eur
+    missing = [name for name in HOUSEHOLD_SITUATION if name not in by_year.get(year, {})]
+    filled = [y for y, values in by_year.items() if len(values) == len(HOUSEHOLD_SITUATION)]
+    if not missing:
+        return None
+    nearest = min(filled, key=lambda y: (abs(y - year), y), default=None)
+    return (
+        None if nearest is None else (nearest, {name: by_year[nearest][name] for name in missing})
+    )
 
 
 def save_details(session: Session, country: str, year: int, form: DetailsForm) -> None:

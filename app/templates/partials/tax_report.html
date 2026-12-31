@@ -80,6 +80,8 @@
   </ul>
 </section>
 
+{% if report.scale %}{% include "partials/french_scale.html" %}{% endif %}
+
 <section class="card" aria-labelledby="tax-boxes-title">
   <header class="card-header">
     <h2 id="tax-boxes-title" class="card-title">{{ t("Montants à déclarer") }}</h2>
@@ -178,7 +180,7 @@
 <section class="card" aria-labelledby="tax-checks-title">
   <header class="card-header"><h2 id="tax-checks-title" class="card-title">{{ t("À vérifier") }}</h2></header>
   <ul class="tax-checks">
-    <li>{{ t("L'option pour le barème progressif (case 2OP) et la contribution sur les hauts revenus ne sont pas calculées.") }}</li>
+    {% if not report.scale %}<li>{{ t("L'option pour le barème progressif (case 2OP) et la contribution sur les hauts revenus ne sont pas calculées.") }}</li>{% endif %}
     {% if report.rules.social_rates_note %}<li>{{ t(report.rules.social_rates_note, gains=report.rules.social_rate_on_gains | pct, income=report.rules.social_rate_on_income | pct) }}</li>{% endif %}
     {% if report.cancelled_eur %}<li>{{ t("{amount} d'annulations dépassent ce qui a été reçu dans l'année : elles ne sont comptées dans aucune case.", amount=report.cancelled_eur | money) }}</li>{% endif %}
     {% if report.unknown_types %}<li>{{ tn(report.unknown_types, "{count} dividende vient d'un titre que Pécule ne connaît pas : il est compté comme un dividende d'action. S'il vient d'un ETF ou d'un fonds, il va dans la case {code}.", "{count} dividendes viennent de titres que Pécule ne connaît pas : ils sont comptés comme des dividendes d'actions. Ceux d'un ETF ou d'un fonds vont dans la case {code}.", code=report.rules.boxes.other_distributions.code) }}</li>{% endif %}
@@ -191,4 +193,4 @@
   </ul>
 </section>
 
-{{ sources_card(report.rules.sources, report.year, printed) }}
+{{ sources_card(report.sources, report.year, printed) }}

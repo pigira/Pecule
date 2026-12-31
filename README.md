@@ -47,7 +47,8 @@ what it cost, what it is worth today and what selling has already earned, in EUR
   The sales, the income and the official sources are folded, with their number and total; a click on
   an amount to declare opens its rows.
   It prints (or saves as a PDF from the browser) and downloads as a CSV. For now: France, income of
-  2020 to 2025, and the Netherlands: box 3 for 2020 to 2026, and the main home (box 1) for 2026
+  2020 to 2025, with the progressive scale beside the flat tax if you type three details of your
+  household, and the Netherlands: box 3 for 2020 to 2026, and the main home (box 1) for 2026
   and 2027. It also
   checks a Dutch provisional refund, and estimates the tax that the main home saves. Always an estimate to check: see [Tax report](#tax-report).
 - **Page of an asset** ("Ouvrir la fiche", in the expanded row and the "⋯" menu, or its name in
@@ -604,6 +605,8 @@ tax          = gains * (income tax + social charges on gains)
 - Two details are optional, per year: previous losses, and tax already paid. Without them, or when an
   account has no country, the report is shown as "Incomplet". They are not in the CSV exports: only
   the backup of the database holds them.
+- Three more only serve the comparison below: the taxable income of the household, its situation and its
+  number of parts. Without all three, the report shows the flat tax only, and is not "Incomplet" for that.
 - Private mode hides the amounts on the page, not in the printable page nor in the CSV.
 
 In the CSV, each previous loss has four rows, with its year in `date`: `carried_loss`,
@@ -613,6 +616,34 @@ amount you typed, and `to_check` is `computed` as long as none is typed for the 
 gain, `credit_box` for the credit, `net_box` for the net amount (in 2025 only). The rows of a loss are
 negative; the box holds it without its sign. `to_check` is `asset_type` for a dividend from a security
 that Pécule does not know: it is counted as one from a share, and may be one from a fund.
+
+With the three details of the household, the report also works out the progressive scale (box 2OP), in
+`app/progressive.py` and `app/services/french_scale.py`, and says which of the two is lower:
+
+```
+income tax = tax of the household with the investments - its tax without them
+tax        = income tax + social charges (the same as at the flat rate) - foreign tax credit
+added      = gains after losses - allowance for the holding period
+             + dividends and interest - 40 % of the dividends of shares
+             - 6.8 % of the income whose social charges were withheld in France
+```
+
+- Type the income of your tax notice, without the investments that Pécule already holds. The situation
+  and the parts are proposed from the nearest year; the income never is.
+- The tax follows the brackets of the year, with the cap on the advantage of the parts and the
+  relief of small taxes ("décote").
+- Shares bought before 2018: 50 % of the gain is left out after two years, 65 % after eight. The oldest
+  shares are sold first, and losses first lower the gains without an allowance.
+- A fund or an ETF bought before 2018 may qualify too, when it holds more than 75 % of shares. Pécule does
+  not know that: it names the fund and counts no allowance.
+- The social charges you pay the year after, on gains and on income from accounts abroad, lower the
+  taxable income of that next year. The report gives the amount and does not count it.
+- Not computed: the contribution on high incomes (from 250,000 EUR alone, 500,000 EUR for a couple),
+  your own tax reductions and credits, your investments outside Pécule, to which the option also
+  applies, and the special caps on parts (single parent, widowed, disability, child raised alone).
+- In the CSV: `household_income`, `household_parts` (`name` is `single` or `couple`), `holding_period` for
+  each purchase of the shares sold at a gain, with `holding_allowance_pct`, `holding_period_unknown` for
+  the funds, the steps that start with `scale_`, and both totals, `scale_tax` and `flat_tax`.
 
 For the Netherlands, box 3 taxes the wealth held on 1 January, in every account. The page shows
 the tax on both returns, each with its steps:
@@ -732,6 +763,7 @@ app/
   taxation.py        weighted average price, losses, foreign tax credit (pure)
   box1.py            Dutch home balance: notional amount, interest, costs, tax it saves (pure)
   box3.py            Dutch notional and actual returns (pure)
+  progressive.py     pure functions: French income tax by brackets, holding period
   tax_rules.py       tax rules per country and year, with their sources
   countries.py       countries an account can be held in
   isin.py            ISIN check digit
@@ -754,7 +786,7 @@ app/
                      expected.py (published dividends: refresh, what is expected),
                      dividends_page.py (what "Dividendes" shows), sales_page.py (what "Ventes" shows),
                      history_lists.py (their groups by year and filters), tax_report.py (the French
-                     Tax report), dutch_report.py (the Dutch one), dutch_home.py
+                     Tax report), french_scale.py (its progressive scale), dutch_report.py (the Dutch one), dutch_home.py
                      (its main home, the check of the provisional refund, the tax
                      it saves), tax_report_file.py and
                      dutch_report_file.py (their CSV)
@@ -840,7 +872,7 @@ This report describes the first version, before Envelopes, origins and sales.
 - The schedule of a loan can differ from that of the bank by a few cents, or more when the bank counts
   the exact days of each month. Insurance and penalties are left out.
 - Amounts are floats, rounded for display only: check the tax report before you copy a figure from it.
-- The tax report leaves out the progressive scale, the contribution on high incomes, withdrawals from
+- The French tax report leaves out the contribution on high incomes, withdrawals from
   a PEA, an assurance-vie or a PER, and accounts that Pécule does not know.
 - The Dutch tax report assumes a whole year in the Netherlands. It leaves out green investments, unvested shares and credits carried over from earlier years.
   For the main home, it leaves out ground rent, penalties of the bank, the loan of a former home, and

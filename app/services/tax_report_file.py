@@ -2,9 +2,12 @@
 
 import csv
 import io
+from collections.abc import Iterator
+from typing import Any
 
 from app.models import REINVESTED, Envelope
 from app.services.csv_file import plain_number
+from app.services.french_scale import ScaleComparison
 from app.services.tax_report import COMPENSATION, FrenchReport, foreign_box
 
 CSV_COLUMNS = [
@@ -33,6 +36,7 @@ CSV_COLUMNS = [
     "sale_id",
     "to_check",
 ]
+SCALE_COLUMNS = ["holding_allowance_pct"]  # only when the Progressive scale is compared
 INCOME_KINDS = {
     "dividende": "dividend",
     REINVESTED: "reinvested_dividend",
@@ -48,7 +52,8 @@ def report_csv(report: FrenchReport) -> str:
     row. A Carried-forward loss has four rows ("carried_loss…"), with its year in `date`. The
     same in both languages, like the exports."""
     buffer = io.StringIO()
-    writer = csv.DictWriter(buffer, CSV_COLUMNS, restval="", lineterminator="\n")
+    columns = CSV_COLUMNS + (SCALE_COLUMNS if report.scale else [])
+    writer = csv.DictWriter(buffer, columns, restval="", lineterminator="\n")
     writer.writeheader()
     for row in report.income:
         income = row.income
@@ -137,7 +142,50 @@ def report_csv(report: FrenchReport) -> str:
     for envelope in report.foreign_envelopes:
         box = report.rules.boxes[foreign_box(envelope)]
         writer.writerow({"kind": "foreign_envelope", "box": box.code, **envelope_cells(envelope)})
+    if report.scale:
+        writer.writerows(_scale_rows(report.scale))
     return buffer.getvalue()
+
+
+def _scale_rows(scale: ScaleComparison) -> Iterator[dict[str, Any]]:
+    """The household as it was typed, the shares sold at a gain by purchase, then each step of the
+    estimate at the Progressive scale, and both totals."""
+    household = scale.household
+    yield {"kind": "household_income", "amount_eur": number(household.income_eur)}
+    yield {
+        "kind": "household_parts",
+        "name": "couple" if household.is_couple else "single",
+        "quantity": number(household.parts),
+    }
+    for one in scale.slices:
+        sale = one.row.sale
+        yield {
+            "kind": "holding_period",
+            "date": one.bought_on.isoformat(),
+            **envelope_cells(sale.envelope),
+            "isin": sale.asset.isin,
+            "name": sale.asset.name,
+            "sale_id": sale.id,
+            "quantity": number(one.quantity),
+            "taxable_gain_eur": number(one.gain_eur),
+            "holding_allowance_pct": number(one.rate * 100),
+        }
+    for name in scale.unknown_funds:
+        yield {"kind": "holding_period_unknown", "name": name, "to_check": "share_of_shares"}
+    for kind, amount in (
+        ("scale_holding_allowance", scale.holding_allowance_eur),
+        ("scale_dividend_allowance", scale.dividend_allowance_eur),
+        ("scale_deducted_social", scale.deducted_social_eur),
+        ("scale_deducted_social_next_year", scale.social_to_deduct_next_year_eur),
+        ("scale_taxable_income", scale.income_with_eur),
+        ("scale_income_tax_with", scale.tax_with_eur),
+        ("scale_income_tax_without", scale.tax_without_eur),
+        ("scale_social", scale.social_eur),
+        ("scale_credit", scale.credit_eur),
+        ("scale_tax", scale.tax_eur),
+        ("flat_tax", scale.flat_eur),
+    ):
+        yield {"kind": kind, "amount_eur": number(amount)}
 
 
 def envelope_cells(envelope: Envelope) -> dict[str, str]:

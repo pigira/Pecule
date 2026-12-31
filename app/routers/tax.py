@@ -21,6 +21,7 @@ from app.tax_rules import (
     NETHERLANDS,
     TAX_COUNTRIES,
     DutchRules,
+    FrenchRules,
     HomeRules,
     rules_of,
     years_with_rules,
@@ -158,8 +159,13 @@ def details_page(
     if country is None or year is None or rules_of(country, year) is None:
         return _back_to_page(request)
     details = tax_report.read_details(session, country, year)
-    values = {name: format_input_number(v) for name, v in details.model_dump().items()}
-    return _render_details(request, session, country, year, values)
+    typed = details.model_dump()
+    household_year = None
+    if country == FRANCE and (nearest := tax_report.nearest_household(session, year)):
+        household_year, situation = nearest
+        typed |= situation
+    values = {name: format_input_number(v) for name, v in typed.items()}
+    return _render_details(request, session, country, year, values, household_year=household_year)
 
 
 @router.post("/details", response_class=HTMLResponse)
@@ -201,7 +207,9 @@ def _render_details(
     year: int,
     values: dict[str, str],
     errors: dict[str, str] | None = None,
+    household_year: int | None = None,
 ) -> HTMLResponse:
+    """`household_year`: the year that its situation and its parts were taken from, if any."""
     rules = rules_of(country, year)
     context = page_context(
         request,
@@ -216,6 +224,8 @@ def _render_details(
         is_home_only=isinstance(rules, HomeRules),
         has_home_rules=country == NETHERLANDS and year in HOME_RULES,
         depends_on_contest=isinstance(rules, DutchRules) and rules.depends_on_contest,
+        has_scale=isinstance(rules, FrenchRules) and rules.scale is not None,
+        household_year=household_year,
         counts_own_use=isinstance(rules, DutchRules) and rules.counts_own_use,
         **(_computed_losses(session, year) if country == FRANCE else {}),
         action=tax_url(country, year, "/details"),

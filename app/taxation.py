@@ -59,12 +59,24 @@ class PoolStep:
 
 
 @dataclass(frozen=True)
+class PurchasePart:
+    """What is left of a purchase, or what a Sale took from it."""
+
+    day: date
+    quantity: float
+    listing: Hashable
+
+
+@dataclass(frozen=True)
 class TaxableSale:
     quantity: float
     average_eur: float  # weighted average acquisition price, per share
     cost_eur: float
     proceeds_eur: float
     steps: list[PoolStep]  # from the first purchase to this Sale included
+    # Which shares left, for their holding period only: first in, first out, even though the gain
+    # follows the average price.
+    consumed: tuple[PurchasePart, ...] = ()
 
     @property
     def gain_eur(self) -> float:
@@ -79,6 +91,7 @@ def taxable_sales(history: Sequence[PoolMovement]) -> dict[Hashable, TaxableSale
     leave nothing takes nothing."""
     held_on: dict[Hashable, float] = {}  # by listing
     held = cost_eur = 0.0  # over all of them
+    bought: list[PurchasePart] = []  # what is left of each purchase, the oldest first
     steps: list[PoolStep] = []
     sales: dict[Hashable, TaxableSale] = {}
     for movement in sorted(history, key=_rank):
@@ -89,6 +102,7 @@ def taxable_sales(history: Sequence[PoolMovement]) -> dict[Hashable, TaxableSale
             held += quantity
             cost_eur += amount_eur
             held_on[movement.listing] = held_on.get(movement.listing, 0.0) + quantity
+            bought.append(PurchasePart(movement.day, quantity, movement.listing))
             average_eur = safe_ratio(cost_eur, held)
         elif isinstance(content, Split | UnitFee):
             on_listing, amount_eur = held_on.get(movement.listing, 0.0), 0.0
@@ -100,6 +114,7 @@ def taxable_sales(history: Sequence[PoolMovement]) -> dict[Hashable, TaxableSale
                 quantity = 0.0
             if not quantity:
                 continue
+            bought = _resized(bought, movement.listing, quantity)
             held += quantity
             held_on[movement.listing] += quantity
             average_eur = safe_ratio(cost_eur, held)
@@ -110,11 +125,13 @@ def taxable_sales(history: Sequence[PoolMovement]) -> dict[Hashable, TaxableSale
             is_oversold = content.quantity - held > QUANTITY_TOLERANCE
             share = safe_ratio(quantity, content.quantity) if is_oversold else 1.0
             amount_eur = content.proceeds_eur * share
+            consumed, bought = _take_oldest(bought, quantity)
             held -= quantity
             held_on[movement.listing] = max(held_on.get(movement.listing, 0.0) - quantity, 0.0)
             if held <= QUANTITY_TOLERANCE:  # a float residue is not a share
                 held = 0.0
                 held_on.clear()
+                bought = []
             cost_eur = held * average_eur
         kind = _KINDS[type(content)]
         steps.append(
@@ -122,9 +139,39 @@ def taxable_sales(history: Sequence[PoolMovement]) -> dict[Hashable, TaxableSale
         )
         if kind == SALE:
             sales[movement.key] = TaxableSale(
-                quantity, average_eur, quantity * average_eur, amount_eur, list(steps)
+                quantity, average_eur, quantity * average_eur, amount_eur, list(steps), consumed
             )
     return sales
+
+
+def _resized(bought: list[PurchasePart], listing: Hashable, change: float) -> list[PurchasePart]:
+    """After a Share split or a Fee in units, which changes alike the purchases of its listing. A
+    Sale of one listing may have taken shares bought on the other: when what is left on this one
+    cannot bear the change, all the purchases share it."""
+    concerned = [part for part in bought if part.listing == listing]
+    if not concerned or sum(part.quantity for part in concerned) + change <= QUANTITY_TOLERANCE:
+        concerned = bought
+    before = sum(part.quantity for part in concerned)
+    ratio = (before + change) / before
+    return [
+        replace(part, quantity=part.quantity * ratio) if part in concerned else part
+        for part in bought
+    ]
+
+
+def _take_oldest(
+    bought: list[PurchasePart], quantity: float
+) -> tuple[tuple[PurchasePart, ...], list[PurchasePart]]:
+    """The purchases that `quantity` consumes, and what is left of them all."""
+    taken, left = [], []
+    for part in bought:
+        used = min(part.quantity, quantity)
+        quantity -= used
+        if used > QUANTITY_TOLERANCE:
+            taken.append(replace(part, quantity=used))
+        if part.quantity - used > QUANTITY_TOLERANCE:
+            left.append(replace(part, quantity=part.quantity - used))
+    return tuple(taken), left
 
 
 def _rank(movement: PoolMovement) -> tuple[date, int]:

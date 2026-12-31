@@ -51,8 +51,29 @@ class TreatyEnd:
 
 
 @dataclass(frozen=True)
+class ProgressiveScale:
+    """The Progressive scale of one year, for income taxed at brackets instead of the flat rate."""
+
+    # (income per part from which it applies, rate), the lowest first.
+    brackets: tuple[tuple[float, float], ...]
+    half_part_cap_eur: float  # the most that each half part beyond those of the adults saves
+    # The relief of small taxes: one of these amounts, minus a part of the tax.
+    single_relief_eur: float
+    couple_relief_eur: float
+    sources: tuple[Source, ...]
+    relief_rate: float
+    dividend_allowance: float  # on what goes in 2DC
+    # The part of the social charges taken off the taxable income, in points. The increase of
+    # 2025 did not change it.
+    deductible_social_rate: float
+    holding_allowance_before: date  # the purchases before that day only
+    # (full years of holding, part of the gain left untaxed), the longest first.
+    holding_allowances: tuple[tuple[int, float], ...]
+
+
+@dataclass(frozen=True)
 class FrenchRules:
-    """The flat tax ("PFU") of one year. The option for the progressive scale is not computed."""
+    """The flat tax ("PFU") of one year, and the Progressive scale that may replace it."""
 
     income_tax_rate: float
     social_rate_on_income: float  # dividends and interest
@@ -66,6 +87,8 @@ class FrenchRules:
     social_rates_note: str | None = None
     # The treaties of `treaty_rates` that did not last the whole year.
     treaty_ends: Mapping[str, TreatyEnd] = field(default_factory=dict)
+    # None: its amounts are not all known, and the option is not offered.
+    scale: ProgressiveScale | None = None
 
     @property
     def rate_on_income(self) -> float:
@@ -194,7 +217,87 @@ _FOREIGN_ENVELOPES_SOURCE = Source(
     f"{_BOFIP}/580-PGP.html/identifiant=BOI-CF-CPF-30-20-20210526",
 )
 
+_BROCHURES = "https://www.impots.gouv.fr/www2/fichiers/documentation/brochure"
+
+# ---- France, Progressive scale -----------------------------------------------------------
+
+_CALCULATOR = "https://gitlab.adullact.net/dgfip/ir-calcul/-/tree/master"
+_BROCHURE_2024 = f"{_BROCHURES}/ir_2024/pdf_integral/Brochure-IR-2024.pdf"
+
+
+def _scale(
+    thresholds: tuple[float, float, float, float],
+    half_part_cap_eur: float,
+    single_relief_eur: float,
+    couple_relief_eur: float,
+    calculator: str,
+    *more_sources: Source,
+) -> ProgressiveScale:
+    """The rates and allowances written here are the same from 2020 to 2025. `calculator`:
+    the folder of that year in the code of the tax authority."""
+    return ProgressiveScale(
+        brackets=tuple(zip(thresholds, (0.11, 0.30, 0.41, 0.45), strict=True)),
+        half_part_cap_eur=half_part_cap_eur,
+        single_relief_eur=single_relief_eur,
+        couple_relief_eur=couple_relief_eur,
+        relief_rate=0.4525,
+        dividend_allowance=0.40,
+        deductible_social_rate=0.068,
+        holding_allowance_before=date(2018, 1, 1),
+        holding_allowances=((8, 0.65), (2, 0.50)),
+        sources=(
+            Source(
+                N_("Barème, parts, décote et CSG déductible"),
+                "Calculateur de la DGFiP",
+                f"{_CALCULATOR}/{calculator}",
+            ),
+            *more_sources,
+            Source(
+                N_(
+                    "Option pour le barème, abattements sur les dividendes et la durée de détention"
+                ),
+                "Brochure IR 2024",
+                _BROCHURE_2024,
+            ),
+            Source(
+                N_("Durée de détention : premier entré, premier sorti"),
+                "CGI, art. 150-0 D",
+                "https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000051218045",
+            ),
+            Source(
+                N_("Moins-values retirées avant l'abattement, au choix"),
+                "CE, 12 nov. 2015, n° 390265",
+                "https://www.legifrance.gouv.fr/ceta/id/CETATEXT000031471212/",
+            ),
+        ),
+    )
+
+
+SCALE_2020 = _scale((10_084, 25_710, 73_516, 158_122), 1_570, 779, 1_289, "sources2020m_6_5")
+SCALE_2021 = _scale((10_225, 26_070, 74_545, 160_336), 1_592, 790, 1_307, "sources2021m_5_7")
+SCALE_2022 = _scale((10_777, 27_478, 78_570, 168_994), 1_678, 833, 1_378, "sources2022m_6_1")
+SCALE_2023 = _scale((11_294, 28_797, 82_341, 177_106), 1_759, 873, 1_444, "sources2023m_8_0")
+SCALE_2024 = _scale((11_497, 29_315, 83_823, 180_294), 1_791, 889, 1_470, "sources2024m_3_13")
+SCALE_2025 = _scale(
+    (11_600, 29_579, 84_577, 181_917),
+    1_807,
+    897,
+    1_483,
+    "sources2025m_3_11",
+    Source(
+        N_("Barème et exemples"),
+        "Service-Public F1419",
+        "https://www.service-public.gouv.fr/particuliers/vosdroits/F1419",
+    ),
+    Source(
+        N_("Décote"),
+        "Service-Public F34328",
+        "https://www.service-public.gouv.fr/particuliers/vosdroits/F34328",
+    ),
+)
+
 FRANCE_2025 = FrenchRules(
+    scale=SCALE_2025,
     income_tax_rate=0.128,
     social_rate_on_income=0.172,
     # Raised by the law of 30 December 2025: for the gains of 2025 already, but only from
@@ -297,6 +400,7 @@ def _french_rules_before_2025(
     treaty_rates: Mapping[str, TreatyRate],
     boxes: Mapping[str, Box],
     *more_sources: Source,
+    scale: ProgressiveScale,
     treaty_ends: Mapping[str, TreatyEnd] | None = None,
 ) -> FrenchRules:
     """12.8 % and 17.2 %, on income and on gains alike: read for each of these years."""
@@ -309,6 +413,7 @@ def _french_rules_before_2025(
         treaty_rates=treaty_rates,
         boxes=boxes,
         treaty_ends=treaty_ends or {},
+        scale=scale,
         sources=(
             Source(N_("Taux sur les plus-values"), name, f"{simulator}/aides/gains.htm"),
             Source(
@@ -329,9 +434,6 @@ def _french_rules_before_2025(
     )
 
 
-_BROCHURES = "https://www.impots.gouv.fr/www2/fichiers/documentation/brochure"
-
-
 def _treaty_end_source(document: str) -> Source:
     url = f"https://bofip.impots.gouv.fr/doctrine/{document}"
     return Source(N_("Convention arrêtée en cours d'année"), document, url)
@@ -349,10 +451,18 @@ def _envelopes_box_source(year: int, url: str) -> Source:
 
 
 FRANCE_2020 = _french_rules_before_2025(
-    2020, TREATY_RATES_2020, BOXES_2020_AND_2021, _DANISH_CREDIT_SOURCE
+    2020,
+    TREATY_RATES_2020,
+    BOXES_2020_AND_2021,
+    _DANISH_CREDIT_SOURCE,
+    scale=SCALE_2020,
 )
 FRANCE_2021 = _french_rules_before_2025(
-    2021, TREATY_RATES_2021, BOXES_2020_AND_2021, _DANISH_CREDIT_SOURCE
+    2021,
+    TREATY_RATES_2021,
+    BOXES_2020_AND_2021,
+    _DANISH_CREDIT_SOURCE,
+    scale=SCALE_2021,
 )
 FRANCE_2022 = _french_rules_before_2025(
     2022,
@@ -365,6 +475,7 @@ FRANCE_2022 = _french_rules_before_2025(
         f"{_BROCHURES}/ir_2023/pdf_integral/Brochure-IR-2023.pdf",
     ),
     _DANISH_CREDIT_SOURCE,
+    scale=SCALE_2022,
 )
 FRANCE_2023 = _french_rules_before_2025(
     2023,
@@ -375,6 +486,7 @@ FRANCE_2023 = _french_rules_before_2025(
     _treaty_end_source("BOI-INT-CVB-RUS"),
     _treaty_end_source("BOI-INT-CVB-BFA"),
     treaty_ends=TREATY_ENDS_2023,
+    scale=SCALE_2023,
 )
 FRANCE_2024 = _french_rules_before_2025(
     2024,
@@ -385,6 +497,7 @@ FRANCE_2024 = _french_rules_before_2025(
     _treaty_end_source("BOI-INT-CVB-BLR"),
     _treaty_end_source("BOI-INT-CVB-NER"),
     treaty_ends=TREATY_ENDS_2024,
+    scale=SCALE_2024,
 )
 
 
