@@ -215,6 +215,7 @@ def _render_details(
         is_home_only=isinstance(rules, HomeRules),
         has_home_rules=country == NETHERLANDS and year in HOME_RULES,
         depends_on_contest=isinstance(rules, DutchRules) and rules.depends_on_contest,
+        counts_own_use=isinstance(rules, DutchRules) and rules.counts_own_use,
         action=tax_url(country, year, "/details"),
         back_url=tax_url(country, year),
     )

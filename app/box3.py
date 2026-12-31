@@ -10,7 +10,7 @@ import math
 from dataclasses import dataclass
 
 from app.calc import safe_ratio
-from app.tax_rules import DutchRules, OldMethod
+from app.tax_rules import DutchRules
 
 # 1920.0000000000002 is 1920: a float residue must not cost a euro.
 _RESIDUE = 1e-6
@@ -109,6 +109,8 @@ def _base(wealth: Wealth, rules: DutchRules) -> tuple[int, int, int, int]:
 
 def _cut(ratio: float, rules: DutchRules) -> float:
     """To the decimals that a percentage has in that year."""
+    if rules.percent_decimals is None:
+        return ratio
     scale = 10 ** (rules.percent_decimals + 2)
     return round_down(ratio * scale) / scale
 
@@ -139,9 +141,13 @@ class OldReturn:
         return self.taxed_base_eur / self.persons
 
 
-def old_return(wealth: Wealth, method: OldMethod, rules: DutchRules) -> OldReturn:
-    """Partners may share the base as they wish. Two equal parts are taken: the brackets are per
-    person and their rates rise, so that no other split is lower."""
+def old_return(wealth: Wealth, rules: DutchRules) -> OldReturn | None:
+    """None: a year without the old method. Partners may share the base as they wish. Two equal
+    parts are taken: the brackets are per person and their rates rise, so that no other split is
+    lower."""
+    method = rules.old_method
+    if method is None:
+        return None
     *_, base = _base(wealth, rules)
     allowance = rules.allowance_eur * wealth.persons
     taxed_base = max(base - allowance, 0)

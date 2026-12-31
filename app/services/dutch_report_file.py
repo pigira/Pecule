@@ -104,9 +104,11 @@ def report_csv(report: DutchReport) -> str:
     _write_details(writer, report)
     provisional = "provisional_rate" if report.rules.has_provisional_rates else ""
     checks = {"savings_return": provisional, "debts_return": provisional}
+    kept_tax = "old_notional_tax" if report.kept_method == "old" else "notional_tax"
+    if report.kept_method:
+        checks[kept_tax] = "kept_method"
     if report.lower:
-        kept_old = report.lower == "notional" and report.kept_method == "old"
-        checks["old_notional_tax" if kept_old else f"{report.lower}_tax"] = "lower"
+        checks[kept_tax if report.lower == "notional" else "actual_tax"] = "lower"
     for name, amount, rate in _steps(report):
         writer.writerow(
             {
@@ -117,7 +119,7 @@ def report_csv(report: DutchReport) -> str:
                 "to_check": checks.get(name, ""),
             }
         )
-    if report.home and report.saving and report.refund:
+    if report.home and report.saving and report.refund:  # all three, or none
         _write_homes(writer, report.home)
         _write_saving(writer, report.saving)
         _write_refund(writer, report.refund)

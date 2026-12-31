@@ -643,7 +643,8 @@ old notional = (net wealth - allowance) of each person, taxed by three brackets 
 - The CSV has a `kind` per row: `position`, the types of Income, `detail` (what you typed), `step` (both
   computations, in the order of the page) and `missing_price`, `missing_rate`, `missing_detail`.
   `to_check` flags a provisional rate, an FX rate counted as 1, a dividend taxed abroad in a year
-  without its table of treaties (`no_treaty_table`), and the `lower` of the taxes. The steps of the old
+  without its table of treaties (`no_treaty_table`), the `lower` of the taxes, and the `kept_method` when that is not the
+  lowest one. The steps of the old
   method start with `old_`; `old_bracket_1` to `3` are for one person.
 
 A main home in the Netherlands belongs to box 1, with the income from work. The report gives the

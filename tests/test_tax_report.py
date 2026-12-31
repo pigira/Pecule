@@ -409,7 +409,7 @@ def test_an_unknown_choice_is_ignored(client: TestClient) -> None:
 
 
 @pytest.mark.parametrize(
-    "query", ["country=fr&year=2019", "country=fr&year=2026", "country=nl&year=2025"]
+    "query", ["country=fr&year=2019", "country=fr&year=2026", "country=nl&year=2019"]
 )
 def test_a_year_without_rules_says_so(
     client: TestClient, session: Session, settings: Settings, fictional: dict, query: str

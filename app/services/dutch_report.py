@@ -260,11 +260,12 @@ def build(
         debts_eur=details.debts or 0.0,
         has_partner=bool(details.partner),
     )
-    rows_without_rate = sum(tax_report.lacks_rate(row.income) for row in income)
     if _has_old_method_only(rules, details):
-        # Only the wealth of 1 January is taxed: what happened since does not matter.
+        # Only the wealth of 1 January is taxed: what happened since matters for the credits only.
         missing = [one for one in missing if one.day == date(year, 1, 1)]
+        rows_without_rate = sum(tax_report.lacks_rate(r.income) for r in income if r.credit_eur)
     else:
+        rows_without_rate = sum(tax_report.lacks_rate(row.income) for row in income)
         rows_without_rate += sum(row.rows_without_rate for row in positions)
     return DutchReport(
         country=country,
@@ -275,7 +276,7 @@ def build(
         details=details,
         wealth=wealth,
         notional=box3.notional_return(wealth, rules),
-        old=box3.old_return(wealth, rules.old_method, rules) if rules.old_method else None,
+        old=box3.old_return(wealth, rules),
         actual=ActualReturn(
             changes_eur=sum(row.movement.change_eur for row in positions if row.movement),
             income_eur=sum(row.gross_eur for row in income),

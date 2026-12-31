@@ -201,7 +201,26 @@ def test_the_old_method_shares_the_wealth_between_partners_and_says_so(
     report = build(session, settings, 2022)
     # 100 000 each: 50 650 x 1.818 % + 49 350 x 4.366 % = 3 075, then 31 %: 953 each.
     assert (report.old.income_eur, report.old.tax_eur) == (6_150, 1_906)
-    assert "deux parts égales" in text_of(client.get(url(2022)).text)
+    page = text_of(client.get(url(2022)).text)
+    # The new method gives nothing on savings: the old one is only the other one here.
+    assert report.kept_method == "new" and "deux parts égales" in page
+    assert "Chaque partenaire déclare la part de son choix" in page
+    # Once it is kept, another split would cost more.
+    fill(client, 2020, savings="200000", partner="1", contested="0")
+    page = text_of(client.get(url(2020)).text)
+    assert "Chaque partenaire déclare la part de son choix" not in page
+    assert "si chacun déclare la moitié" in page
+
+
+def test_the_csv_names_the_method_that_is_kept_even_when_the_actual_return_is_lower(
+    client: TestClient,
+) -> None:
+    fill(client, 2022, **NOTHING_ELSE | {"savings": "301300", "other_assets": "33333",
+         "other_return": "0", "partner": "1"})  # fmt: skip
+    # New: 1 843 x 69.71 % = 1 284, 398. Old: 116 666.50 each, more. Actual: nothing.
+    found = steps(client, 2022)
+    checks = {n: r["to_check"] for n, r in found.items() if r["to_check"]}
+    assert checks == {"notional_tax": "kept_method", "actual_tax": "lower"}
 
 
 @pytest.mark.parametrize("year", [2023, 2024, 2025])
@@ -218,7 +237,7 @@ def test_later_years_have_one_method(
 # ---- 2020 depends on what became of the assessment ---------------------------------------
 
 # 100 000 above the allowance of 30 846. Old: 72 797 x 1.789 % + 27 203 x 4.185 % = 2 440, then
-# 30 %: 732. New: 52 / 130 846 is cut to 0.03 %, so 30, then 9. Actual: 100 x 30 % = 30.
+# 30 %: 732. New: 52 / 130 846 of 100 000 = 39, then 11. Actual: 100 x 30 % = 30.
 SAVINGS_2020 = {**NOTHING_ELSE, "savings": "130846", "savings_interest": "100"}
 
 
@@ -227,7 +246,7 @@ def test_2020_contested_in_time_is_like_2021(
 ) -> None:
     fill(client, 2020, **SAVINGS_2020, contested="1")
     report = build(session, settings, 2020)
-    assert (report.old.tax_eur, report.notional.tax_eur, report.actual_tax_eur) == (732, 9, 30)
+    assert (report.old.tax_eur, report.notional.tax_eur, report.actual_tax_eur) == (732, 11, 30)
     assert (report.kept_method, report.lower) == ("new", "notional")
     assert report.is_complete
     page = text_of(client.get(url(2020)).text)
@@ -257,7 +276,7 @@ def test_2020_without_an_answer_shows_everything_and_is_incomplete(
     fill(client, 2020, **SAVINGS_2020)
     report = build(session, settings, 2020)
     assert report.missing_details == ["contested"] and not report.is_complete
-    assert (report.old.tax_eur, report.kept.tax_eur, report.actual_tax_eur) == (732, 9, 30)
+    assert (report.old.tax_eur, report.kept.tax_eur, report.actual_tax_eur) == (732, 11, 30)
     page = text_of(client.get(url(2020)).text)
     assert "Incomplet" in page and "24 décembre 2021" in page
     assert "Impôt sur le rendement réel" in page and "Ancienne méthode" in page
@@ -274,6 +293,9 @@ def test_without_the_actual_return_nothing_is_asked_for_it(
     fill(client, 2020, **details, contested="1")
     report = build(session, settings, 2020)
     assert report.missing_details == ["savings_interest"] and report.missing
+    # Neither does an income without its FX rate, which gives no credit that year.
+    receive(session, broker, "dividende", date(2020, 6, 12), 100, 15, MSFT["isin"], "M", "USD")
+    assert build(session, settings, 2020).rows_without_rate == 1
     fill(client, 2020, **details, contested="0")
     assert build(session, settings, 2020).is_complete
 
@@ -331,9 +353,9 @@ def test_the_page_says_how_the_actual_return_is_declared(client: TestClient) -> 
 
     assert "au plus tard le 31/12/2026" in page(2021)
     assert "au plus tard le 31/12/2029" in page(2024)
-    assert "directement dans la déclaration de 2025" in page(2025)
     assert "avant le 31/12/2025" in page(2020)
-    assert "Opgaaf werkelijk rendement »" not in page(2026)
+    # From 2025 on, it is a part of the tax return.
+    assert "Opgaaf werkelijk rendement »" not in page(2025) + page(2026)
 
 
 def test_the_own_use_of_a_second_home_only_counts_from_2026(client: TestClient) -> None:

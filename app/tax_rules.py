@@ -423,7 +423,10 @@ class DutchRules:
     # The base is taxed at the return on the wealth, as a rate; later, the return is taxed for the
     # share of the wealth above the allowance.
     applies_rate_to_base: bool = False
-    percent_decimals: int = 2  # of that rate, or of that share
+    percent_decimals: int | None = 2  # of that rate, or of that share; None: not cut
+    # The last day to declare the Actual return on its own form. None: no such form.
+    actual_form_deadline: date | None = None
+    counts_own_use: bool = False  # of a second home, in the Actual return
 
 
 # "Verdragsstaten IB – Ingezetenen", January 2026: what is withheld on dividends "over brutobedrag
@@ -492,6 +495,7 @@ NETHERLANDS_2026 = DutchRules(
     treaty_rates=DUTCH_TREATY_RATES_2026,
     dividend_tax_rate=0.15,
     has_provisional_rates=True,
+    counts_own_use=True,
     sources=(
         Source(
             N_("Taux, seuils et calcul du rendement fictif"),
@@ -596,8 +600,10 @@ NETHERLANDS_2020 = DutchRules(
     sources=_past_dutch_sources(2020, *_OLD_METHOD_SOURCES),
     old_method=OldMethod(((72_797, 0.01789), (1_005_572, 0.04185)), top_rate=0.0528),
     depends_on_contest=True,
-    # No official example for this year: rounded as in 2021, whose decree covers both.
+    # No page with examples for this year: the decree is the only source, and does not cut the rate.
     applies_rate_to_base=True,
+    percent_decimals=None,
+    actual_form_deadline=date(2025, 12, 31),
 )
 NETHERLANDS_2021 = DutchRules(
     savings_rate=0.0001,
@@ -612,6 +618,7 @@ NETHERLANDS_2021 = DutchRules(
     sources=_past_dutch_sources(2021, _example_source(2021), *_OLD_METHOD_SOURCES),
     old_method=OldMethod(((50_000, 0.01898), (950_000, 0.04501)), top_rate=0.0569),
     applies_rate_to_base=True,
+    actual_form_deadline=date(2026, 12, 31),
 )
 NETHERLANDS_2022 = DutchRules(
     savings_rate=0.0,
@@ -626,6 +633,7 @@ NETHERLANDS_2022 = DutchRules(
     sources=_past_dutch_sources(2022, _example_source(2022), *_OLD_METHOD_SOURCES),
     old_method=OldMethod(((50_650, 0.01818), (962_350, 0.04366)), top_rate=0.0553),
     rounds_debts_up=False,
+    actual_form_deadline=date(2027, 12, 31),
 )
 NETHERLANDS_2023 = DutchRules(
     savings_rate=0.0092,
@@ -649,6 +657,7 @@ NETHERLANDS_2023 = DutchRules(
         ),
     ),
     rounds_debts_up=False,
+    actual_form_deadline=date(2028, 12, 31),
 )
 NETHERLANDS_2024 = DutchRules(
     savings_rate=0.0144,
@@ -668,6 +677,7 @@ NETHERLANDS_2024 = DutchRules(
     ),
     rounds_debts_up=False,
     percent_decimals=3,
+    actual_form_deadline=date(2029, 12, 31),
 )
 NETHERLANDS_2025 = DutchRules(
     savings_rate=0.0137,

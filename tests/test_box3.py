@@ -5,6 +5,8 @@ Actual return: "Rekenvoorbeelden berekening werkelijk rendement" and the questio
 "Opgaaf werkelijk rendement". Their addresses are in app/tax_rules.py.
 """
 
+from dataclasses import replace
+
 import pytest
 
 from app import box3
@@ -113,8 +115,9 @@ def dutch(year: int) -> DutchRules:
 
 
 def old_return(wealth: Wealth, rules: DutchRules) -> box3.OldReturn:
-    assert rules.old_method is not None
-    return box3.old_return(wealth, rules.old_method, rules)
+    result = box3.old_return(wealth, rules)
+    assert result is not None
+    return result
 
 
 @pytest.mark.parametrize(
@@ -149,6 +152,21 @@ def test_the_official_examples_of_the_past_years(
     assert (result.debts_return_eur, result.income_eur, result.tax_eur) == (
         debts_return, income, tax,
     )  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("wealth", "income"),
+    [
+        (Wealth(110_000, 100_000, debts_eur=13_200), 4_091),
+        (Wealth(110_000, other_eur=100_000, debts_eur=98_200), 1_901),
+    ],
+)
+def test_the_rate_of_2020_is_not_cut(wealth: Wealth, income: float) -> None:
+    """The decree of 28 June 2022, the only source of the new method for 2020, does not cut its
+    rate. Its examples (4 091.25 and 1 901.39) are for the figures of 2021."""
+    decimals = dutch(2020).percent_decimals
+    rules = replace(dutch(2021), percent_decimals=decimals)
+    assert box3.notional_return(wealth, rules).income_eur == income
 
 
 @pytest.mark.parametrize(
@@ -210,7 +228,7 @@ def test_the_old_method_taxes_nothing_up_to_the_allowance(wealth: Wealth) -> Non
 
 @pytest.mark.parametrize("year", [2023, 2024, 2025, 2026])
 def test_there_is_no_old_method_since_2023(year: int) -> None:
-    assert dutch(year).old_method is None
+    assert box3.old_return(Wealth(500_000), dutch(year)) is None
 
 
 @pytest.mark.parametrize(

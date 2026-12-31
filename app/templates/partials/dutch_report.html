@@ -46,7 +46,7 @@
 {{ step(t("Part exonérée"), (-notional.allowance_eur) | price, t("pour vous et votre partenaire") if report.wealth.has_partner else t("pour une personne")) }}
 {% if notional.rate is not none %}
 {{ step(t("Patrimoine imposé"), notional.taxed_base_eur | money) }}
-{{ step(t("Rendement fictif imposé"), notional.income_eur | money, t("{rate} du patrimoine imposé : le rendement divisé par le patrimoine net", rate=notional.rate | pct), total=true) }}
+{{ step(t("Rendement fictif imposé"), notional.income_eur | money, t("{rate} du patrimoine imposé : le rendement divisé par le patrimoine net", rate=notional.rate | pct(decimals=rules.percent_decimals or 4)), total=true) }}
 {% else %}
 {# Private mode: with the allowance, this share would give the wealth away. #}
 {{ step(t("Patrimoine imposé"), notional.taxed_base_eur | money, "" if private_mode() and not printed else t("soit {share} du patrimoine net", share=notional.share | pct(decimals=rules.percent_decimals))) }}
@@ -130,7 +130,7 @@
 <div class="tax-compare">
   <section class="card" aria-labelledby="tax-notional-title">
     <header class="card-header">
-      {{ noted_title("tax-notional-title", t("Rendement fictif"), t("Arrondi à l'euro à chaque étape, comme dans les exemples officiels."), printed) }}
+      {{ noted_title("tax-notional-title", t("Rendement fictif"), t("Le rendement et l'impôt sont arrondis à l'euro, à votre avantage.") if report.kept_method == "old" else t("Arrondi à l'euro à chaque étape, comme dans les exemples officiels."), printed) }}
     </header>
     {% if report.old %}
     <p class="tax-note"><strong>
@@ -200,9 +200,10 @@
   <ul class="tax-checks">
     <li>{{ t("Votre résidence principale n'est pas comptée dans la « box 3 » : elle relève de la « box 1 », avec son prêt. Les impôts de la « box 3 » calculés ici ne la comptent pas.") }}</li>
     {% if not report.home %}<li>{{ t("Pécule ne calcule pas votre logement pour {year} : il ne connaît les règles de la « box 1 » qu'à partir de 2026.", year=report.year) }}</li>{% endif %}
-    {% if has_actual and report.year == 2020 %}<li>{{ t("Le rendement réel de 2020 se déclare avec le formulaire « Opgaaf werkelijk rendement ». Il fallait l'envoyer, ou demander une correction de l'impôt (verzoek tot ambtshalve vermindering), avant le {date}. Sans cela, le fisc peut le refuser.", date="31/12/2025") }}</li>
-    {% elif has_actual and report.year <= 2024 %}<li>{{ t("Le rendement réel se déclare avec le formulaire « Opgaaf werkelijk rendement », au plus tard le {date}. Si le fisc vous a écrit, la date de sa lettre passe avant.", date="31/12/%d" | format(report.year + 5)) }}</li>
-    {% elif report.year == 2025 %}<li>{{ t("Le rendement réel se donne directement dans la déclaration de {year}, sans formulaire à part.", year=report.year) }}</li>{% endif %}
+    {% if has_actual and rules.actual_form_deadline %}
+    {% if rules.depends_on_contest %}<li>{{ t("Le rendement réel de {year} se déclare avec le formulaire « Opgaaf werkelijk rendement ». Il fallait l'envoyer, ou demander une correction de l'impôt (verzoek tot ambtshalve vermindering), avant le {date}. Sans cela, le fisc peut le refuser.", year=report.year, date=rules.actual_form_deadline | date_fr) }}</li>
+    {% else %}<li>{{ t("Le rendement réel se déclare avec le formulaire « Opgaaf werkelijk rendement », au plus tard le {date}. Si le fisc vous a écrit, la date de sa lettre passe avant.", date=rules.actual_form_deadline | date_fr) }}</li>{% endif %}
+    {% endif %}
     {% if report.lacks_treaty_table %}<li>{{ t("Pécule n'a pas trouvé la liste officielle des conventions fiscales de {year} : aucun crédit d'impôt étranger n'est compté, et les taux d'une autre année ne sont pas utilisés. Votre impôt peut être plus bas.", year=report.year) }}</li>{% endif %}
     {% if rules.has_provisional_rates %}<li>{{ t("Les taux de l'épargne et des dettes sont provisoires : ils seront fixés au début de {year}.", year=report.year + 1) }}</li>{% endif %}
     <li>{{ t("Le rapport suppose que vous habitez aux Pays-Bas toute l'année {year}.", year=report.year) }}</li>
@@ -217,7 +218,7 @@
     <li>{{ t("Une page officielle limite aussi ce crédit à la part étrangère de vos revenus, sans dire comment la calculer ici. Pécule n'applique pas cette limite : le crédit réel peut être plus bas.") }}</li>{% endif %}
     {% if report.income | selectattr("is_dutch") | list %}<li>{{ t("Un dividende est compté comme néerlandais quand son code ISIN commence par NL. Si la société est imposée dans un autre pays, sa retenue n'est pas un impôt néerlandais : vérifiez-le.") }}</li>{% endif %}
     {% if report.uncredited_eur %}<li>{{ t("{amount} de retenues ne sont pas déduits : au-delà du taux de la convention ou de l'impôt néerlandais, pays sans taux connu, ou retenue sur autre chose qu'un dividende.", amount=report.uncredited_eur | money) }}</li>{% endif %}
-    {% if report.wealth.has_partner %}<li>{{ t("L'impôt est celui de vous deux ensemble. Chaque partenaire déclare la part de son choix.") }}</li>{% endif %}
+    {% if report.wealth.has_partner %}<li>{{ t("L'impôt est celui de vous deux ensemble, si chacun déclare la moitié du patrimoine imposé. Une autre répartition ne le baisse jamais, et peut l'augmenter.") if report.kept_method == "old" else t("L'impôt est celui de vous deux ensemble. Chaque partenaire déclare la part de son choix.") }}</li>{% endif %}
   </ul>
 </section>
 
