@@ -12,7 +12,7 @@ from app.services.dutch_home import (
     RefundPart,
     SavingPart,
 )
-from app.services.dutch_report import DutchReport, Valuation
+from app.services.dutch_report import DutchReport, IncomeRow, Valuation
 from app.services.tax_report import lacks_rate
 from app.services.tax_report_file import INCOME_KINDS, envelope_cells, number
 
@@ -88,7 +88,7 @@ def report_csv(report: DutchReport) -> str:
                 "gross_eur": number(line.gross_eur),
                 "withheld_eur": number(line.withheld_eur),
                 "credit_eur": number(line.credit_eur),
-                "to_check": "fx_rate" if lacks_rate(income) else "",
+                "to_check": _income_check(report, line),
             }
         )
     for missing in report.missing:
@@ -104,8 +104,11 @@ def report_csv(report: DutchReport) -> str:
     _write_details(writer, report)
     provisional = "provisional_rate" if report.rules.has_provisional_rates else ""
     checks = {"savings_return": provisional, "debts_return": provisional}
+    kept_tax = "old_notional_tax" if report.kept_method == "old" else "notional_tax"
+    if report.kept_method:
+        checks[kept_tax] = "kept_method"
     if report.lower:
-        checks[f"{report.lower}_tax"] = "lower"
+        checks[kept_tax if report.lower == "notional" else "actual_tax"] = "lower"
     for name, amount, rate in _steps(report):
         writer.writerow(
             {
@@ -116,10 +119,17 @@ def report_csv(report: DutchReport) -> str:
                 "to_check": checks.get(name, ""),
             }
         )
-    _write_homes(writer, report.home)
-    _write_saving(writer, report.saving)
-    _write_refund(writer, report.refund)
+    if report.home and report.saving and report.refund:  # all three, or none
+        _write_homes(writer, report.home)
+        _write_saving(writer, report.saving)
+        _write_refund(writer, report.refund)
     return buffer.getvalue()
+
+
+def _income_check(report: DutchReport, row: IncomeRow) -> str:
+    if lacks_rate(row.income):
+        return "fx_rate"
+    return "no_treaty_table" if report.is_without_treaty_table(row) else ""
 
 
 def home_csv(report: HomeOnlyReport) -> str:
@@ -140,7 +150,7 @@ def _write_details(writer: csv.DictWriter, report: DutchReport | HomeOnlyReport)
     for name, amount in report.details.model_dump().items():
         if amount is None:
             continue
-        if name == "partner":
+        if name in ("partner", "contested"):
             column, value = "to_check", "yes" if amount else "no"
         elif name.endswith("_scheme"):
             column, value = "rate", number(amount / 100)
@@ -303,13 +313,31 @@ def _home_rows(home: HomeYear) -> list[dict[str, str]]:
     return rows
 
 
-def _steps(report: DutchReport) -> list[tuple[str, float | None, float | None]]:
-    """(name, amount, rate applied), in the order of the page."""
-    rules, notional, actual = report.rules, report.notional, report.actual
-    notional_credit, notional_due = report.notional_due
-    actual_credit, actual_due = report.actual_due
+_Step = tuple[str, float | None, float | None]  # (name, amount, rate applied)
+
+
+def _steps(report: DutchReport) -> list[_Step]:
+    """In the order of the page. After the steps of each method, those of the one that is kept."""
+    credit, due = report.notional_due
+    has_actual = not report.has_old_method_only
     return [
         ("investments", report.wealth.investments_eur, None),
+        *(_new_steps(report) if has_actual else []),
+        *_old_steps(report),
+        ("notional_foreign_credit", -credit, None),
+        ("notional_left_to_pay", due, None),
+        *(_actual_steps(report) if has_actual else []),
+        ("dutch_dividend_tax", -report.dutch_withheld_eur, None),
+        ("uncredited_withholding", report.uncredited_eur, None),
+    ]
+
+
+def _new_steps(report: DutchReport) -> list[_Step]:
+    rules, notional = report.rules, report.notional
+    taxed: _Step = ("taxed_share", None, notional.share)
+    if notional.rate is not None:
+        taxed = ("return_rate", None, notional.rate)
+    return [
         ("savings_return", notional.savings_return_eur, rules.savings_rate),
         ("assets_return", notional.assets_return_eur, rules.assets_rate),
         ("deductible_debts", notional.deductible_debts_eur, None),
@@ -318,22 +346,42 @@ def _steps(report: DutchReport) -> list[tuple[str, float | None, float | None]]:
         ("base", notional.base_eur, None),
         ("allowance", notional.allowance_eur, None),
         ("taxed_base", notional.taxed_base_eur, None),
-        ("taxed_share", None, notional.share),
+        taxed,
         ("notional_return", notional.income_eur, None),
         ("notional_tax", notional.tax_eur, rules.tax_rate),
-        ("notional_foreign_credit", -notional_credit, None),
-        ("notional_left_to_pay", notional_due, None),
+    ]
+
+
+def _old_steps(report: DutchReport) -> list[_Step]:
+    """The brackets are those of one person, the rest is for both partners."""
+    old = report.old
+    if old is None:
+        return []
+    return [
+        ("old_base", old.base_eur, None),
+        ("old_allowance", old.allowance_eur, None),
+        ("old_taxed_base", old.taxed_base_eur, None),
+        ("old_base_per_person", old.base_per_person_eur, None),
+        *((f"old_bracket_{n}", s.amount_eur, s.rate) for n, s in enumerate(old.steps, start=1)),
+        ("old_return_per_person", old.income_per_person_eur, None),
+        ("old_notional_return", old.income_eur, None),
+        ("old_notional_tax", old.tax_eur, report.rules.tax_rate),
+    ]
+
+
+def _actual_steps(report: DutchReport) -> list[_Step]:
+    actual = report.actual
+    credit, due = report.actual_due
+    taxed = "actual_return_to_date" if report.is_in_progress else "actual_return_taxed"
+    return [
         ("changes_in_value", actual.changes_eur, None),
         ("income", actual.income_eur, None),
         ("actual_return", actual.total_eur, None),
-        ("actual_return_to_date" if report.is_in_progress else "actual_return_taxed",
-         actual.taxed_eur, None),
-        ("actual_tax", report.actual_tax_eur, rules.tax_rate),
-        ("actual_foreign_credit", -actual_credit, None),
-        ("actual_left_to_pay", actual_due, None),
-        ("dutch_dividend_tax", -report.dutch_withheld_eur, None),
-        ("uncredited_withholding", report.uncredited_eur, None),
-    ]  # fmt: skip
+        (taxed, actual.taxed_eur, None),
+        ("actual_tax", report.actual_tax_eur, report.rules.tax_rate),
+        ("actual_foreign_credit", -credit, None),
+        ("actual_left_to_pay", due, None),
+    ]
 
 
 def _valuation(value: Valuation | None, when: str) -> dict[str, str]:

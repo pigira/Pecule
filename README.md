@@ -47,8 +47,8 @@ what it cost, what it is worth today and what selling has already earned, in EUR
   The sales, the income and the official sources are folded, with their number and total; a click on
   an amount to declare opens its rows.
   It prints (or saves as a PDF from the browser) and downloads as a CSV. For now: France, income of
-  2020 to 2025, and the Netherlands, 2026: box 3 and
-  the main home (box 1); the main home only for 2027. It also
+  2020 to 2025, and the Netherlands: box 3 for 2020 to 2026, and the main home (box 1) for 2026
+  and 2027. It also
   checks a Dutch provisional refund, and estimates the tax that the main home saves. Always an estimate to check: see [Tax report](#tax-report).
 - **Page of an asset** ("Ouvrir la fiche", in the expanded row and the "⋯" menu, or its name in
   "Ventes"): "Ajouter un achat" and "Vendre" at the top, the same key figures and chart as the
@@ -592,7 +592,12 @@ tax          = gains * (income tax + social charges on gains)
   FIFO: the report shows both (see `docs/adr/0003-taxable-gain-computed-beside-fifo.md`).
 - Only the CTO is taxed each year. PEA, PEA-PME, assurance-vie and PER are taxed when money is
   withdrawn, which Pécule does not track.
-- Losses only lower gains, first those of the year, then the previous ones you typed.
+- Losses only lower gains, first those of the year, then those of the previous years, the oldest
+  first, for ten years.
+- Pécule works the previous losses out from your sales since 2020, and shows for each year its loss,
+  what was used and what is left. It knows neither another broker nor the years before 2020: the
+  amount is marked "calculé par Pécule, à vérifier", and the report stays "Incomplet", until you type
+  one. What you type always wins, and the following years start from it. Zero means none.
 - The foreign tax credit stops at the rate of the tax treaty, and at the French tax. The rates are those
   of the notice of each year; without a treaty until 2023, Denmark gives the whole tax withheld. When a treaty stopped within a year (Russia, Burkina Faso, Mali, Belarus,
   Niger), the payment date decides: from that day on, no credit is counted, and the report says so.
@@ -601,7 +606,9 @@ tax          = gains * (income tax + social charges on gains)
   the backup of the database holds them.
 - Private mode hides the amounts on the page, not in the printable page nor in the CSV.
 
-In the CSV, the rows `average_purchase`, `average_split` and `average_sale` with the `sale_id` of a
+In the CSV, each previous loss has four rows, with its year in `date`: `carried_loss`,
+`carried_loss_used_before`, `carried_loss_used` and `carried_loss_left`. `name` is `typed_amount` for an
+amount you typed, and `to_check` is `computed` as long as none is typed for the year of the report. The rows `average_purchase`, `average_split` and `average_sale` with the `sale_id` of a
 `sale` are what its average price is made of. A fee in units raises that average, without a row. Each box is the sum of its rows: `box` for the gross amount or the
 gain, `credit_box` for the credit, `net_box` for the net amount (in 2025 only). The rows of a loss are
 negative; the box holds it without its sign. `to_check` is `asset_type` for a dividend from a security
@@ -615,8 +622,23 @@ notional = (savings * rate + investments and other assets * rate - debts above t
            * (net wealth - allowance) / net wealth
 actual   = value at the end - value at the start - purchases + sales, fees left out
            + gross dividends and interest + what you typed; never below zero, no allowance
-tax      = 36 % of either
+tax      = 36 % of either (30 % in 2020, 31 % in 2021 and 2022, 32 % in 2023)
 ```
+
+Until 2022, the notional return has a second, older method, which only looks at the size of the wealth:
+
+```
+old notional = (net wealth - allowance) of each person, taxed by three brackets of return
+```
+
+- For 2021 and 2022, the page keeps the method with the lower tax, says which one, and unfolds the other.
+- With a tax partner, the old method splits the wealth in two equal parts: its brackets are per person.
+- For 2020, "Compléter ou corriger mes informations" asks whether your tax was contested in time, or
+  was not final on 24 December 2021. Yes: like 2021. No: the old method only, without the actual
+  return. Empty: everything is shown, and the report is "Incomplet".
+- The official tables of tax treaties were found for 2024, 2025 and 2026. For 2020 to 2023, no foreign
+  tax credit is counted, and the report says so.
+- Before 2026, the main home is not worked out.
 
 - 1 January is a day without trading: the last close and FX rate of the year before stand for it. When
   one is missing, the security is named and left out, never counted as zero.
@@ -627,7 +649,10 @@ tax      = 36 % of either
 - Until 31 December, the actual return is marked "à ce jour".
 - The CSV has a `kind` per row: `position`, the types of Income, `detail` (what you typed), `step` (both
   computations, in the order of the page) and `missing_price`, `missing_rate`, `missing_detail`.
-  `to_check` flags a provisional rate, an FX rate counted as 1, and the `lower` of both taxes.
+  `to_check` flags a provisional rate, an FX rate counted as 1, a dividend taxed abroad in a year
+  without its table of treaties (`no_treaty_table`), the `lower` of the taxes, and the `kept_method` when that is not the
+  lowest one. The steps of the old
+  method start with `old_`; `old_bracket_1` to `3` are for one person.
 
 A main home in the Netherlands belongs to box 1, with the income from work. The report gives the
 amounts to declare, not a tax:

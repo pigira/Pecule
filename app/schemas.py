@@ -783,6 +783,8 @@ class DutchTaxDetailsForm(BaseModel):
     debts: OptionalDecimal = None
     debt_interest: OptionalDecimal = None
     partner: OptionalDecimal = None  # 1: a tax partner all year; 0: none
+    # For 2020 only. 1: the assessment was contested in time, or not final on 24 December 2021.
+    contested: OptionalDecimal = None
     # The Provisional refund of each, from its letter, and the Home balance it is based on.
     refund_owner: OptionalDecimal = None
     refund_owner_balance: OptionalDecimal = None  # usually negative
@@ -832,7 +834,7 @@ class DutchTaxDetailsForm(BaseModel):
     def _amount(cls, value: float | None) -> float | None:
         return None if value is None else check_not_negative(value)
 
-    @field_validator("partner")
+    @field_validator("partner", "contested")
     @classmethod
     def _yes_or_no(cls, value: float | None) -> float | None:
         if value not in (None, 0, 1):

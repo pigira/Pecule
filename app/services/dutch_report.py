@@ -1,5 +1,6 @@
 """Builds the Dutch Tax report ("box 3") of a year: the wealth held on 1 January, the tax on its
-Notional return and on its Actual return, and what is missing. Derived on every read, never
+Notional return and on its Actual return, and what is missing. Until 2022, the Notional return has
+two methods, and the lower tax is the one kept. Derived on every read, never
 stored. Reads the database only: the past prices are fetched by backfill.py."""
 
 from collections.abc import Sequence
@@ -10,7 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app import box3, countries, tax_rules, taxation
-from app.box3 import ActualReturn, NotionalReturn, PositionYear, Wealth
+from app.box3 import ActualReturn, NotionalReturn, OldReturn, PositionYear, Wealth
 from app.calc import EUR, QUANTITY_TOLERANCE, Series, last_at, open_quantities, ratio_after
 from app.config import Settings
 from app.i18n import name_key
@@ -18,7 +19,7 @@ from app.models import Asset, Envelope, Income, Transaction
 from app.schemas import DutchTaxDetailsForm
 from app.services import backfill, curves, dutch_home, history, pricing, tax_report
 from app.services.dutch_home import HomeOnlyReport, HomePart, RefundPart, SavingPart
-from app.tax_rules import DutchRules, HomeRules
+from app.tax_rules import HOME_RULES, DutchRules, HomeRules
 from app.taxation import HALF_A_CENT
 from app.timeutil import local_today
 
@@ -93,7 +94,8 @@ class DutchReport:
     is_in_progress: bool
     details: DutchTaxDetailsForm
     wealth: Wealth
-    notional: NotionalReturn
+    notional: NotionalReturn  # by kind of wealth: the new method, until 2022
+    old: OldReturn | None  # by brackets; None since 2023
     actual: ActualReturn
     positions: list[PositionRow]
     income: list[IncomeRow]
@@ -101,11 +103,30 @@ class DutchReport:
     rows_without_rate: (
         int  # Income, purchases and Sales in a foreign currency, counted as if in EUR
     )
-    home: HomePart  # box 1, apart from all the rest, which is box 3
+    home: HomePart | None  # box 1, apart from all the rest, which is box 3. None before 2026
 
     @property
     def start_day(self) -> date:
         return date(self.year, 1, 1)
+
+    @property
+    def has_old_method_only(self) -> bool:
+        """2020, once the owner says that nothing was contested: no Actual return either."""
+        return _has_old_method_only(self.rules, self.details)
+
+    @property
+    def kept_method(self) -> str | None:
+        """ "old" or "new", the one that gives the lower tax. None: the year has one method."""
+        if self.old is None:
+            return None
+        if self.has_old_method_only or self.old.tax_eur < self.notional.tax_eur:
+            return "old"
+        return "new"
+
+    @property
+    def kept(self) -> NotionalReturn | OldReturn:
+        """The Notional return that counts."""
+        return self.old if self.old and self.kept_method == "old" else self.notional
 
     @property
     def actual_tax_eur(self) -> float:
@@ -113,10 +134,11 @@ class DutchReport:
 
     @property
     def lower(self) -> str | None:
-        """Which return gives the lower tax: "notional" or "actual". None: the same."""
-        if self.notional.tax_eur == self.actual_tax_eur:
+        """Which return gives the lower tax: "notional" or "actual". None: the same, or no Actual
+        return to compare with."""
+        if self.has_old_method_only or self.kept.tax_eur == self.actual_tax_eur:
             return None
-        return "notional" if self.notional.tax_eur < self.actual_tax_eur else "actual"
+        return "notional" if self.kept.tax_eur < self.actual_tax_eur else "actual"
 
     @property
     def foreign_credit_eur(self) -> float:
@@ -128,6 +150,15 @@ class DutchReport:
         return sum(row.credit_eur for row in self.income if row.is_dutch)
 
     @property
+    def lacks_treaty_table(self) -> bool:
+        """Something was withheld abroad, in a year whose treaty rates were not found."""
+        return any(self.is_without_treaty_table(row) for row in self.income)
+
+    def is_without_treaty_table(self, row: IncomeRow) -> bool:
+        is_foreign = row.is_dividend and not row.is_dutch and row.withheld_eur > 0
+        return self.rules.treaty_rates is None and is_foreign
+
+    @property
     def uncredited_eur(self) -> float:
         """Withheld above the rate of the treaty or of the Dutch tax, or without a known one."""
         amount = sum(row.withheld_eur - row.credit_eur for row in self.income)
@@ -136,7 +167,7 @@ class DutchReport:
     @property
     def notional_due(self) -> tuple[float, float]:
         """The foreign credit that is used, then what is left to pay."""
-        return self._due(self.notional.tax_eur)
+        return self._due(self.kept.tax_eur)
 
     @property
     def actual_due(self) -> tuple[float, float]:
@@ -158,6 +189,10 @@ class DutchReport:
             for name in ("savings", "other_assets", "debts", "partner")
             if getattr(details, name) is None
         ]
+        if self.rules.depends_on_contest and details.contested is None:
+            names.append("contested")
+        if self.has_old_method_only:
+            return names
         for amount, earned in (
             ("savings", "savings_interest"),
             ("other_assets", "other_return"),
@@ -169,17 +204,16 @@ class DutchReport:
 
     @property
     def is_complete(self) -> bool:
-        return not (
-            self.missing_details or self.missing or self.rows_without_rate or self.home.has_missing
-        )
+        lacks_home = self.home is not None and self.home.has_missing
+        return not (self.missing_details or self.missing or self.rows_without_rate or lacks_home)
 
     @property
-    def refund(self) -> RefundPart:
-        return RefundPart(self.details, self.home)
+    def refund(self) -> RefundPart | None:
+        return RefundPart(self.details, self.home) if self.home else None
 
     @property
-    def saving(self) -> SavingPart:
-        return SavingPart(self.details, self.home)
+    def saving(self) -> SavingPart | None:
+        return SavingPart(self.details, self.home) if self.home else None
 
     @property
     def has_old_prices(self) -> bool:
@@ -226,6 +260,13 @@ def build(
         debts_eur=details.debts or 0.0,
         has_partner=bool(details.partner),
     )
+    if _has_old_method_only(rules, details):
+        # Only the wealth of 1 January is taxed: what happened since matters for the credits only.
+        missing = [one for one in missing if one.day == date(year, 1, 1)]
+        rows_without_rate = sum(tax_report.lacks_rate(r.income) for r in income if r.credit_eur)
+    else:
+        rows_without_rate = sum(tax_report.lacks_rate(row.income) for row in income)
+        rows_without_rate += sum(row.rows_without_rate for row in positions)
     return DutchReport(
         country=country,
         year=year,
@@ -235,6 +276,7 @@ def build(
         details=details,
         wealth=wealth,
         notional=box3.notional_return(wealth, rules),
+        old=box3.old_return(wealth, rules),
         actual=ActualReturn(
             changes_eur=sum(row.movement.change_eur for row in positions if row.movement),
             income_eur=sum(row.gross_eur for row in income),
@@ -245,10 +287,15 @@ def build(
         positions=positions,
         income=income,
         missing=missing,
-        rows_without_rate=sum(tax_report.lacks_rate(row.income) for row in income)
-        + sum(row.rows_without_rate for row in positions),
-        home=dutch_home.home_part(session, year, today, bool(details.partner)),
+        rows_without_rate=rows_without_rate,
+        home=dutch_home.home_part(session, year, today, bool(details.partner))
+        if year in HOME_RULES
+        else None,
     )
+
+
+def _has_old_method_only(rules: DutchRules, details: DutchTaxDetailsForm) -> bool:
+    return rules.depends_on_contest and details.contested == 0
 
 
 # ---- Positions ---------------------------------------------------------------------------
@@ -375,6 +422,7 @@ def _income_row(income: Income, rules: DutchRules) -> IncomeRow:
     credit_eur = 0.0
     if is_dividend:
         # A company with a Dutch ISIN may be taxed elsewhere: more than the Dutch rate is not Dutch.
-        rate = rules.dividend_tax_rate if is_dutch else rules.treaty_rates.get(source)
+        treaty_rate = (rules.treaty_rates or {}).get(source)
+        rate = rules.dividend_tax_rate if is_dutch else treaty_rate
         credit_eur = taxation.credit_for_foreign_tax(gross_eur, withheld_eur, treaty_rate=rate)
     return IncomeRow(income, gross_eur, withheld_eur, credit_eur, is_dutch)

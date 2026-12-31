@@ -407,7 +407,9 @@ def test_private_mode_hides_the_amounts_of_the_home(client: TestClient, home: No
 def test_the_next_year_can_be_chosen_but_is_not_the_first_shown(client: TestClient) -> None:
     freeze_today(date(2026, 12, 30))
     page = client.get("/fiscalite?country=nl").text
-    assert re.search(r'<option value="2026" selected>', page)
+    # The last full year, which has its rules like the others.
+    assert re.search(r'<option value="2025" selected>', page)
+    assert '<option value="2026">' in page
     assert '<option value="2027">' in page
     assert '<option value="2027"' not in client.get("/fiscalite?country=fr").text
 

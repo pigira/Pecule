@@ -57,6 +57,12 @@ class SaleRow:
     result: taxation.TaxableSale
     realized_pl_eur: float  # FIFO: the one of the dashboard
     has_espp: bool  # an ESPP purchase counts in the average, at its Market price
+    # The transactions behind it in a foreign currency without their FX rate, by id.
+    without_rate: frozenset[int]
+
+    @property
+    def year(self) -> int:
+        return self.sale.trade_date.year
 
     @property
     def differs_from_fifo(self) -> bool:
@@ -104,10 +110,12 @@ class FrenchReport:
     foreign_envelopes: list[Envelope]
     untaxed_envelopes: list[Envelope]  # taxed at withdrawal
     envelopes_without_country: list[Envelope]
-    prior_losses_eur: float | None  # None: not filled in
+    prior_losses_eur: float | None  # None: not filled in, and `carried_losses` is used
+    carried_losses: list[taxation.CarriedLoss]  # what `gains` uses, typed or not
     already_paid_eur: float | None
     cancelled_eur: float  # cancellations above what was received: in no box
     rows_without_rate: int  # in a foreign currency, counted as if in EUR
+    earlier_rows_without_rate: int  # the same, behind the losses of the earlier years only
 
     @property
     def tax_eur(self) -> float:
@@ -181,7 +189,24 @@ class FrenchReport:
 
     @property
     def needs_prior_losses(self) -> bool:
-        return self.prior_losses_eur is None and self.gains.net_eur > 0
+        """What Pécule works out is to be checked, even when no gain of the year uses it: those of
+        the next years will."""
+        is_asked = self.prior_losses_eur is None and self.gains.net_eur > 0
+        return is_asked or self.has_computed_losses
+
+    @property
+    def has_computed_losses(self) -> bool:
+        """Nothing is typed for this year: they come from the earlier ones."""
+        return self.prior_losses_eur is None and self.available_losses_eur >= HALF_A_CENT
+
+    @property
+    def first_loss_year(self) -> int:
+        return first_loss_year()
+
+    @property
+    def available_losses_eur(self) -> float:
+        """At the start of the year."""
+        return taxation.available(self.carried_losses)
 
     @property
     def needs_already_paid(self) -> bool:
@@ -194,6 +219,7 @@ class FrenchReport:
             or self.needs_already_paid
             or self.envelopes_without_country
             or self.rows_without_rate
+            or self.earlier_rows_without_rate
         )
 
 
@@ -235,8 +261,16 @@ def build(session: Session, settings: Settings, country: str, year: int) -> Fren
     received_income = income_of(session, year, TAXED_EACH_YEAR)
     asset_types = _asset_types(session, received_income)
     income = [_income_row(row, rules, asset_types) for row in received_income]
-    sales, sales_without_rate = _sales_of(session, year)
-    gains = taxation.offset_losses((row.result.gain_eur for row in sales), prior_losses or 0.0)
+    all_sales = _sales_until(session, year)
+    sales = [row for row in all_sales if row.year == year]
+    typed_losses = _typed_losses(session, year)
+    losses = taxation.carried_losses(_net_by_year(all_sales, year), typed_losses, year)
+    gains = taxation.offset_losses(
+        (row.result.gain_eur for row in sales), taxation.available(losses)
+    )
+    sales_without_rate = _without_rate(sales)
+    # Every Sale since the last typed amount counts in the losses.
+    earlier = [row for row in all_sales if max(typed_losses, default=0) <= row.year < year]
     open_envelopes = _open_in(session, envelopes, year)
     foreign_envelopes = [envelope for envelope in open_envelopes if is_abroad(envelope)]
 
@@ -265,9 +299,11 @@ def build(session: Session, settings: Settings, country: str, year: int) -> Fren
         untaxed_envelopes=[e for e in open_envelopes if e.envelope_type != TAXED_EACH_YEAR],
         envelopes_without_country=[e for e in open_envelopes if e.country is None],
         prior_losses_eur=prior_losses,
+        carried_losses=losses,
         already_paid_eur=already_paid,
         cancelled_eur=income_base - received if income_base - received >= HALF_A_CENT else 0.0,
-        rows_without_rate=sales_without_rate + sum(lacks_rate(row.income) for row in income),
+        rows_without_rate=len(sales_without_rate) + sum(lacks_rate(row.income) for row in income),
+        earlier_rows_without_rate=len(_without_rate(earlier) - sales_without_rate),
     )
 
 
@@ -366,9 +402,43 @@ def _income_row(
 # ---- Sales -------------------------------------------------------------------------------
 
 
-def _sales_of(session: Session, year: int) -> tuple[list[SaleRow], int]:
-    """The Sales of the year at the weighted average price, the oldest first; and how many
-    transactions behind them lack their FX rate.
+def first_loss_year() -> int:
+    """The first one whose Sales give a Carried-forward loss: before it, there are no rules."""
+    return tax_rules.years_with_rules(tax_rules.FRANCE)[0]
+
+
+def computed_losses(session: Session, year: int) -> list[taxation.CarriedLoss]:
+    """The Carried-forward losses of `year` in France, as if nothing was typed for it."""
+    nets = _net_by_year(_sales_until(session, year), year)
+    return taxation.carried_losses(nets, _typed_losses(session, year - 1), year)
+
+
+def _without_rate(rows: Iterable[SaleRow]) -> frozenset[int]:
+    return frozenset().union(*(row.without_rate for row in rows))
+
+
+def _typed_losses(session: Session, last_year: int) -> dict[int, float]:
+    rows = session.scalars(
+        select(TaxDetail).where(
+            TaxDetail.country == tax_rules.FRANCE,
+            TaxDetail.name == "prior_losses",
+            TaxDetail.year <= last_year,
+        )
+    )
+    return {row.year: row.amount_eur for row in rows}
+
+
+def _net_by_year(sales: Iterable[SaleRow], last_year: int) -> dict[int, float]:
+    """Of every year with rules, even without a Sale."""
+    nets = {y: 0.0 for y in tax_rules.years_with_rules(tax_rules.FRANCE) if y <= last_year}
+    for row in sales:
+        nets[row.year] += row.result.gain_eur
+    return nets
+
+
+def _sales_until(session: Session, last_year: int) -> list[SaleRow]:
+    """The Sales at the weighted average price, the oldest first, from the first year with rules
+    to `last_year`.
 
     The average is that of one security (its ISIN, whatever the exchange) in one Envelope: the
     tax authority accepts one average per intermediary, which is what brokers report."""
@@ -378,7 +448,7 @@ def _sales_of(session: Session, year: int) -> tuple[list[SaleRow], int]:
         .options(joinedload(Transaction.asset), joinedload(Transaction.envelope))
         .where(
             Envelope.envelope_type == TAXED_EACH_YEAR,
-            Transaction.trade_date <= date(year, 12, 31),
+            Transaction.trade_date <= date(last_year, 12, 31),
         )
         .order_by(Transaction.id)
     )
@@ -387,10 +457,10 @@ def _sales_of(session: Session, year: int) -> tuple[list[SaleRow], int]:
         key = (transaction.envelope_id, transaction.asset.isin)
         pools.setdefault(key, []).append(transaction)
 
+    first_year = first_loss_year()
     rows: list[SaleRow] = []
-    without_rate: set[int] = set()
     for transactions in pools.values():
-        sold = [t for t in transactions if t.is_sale and t.trade_date.year == year]
+        sold = [t for t in transactions if t.is_sale and t.trade_date.year >= first_year]
         if not sold:
             continue
         movements = [_pool_movement(t) for t in transactions]
@@ -400,9 +470,9 @@ def _sales_of(session: Session, year: int) -> tuple[list[SaleRow], int]:
             result = results[sale.id]
             used = [t for t in transactions if t.id in {step.key for step in result.steps}]
             has_espp = any(t.is_lot and t.origin == "espp" for t in used)
-            rows.append(SaleRow(sale, result, realized[sale.id], has_espp))
-            without_rate |= {t.id for t in used if lacks_rate(t)}
-    return sorted(rows, key=lambda row: (row.sale.trade_date, row.sale.id)), len(without_rate)
+            without_rate = frozenset(t.id for t in used if lacks_rate(t))
+            rows.append(SaleRow(sale, result, realized[sale.id], has_espp, without_rate))
+    return sorted(rows, key=lambda row: (row.sale.trade_date, row.sale.id))
 
 
 def _pool_movement(transaction: Transaction) -> taxation.PoolMovement:
