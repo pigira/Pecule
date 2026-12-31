@@ -54,7 +54,7 @@
   <section class="card form-section" aria-labelledby="details-title">
     <header class="card-header">
       <h2 id="details-title" class="card-title">{{ t("Ce que Pécule ne peut pas savoir") }}</h2>
-      <p class="card-note">{% if is_home_only %}{{ t("Cette réponse ne sert qu'au rapport de {year}.", year=year) }}{% else %}{{ t("Ces montants ne servent qu'au rapport de {year}. Écrivez 0 si vous n'en avez pas : un champ vide veut dire « à compléter ».", year=year) }}{% endif %}</p>
+      <p class="card-note">{% if is_home_only %}{{ t("Cette réponse ne sert qu'au rapport de {year}.", year=year) }}{% elif country == "fr" %}{{ t("L'impôt déjà payé ne sert qu'au rapport de {year}. Les moins-values servent aussi aux années suivantes. Écrivez 0 si vous n'en avez pas : un champ vide veut dire « à compléter ».", year=year) }}{% else %}{{ t("Ces montants ne servent qu'au rapport de {year}. Écrivez 0 si vous n'en avez pas : un champ vide veut dire « à compléter ».", year=year) }}{% endif %}</p>
     </header>
     <div class="form-grid">
       {% if country == "nl" %}
@@ -71,7 +71,7 @@
       {{ amount_field("debt_interest", t("Intérêts payés sur ces dettes"), t("Ceux de l'année {year}. Ils baissent le rendement réel.", year=year)) }}
       {% endif %}
       {% else %}
-      {% set losses_hint %}{{ t("Celles des dix dernières années, pas encore utilisées. Elles figurent sur vos déclarations passées.") }} {% if computed_losses >= 0.005 %}<strong>{{ t("Pécule calcule {amount} d'après vos ventes depuis {year}.", amount=computed_losses | money, year=first_loss_year) }}</strong> {{ t("Laissez vide pour utiliser ce montant.") }}{% else %}{{ t("Pécule n'en trouve aucune dans vos ventes depuis {year}.", year=first_loss_year) }}{% endif %}{% endset %}
+      {% set losses_hint %}{{ t("Celles des dix dernières années, pas encore utilisées. Elles figurent sur vos déclarations passées.") }} {% if computed_losses_eur %}<strong>{% if typed_losses_year %}{{ t("Pécule calcule {amount} d'après le montant tapé pour {year} et vos ventes depuis.", amount=computed_losses_eur | money, year=typed_losses_year) }}{% else %}{{ t("Pécule calcule {amount} d'après vos ventes depuis {year}.", amount=computed_losses_eur | money, year=first_loss_year) }}{% endif %}</strong> {{ t("Laissez vide pour utiliser ce montant.") }}{% else %}{{ t("Pécule n'en trouve aucune dans vos ventes depuis {year}.", year=first_loss_year) }}{% endif %}{% endset %}
       {{ amount_field("prior_losses", t("Moins-values des années précédentes"), losses_hint) }}
       {{ amount_field("already_paid", t("Impôt déjà payé"), t("L'impôt et les prélèvements sociaux retenus en France par vos courtiers, ou versés dans l'année. Ils figurent sur l'imprimé fiscal unique (IFU).")) }}
       {% endif %}

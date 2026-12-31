@@ -63,6 +63,13 @@ def test_what_is_typed_stands_for_all_that_came_before() -> None:
     assert taxation.carried_losses(nets, {2023: 0}, 2023) == []
 
 
+def test_a_float_residue_is_not_a_loss_that_is_left() -> None:
+    """420 - 270.90 - 149.10 leaves 1.1e-13 in floats."""
+    nets = {2022: 7 * 138.7 - 700, 2023: 7 * 121.3 - 700, 2024: 350}
+    [loss] = taxation.carried_losses(nets, {2022: 420}, 2024)
+    assert (loss.available_eur, loss.used_eur) == (0, 0)
+
+
 # ---- through the report ------------------------------------------------------------------
 
 
@@ -192,9 +199,12 @@ def test_an_earlier_sale_without_its_rate_is_named_until_an_amount_is_typed(
     assert build(session, settings, 2022).rows_without_rate == 0
     session.get(Transaction, getattr(bought, "id", bought)).fx_rate = None
     session.commit()
-    assert build(session, settings, 2022).rows_without_rate == 1
+    assert build(session, settings, 2021).rows_without_rate == 1
+    report = build(session, settings, 2022)
+    assert (report.rows_without_rate, report.earlier_rows_without_rate) == (0, 1)
+    assert "derrière les ventes des années précédentes" in text_of(client.get(url(2022)).text)
     fill(client, 2022, prior_losses="500")
-    assert build(session, settings, 2022).rows_without_rate == 0
+    assert build(session, settings, 2022).earlier_rows_without_rate == 0
 
 
 def test_the_details_page_shows_the_computed_amount_beside_the_field(
@@ -203,6 +213,7 @@ def test_the_details_page_shows_the_computed_amount_beside_the_field(
     page = text_of(client.get(url(2023, "/details")).text)
     assert "Pécule calcule 250,00 €" in page
     assert "Pécule n'en trouve aucune" in text_of(client.get(url(2021, "/details")).text)
+    assert "Les moins-values servent aussi aux années suivantes" in page
     # Beside a typed one, it is still that of Pécule.
     fill(client, 2023, prior_losses="80")
     assert "Pécule calcule 250,00 €" in text_of(client.get(url(2023, "/details")).text)
@@ -225,21 +236,33 @@ def test_the_csv_and_the_printable_page_hold_the_detail(
     )
 
     rows = list(csv.DictReader(client.get(url(2023, "/rapport.csv")).text.splitlines()))
-    found = {r["kind"]: r for r in rows if r["kind"].startswith("prior_loss")}
+    found = {r["kind"]: r for r in rows if "loss" in r["kind"]}
     assert {kind: float(r["amount_eur"] or r["taxable_gain_eur"]) for kind, r in found.items()} == {
-        "prior_loss": 400, "prior_loss_used_before": 150, "prior_loss_used": 250,
-        "prior_loss_left": 0, "prior_losses_used": -250,
+        "carried_loss": 400, "carried_loss_used_before": 150, "carried_loss_used": 250,
+        "carried_loss_left": 0, "prior_losses_used": -250,
     }  # fmt: skip
-    assert (found["prior_loss"]["date"], found["prior_loss"]["to_check"]) == ("2021", "computed")
+    assert (found["carried_loss"]["date"], found["carried_loss"]["to_check"]) == (
+        "2021",
+        "computed",
+    )
 
 
 def test_a_typed_amount_is_named_in_the_later_years(client: TestClient, three_years: int) -> None:
     fill(client, 2022, prior_losses="200")
     page = section_of(client.get(url(2023)).text, "Moins-values des années précédentes")
     assert "Montant tapé pour 2022 200,00 € 150,00 € 50,00 € 0,00 €" in text_of(page)
-    rows = csv.DictReader(client.get(url(2023, "/rapport.csv")).text.splitlines())
-    [row] = [r for r in rows if r["kind"] == "prior_loss"]
-    assert (row["date"], row["to_check"]) == ("2022", "typed")
+    hint = text_of(client.get(url(2023, "/details")).text)
+    assert "Pécule calcule 50,00 € d'après le montant tapé pour 2022 et vos ventes depuis" in hint
+
+    def row() -> tuple[str, str, str]:
+        rows = csv.DictReader(client.get(url(2023, "/rapport.csv")).text.splitlines())
+        [found] = [r for r in rows if r["kind"] == "carried_loss"]
+        return found["date"], found["name"], found["to_check"]
+
+    # Typed for 2022, but what is left of it for 2023 is worked out.
+    assert row() == ("2022", "typed_amount", "computed")
+    fill(client, 2023, prior_losses="50")
+    assert row() == ("2023", "typed_amount", "")
 
 
 def test_the_english_page(client: TestClient, three_years: int) -> None:

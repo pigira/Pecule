@@ -115,6 +115,7 @@ class FrenchReport:
     already_paid_eur: float | None
     cancelled_eur: float  # cancellations above what was received: in no box
     rows_without_rate: int  # in a foreign currency, counted as if in EUR
+    earlier_rows_without_rate: int  # the same, behind the losses of the earlier years only
 
     @property
     def tax_eur(self) -> float:
@@ -205,7 +206,7 @@ class FrenchReport:
     @property
     def available_losses_eur(self) -> float:
         """At the start of the year."""
-        return sum(loss.available_eur for loss in self.carried_losses)
+        return taxation.available(self.carried_losses)
 
     @property
     def needs_already_paid(self) -> bool:
@@ -218,6 +219,7 @@ class FrenchReport:
             or self.needs_already_paid
             or self.envelopes_without_country
             or self.rows_without_rate
+            or self.earlier_rows_without_rate
         )
 
 
@@ -261,14 +263,14 @@ def build(session: Session, settings: Settings, country: str, year: int) -> Fren
     income = [_income_row(row, rules, asset_types) for row in received_income]
     all_sales = _sales_until(session, year)
     sales = [row for row in all_sales if row.year == year]
-    typed_losses = _typed_losses(session, country, year)
+    typed_losses = _typed_losses(session, year)
     losses = taxation.carried_losses(_net_by_year(all_sales, year), typed_losses, year)
     gains = taxation.offset_losses(
-        (row.result.gain_eur for row in sales), sum(loss.available_eur for loss in losses)
+        (row.result.gain_eur for row in sales), taxation.available(losses)
     )
-    # Every Sale since the last typed amount counts in the losses, or in the year itself.
-    counted = [row for row in all_sales if row.year >= max(typed_losses, default=0)]
-    sales_without_rate = len(frozenset().union(*(row.without_rate for row in counted)))
+    sales_without_rate = _without_rate(sales)
+    # Every Sale since the last typed amount counts in the losses.
+    earlier = [row for row in all_sales if max(typed_losses, default=0) <= row.year < year]
     open_envelopes = _open_in(session, envelopes, year)
     foreign_envelopes = [envelope for envelope in open_envelopes if is_abroad(envelope)]
 
@@ -300,7 +302,8 @@ def build(session: Session, settings: Settings, country: str, year: int) -> Fren
         carried_losses=losses,
         already_paid_eur=already_paid,
         cancelled_eur=income_base - received if income_base - received >= HALF_A_CENT else 0.0,
-        rows_without_rate=sales_without_rate + sum(lacks_rate(row.income) for row in income),
+        rows_without_rate=len(sales_without_rate) + sum(lacks_rate(row.income) for row in income),
+        earlier_rows_without_rate=len(_without_rate(earlier) - sales_without_rate),
     )
 
 
@@ -404,17 +407,20 @@ def first_loss_year() -> int:
     return tax_rules.years_with_rules(tax_rules.FRANCE)[0]
 
 
-def computed_losses(session: Session, country: str, year: int) -> float:
-    """The Carried-forward losses available at the start of `year`, whatever is typed for it."""
-    typed = _typed_losses(session, country, year - 1)
+def computed_losses(session: Session, year: int) -> list[taxation.CarriedLoss]:
+    """The Carried-forward losses of `year` in France, as if nothing was typed for it."""
     nets = _net_by_year(_sales_until(session, year), year)
-    return sum(loss.available_eur for loss in taxation.carried_losses(nets, typed, year))
+    return taxation.carried_losses(nets, _typed_losses(session, year - 1), year)
 
 
-def _typed_losses(session: Session, country: str, last_year: int) -> dict[int, float]:
+def _without_rate(rows: Iterable[SaleRow]) -> frozenset[int]:
+    return frozenset().union(*(row.without_rate for row in rows))
+
+
+def _typed_losses(session: Session, last_year: int) -> dict[int, float]:
     rows = session.scalars(
         select(TaxDetail).where(
-            TaxDetail.country == country,
+            TaxDetail.country == tax_rules.FRANCE,
             TaxDetail.name == "prior_losses",
             TaxDetail.year <= last_year,
         )

@@ -191,12 +191,8 @@ def carried_losses(
         if current in typed_eur:
             amount = typed_eur[current]
             losses = [CarriedLoss(current, True, amount)] if amount else []
-        losses = [
-            replace(loss, used_before_eur=loss.used_before_eur + loss.used_eur, used_eur=0.0)
-            for loss in losses
-            if loss.last_year >= current
-        ]
-        gains = offset_losses([nets_eur[current]], sum(loss.available_eur for loss in losses))
+        losses = [_a_year_later(loss) for loss in losses if loss.last_year >= current]
+        gains = offset_losses([nets_eur[current]], available(losses))
         to_use = gains.prior_used_eur
         for index, loss in enumerate(losses):
             used = min(loss.available_eur, to_use)
@@ -205,6 +201,17 @@ def carried_losses(
         if gains.loss_eur and current < year:
             losses.append(CarriedLoss(current, False, gains.loss_eur))
     return losses
+
+
+def _a_year_later(loss: CarriedLoss) -> CarriedLoss:
+    # Less than half a cent left is a float residue: all of it was used.
+    is_over = loss.left_eur < HALF_A_CENT
+    used = loss.amount_eur if is_over else loss.used_before_eur + loss.used_eur
+    return replace(loss, used_before_eur=used, used_eur=0.0)
+
+
+def available(losses: Iterable[CarriedLoss]) -> float:
+    return sum(loss.available_eur for loss in losses)
 
 
 def credit_for_foreign_tax(

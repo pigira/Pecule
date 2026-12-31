@@ -606,9 +606,9 @@ tax          = gains * (income tax + social charges on gains)
   the backup of the database holds them.
 - Private mode hides the amounts on the page, not in the printable page nor in the CSV.
 
-In the CSV, each previous loss has four rows, with its year in `date`: `prior_loss`,
-`prior_loss_used_before`, `prior_loss_used` and `prior_loss_left`. `to_check` says whether it is
-`computed` or `typed`. The rows `average_purchase`, `average_split` and `average_sale` with the `sale_id` of a
+In the CSV, each previous loss has four rows, with its year in `date`: `carried_loss`,
+`carried_loss_used_before`, `carried_loss_used` and `carried_loss_left`. `name` is `typed_amount` for an
+amount you typed, and `to_check` is `computed` as long as none is typed for the year of the report. The rows `average_purchase`, `average_split` and `average_sale` with the `sale_id` of a
 `sale` are what its average price is made of. A fee in units raises that average, without a row. Each box is the sum of its rows: `box` for the gross amount or the
 gain, `credit_box` for the credit, `net_box` for the net amount (in 2025 only). The rows of a loss are
 negative; the box holds it without its sign. `to_check` is `asset_type` for a dividend from a security

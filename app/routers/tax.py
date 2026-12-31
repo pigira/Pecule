@@ -25,6 +25,7 @@ from app.tax_rules import (
     rules_of,
     years_with_rules,
 )
+from app.taxation import HALF_A_CENT, available
 from app.timeutil import local_today
 from app.web import (
     COOKIE_SECONDS,
@@ -216,11 +217,19 @@ def _render_details(
         has_home_rules=country == NETHERLANDS and year in HOME_RULES,
         depends_on_contest=isinstance(rules, DutchRules) and rules.depends_on_contest,
         counts_own_use=isinstance(rules, DutchRules) and rules.counts_own_use,
-        computed_losses=tax_report.computed_losses(session, country, year)
-        if country == FRANCE
-        else None,
-        first_loss_year=tax_report.first_loss_year(),
+        **(_computed_losses(session, year) if country == FRANCE else {}),
         action=tax_url(country, year, "/details"),
         back_url=tax_url(country, year),
     )
     return render(request, "tax_details.html", context, status_code=422 if errors else 200)
+
+
+def _computed_losses(session: Session, year: int) -> dict[str, Any]:
+    """What is written beside the field of the Carried-forward losses."""
+    losses = tax_report.computed_losses(session, year)
+    amount_eur = available(losses)
+    return {
+        "computed_losses_eur": amount_eur if amount_eur >= HALF_A_CENT else None,
+        "typed_losses_year": next((loss.year for loss in losses if loss.is_typed), None),
+        "first_loss_year": tax_report.first_loss_year(),
+    }

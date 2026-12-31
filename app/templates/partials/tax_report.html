@@ -24,6 +24,7 @@
       <li>{{ t("le pays du compte {name}, compté comme tenu en France.", name=name) }}</li>
       {% endfor %}
       {% if report.rows_without_rate %}<li>{{ tn(report.rows_without_rate, "le taux de change de {count} opération, comptée comme si elle était en euros.", "le taux de change de {count} opérations, comptées comme si elles étaient en euros.") }}</li>{% endif %}
+      {% if report.earlier_rows_without_rate %}<li>{{ tn(report.earlier_rows_without_rate, "le taux de change de {count} opération derrière les ventes des années précédentes : la moins-value calculée peut être fausse.", "le taux de change de {count} opérations derrière les ventes des années précédentes : la moins-value calculée peut être fausse.") }}</li>{% endif %}
     </ul>
     {% endif %}
   </div>

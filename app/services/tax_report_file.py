@@ -45,8 +45,8 @@ def report_csv(report: FrenchReport) -> str:
     """The detail: one row per Income, per Sale, per typed amount and per Envelope held
     abroad. The rows "average_purchase", "average_split" and "average_sale" that follow a Sale
     (same `sale_id`) are what its average price is made of; a Fee in units counts in it without a
-    row. A Carried-forward loss has four rows ("prior_loss…"), with its year as `date`. The same in
-    both languages, like the exports."""
+    row. A Carried-forward loss has four rows ("carried_loss…"), with its year in `date`. The
+    same in both languages, like the exports."""
     buffer = io.StringIO()
     writer = csv.DictWriter(buffer, CSV_COLUMNS, restval="", lineterminator="\n")
     writer.writeheader()
@@ -110,17 +110,18 @@ def report_csv(report: FrenchReport) -> str:
             )
     for loss in report.carried_losses:
         for kind, amount in (
-            ("prior_loss", loss.amount_eur),
-            ("prior_loss_used_before", loss.used_before_eur),
-            ("prior_loss_used", loss.used_eur),
-            ("prior_loss_left", loss.left_eur),
+            ("carried_loss", loss.amount_eur),
+            ("carried_loss_used_before", loss.used_before_eur),
+            ("carried_loss_used", loss.used_eur),
+            ("carried_loss_left", loss.left_eur),
         ):
             writer.writerow(
                 {
                     "kind": kind,
                     "date": loss.year,
                     "amount_eur": number(amount),
-                    "to_check": "typed" if loss.is_typed else "computed",
+                    "name": "typed_amount" if loss.is_typed else "",
+                    "to_check": "computed" if report.has_computed_losses else "",
                 }
             )
     if report.gains.prior_used_eur:
