@@ -14,8 +14,9 @@ from app.box1 import HomeBalance, SplitComparison
 from app.config import Settings
 from app.i18n import name_key
 from app.models import ACQUISITION, NOTARY, NOTARY_LOAN, Loan, Property, PropertyCost, WozValue
+from app.rounding import round_nearest
 from app.schemas import DutchTaxDetailsForm
-from app.services import tax_report
+from app.services import tax_data
 from app.services.loans import terms_of
 from app.services.properties import WITH_ALL_ROWS
 from app.tax_rules import HOME_RULES, REFUND_CHANGE_URL, HomeRules
@@ -355,7 +356,7 @@ class SavingPart:
             return None
         (owner,) = self.incomes
         saving = box1.home_saving(owner.taxable_eur, self._declared, self.home.rules)
-        return box1.to_nearest(saving)
+        return round_nearest(saving)
 
     @property
     def adds_tax(self) -> bool:
@@ -395,7 +396,7 @@ class HomeOnlyReport:
 
 
 def build(session: Session, settings: Settings, country: str, year: int) -> HomeOnlyReport:
-    details = tax_report.read_details(session, country, year)
+    details = tax_data.read_details(session, country, year)
     assert isinstance(details, DutchTaxDetailsForm)
     today = local_today(settings.display_timezone)
     part = home_part(session, year, today, bool(details.partner))
@@ -407,9 +408,7 @@ def home_part(session: Session, year: int, today: date, has_partner: bool) -> Ho
     found = session.scalars(
         select(Property)
         .where(Property.country == countries.NETHERLANDS, Property.use == "main_home")
-        .options(
-            *WITH_ALL_ROWS,
-        )
+        .options(*WITH_ALL_ROWS)
     )
     homes = [
         _home_year(row, year, rules, has_partner)

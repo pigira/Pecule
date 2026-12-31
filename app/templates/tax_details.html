@@ -3,9 +3,9 @@
 {% block title %}{{ t("Compléter le rapport {year}", year=year) }}{% endblock %}
 {% block heading %}{{ t("Compléter le rapport {year}", year=year) }}{% endblock %}
 
-{% macro amount_field(name, label, hint) -%}
+{% macro amount_field(name, label, hint, note=none) -%}
 <div class="field">
-  <label for="{{ name }}">{{ label }} <span class="label-note">{{ t("€, facultatif") }}</span></label>
+  <label for="{{ name }}">{{ label }} <span class="label-note">{{ note or t("€, facultatif") }}</span></label>
   <input id="{{ name }}" name="{{ name }}" value="{{ values.get(name, '') }}" type="text"
          inputmode="decimal" autocomplete="off" {{ describedby(errors, name, hint=true) }}>
   {{ field_error(errors, name) }}
@@ -13,13 +13,13 @@
 </div>
 {%- endmacro %}
 
-{# A question whose empty answer is not a no. #}
-{% macro yes_no_field(name, label, hint) -%}
+{# `options`: (value, label) pairs. The first one is the empty answer, which is not a no. #}
+{% macro choice_field(name, label, hint, options) -%}
 <div class="field">
   <label for="{{ name }}">{{ label }} <span class="label-note">{{ t("facultatif") }}</span></label>
   <select id="{{ name }}" name="{{ name }}" {{ describedby(errors, name, hint=true) }}>
-    {% for value, label in [("", N_("Non précisé")), ("0", N_("Non")), ("1", N_("Oui"))] %}
-    <option value="{{ value }}"{% if values.get(name, "") == value %} selected{% endif %}>{{ t(label) }}</option>
+    {% for value, text in options %}
+    <option value="{{ value }}"{% if values.get(name, "") == value %} selected{% endif %}>{{ text }}</option>
     {% endfor %}
   </select>
   {{ field_error(errors, name) }}
@@ -27,21 +27,19 @@
 </div>
 {%- endmacro %}
 
+{% macro yes_no_field(name, label, hint) -%}
+{{ choice_field(name, label, hint, [("", t("Non précisé")), ("0", t("Non")), ("1", t("Oui"))]) }}
+{%- endmacro %}
+
 {# The Work income of one person: `name` is that of its first field. #}
 {% macro work_fields(name, gross_label, scheme_label, statement_label, gross_hint) -%}
 {{ amount_field(name, gross_label, gross_hint) }}
-{% set scheme = name ~ "_scheme" %}
-<div class="field">
-  <label for="{{ scheme }}">{{ scheme_label }} <span class="label-note">{{ t("facultatif") }}</span></label>
-  <select id="{{ scheme }}" name="{{ scheme }}" {{ describedby(errors, scheme, hint=true) }}>
-    <option value="">{{ t("Aucun") }}</option>
-    {% for value in expat_schemes | map("string") %}
-    <option value="{{ value }}"{% if values.get(scheme, "") == value %} selected{% endif %}>{{ t("{rate} %", rate=value) | replace(" %", "\u00a0%") }}</option>
-    {% endfor %}
-  </select>
-  {{ field_error(errors, scheme) }}
-  <p class="hint" id="{{ scheme }}-hint">{% if year >= 2027 %}{{ t("Le « 30 % ruling ». À partir de 2027, 27 % au plus, ou 30 % si vous l'aviez déjà avant 2024.") }}{% else %}{{ t("Le « 30 % ruling » : 30 % au plus en {year}.", year=year) }}{% endif %}</p>
-</div>
+{% set scheme_hint %}{% if year >= 2027 %}{{ t("Le « 30 % ruling ». À partir de 2027, 27 % au plus, ou 30 % si vous l'aviez déjà avant 2024.") }}{% else %}{{ t("Le « 30 % ruling » : 30 % au plus en {year}.", year=year) }}{% endif %}{% endset %}
+{% set schemes = namespace(options=[("", t("Aucun"))]) %}
+{% for value in expat_schemes | map("string") %}
+{% set schemes.options = schemes.options + [(value, t("{rate} %", rate=value) | replace(" %", "\u00a0%"))] %}
+{% endfor %}
+{{ choice_field(name ~ "_scheme", scheme_label, scheme_hint, schemes.options) }}
 {{ amount_field(name ~ "_statement", statement_label, t("Le montant imposable du relevé de l'employeur (jaaropgaaf). Une fois rempli, il remplace les deux champs précédents.")) }}
 {%- endmacro %}
 
@@ -85,23 +83,8 @@
     </header>
     <div class="form-grid">
       {{ amount_field("household_income", t("Revenu imposable du foyer"), t("Celui de votre avis d'impôt, moins vos placements suivis ici s'il les contient déjà. Écrivez 0 si vous n'en avez pas.")) }}
-      <div class="field">
-        <label for="household_couple">{{ t("Situation") }} <span class="label-note">{{ t("facultatif") }}</span></label>
-        <select id="household_couple" name="household_couple" {{ describedby(errors, "household_couple", hint=true) }}>
-          {% for value, label in [("", N_("Non précisé")), ("0", N_("Personne seule")), ("1", N_("Couple marié ou pacsé"))] %}
-          <option value="{{ value }}"{% if values.get("household_couple", "") == value %} selected{% endif %}>{{ t(label) }}</option>
-          {% endfor %}
-        </select>
-        {{ field_error(errors, "household_couple") }}
-        <p class="hint" id="household_couple-hint">{{ t("Un couple qui déclare ses revenus ensemble. En union libre, chacun est une personne seule.") }}</p>
-      </div>
-      <div class="field">
-        <label for="household_parts">{{ t("Nombre de parts") }} <span class="label-note">{{ t("facultatif") }}</span></label>
-        <input id="household_parts" name="household_parts" value="{{ values.get("household_parts", "") }}" type="text"
-               inputmode="decimal" autocomplete="off" {{ describedby(errors, "household_parts", hint=true) }}>
-        {{ field_error(errors, "household_parts") }}
-        <p class="hint" id="household_parts-hint">{{ t("Il est écrit sur votre avis d'impôt : 1 pour une personne seule, 2 pour un couple, puis une demi-part pour chacun des deux premiers enfants.") }}</p>
-      </div>
+      {{ choice_field("household_couple", t("Situation"), t("Un couple qui déclare ses revenus ensemble. En union libre, chacun est une personne seule."), [("", t("Non précisé")), ("0", t("Personne seule")), ("1", t("Couple marié ou pacsé"))]) }}
+      {{ amount_field("household_parts", t("Nombre de parts"), t("Il est écrit sur votre avis d'impôt : 1 pour une personne seule, 2 pour un couple, puis une demi-part pour chacun des deux premiers enfants."), note=t("facultatif")) }}
     </div>
   </section>
   {% endif %}

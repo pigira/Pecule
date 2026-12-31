@@ -1,6 +1,6 @@
 """The French Progressive scale: the income tax of a household by brackets, and the allowance on
 the gains of shares bought before 2018. Pure functions, no I/O, no database. The amounts of each
-year are in tax_rules.py."""
+year are in tax_rules/."""
 
 from collections.abc import Iterable
 from dataclasses import dataclass

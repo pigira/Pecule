@@ -1,7 +1,7 @@
 """What a Tax report computes: pure functions, no I/O, no database.
 
 The Taxable gain is computed beside FIFO, never instead of it (docs/adr/0003). The rates and
-the boxes of a return are in tax_rules.py.
+the boxes of a return are in tax_rules/.
 """
 
 from collections.abc import Hashable, Iterable, Mapping, Sequence

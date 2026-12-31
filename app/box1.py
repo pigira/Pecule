@@ -2,15 +2,15 @@
 functions, no I/O, no database.
 
 Each amount to declare is rounded once to whole euros, to the advantage of the taxpayer: what is
-added to the income goes down, what is deducted goes up. The rates are in tax_rules.py.
+added to the income goes down, what is deducted goes up. The rates are in tax_rules/.
 """
 
 import math
 from dataclasses import dataclass
 from datetime import date
 
-from app.box3 import round_down, round_up
 from app.loans import INTEREST_ONLY
+from app.rounding import round_down, round_nearest, round_up
 from app.tax_rules import HomeRules, IncomeTaxRules
 
 # How long the interest of a Loan can be deducted, and within which it must be repaid.
@@ -62,7 +62,7 @@ class HomeBalance:
     def small_debt_deduction_eur(self) -> int:
         """For no or a small home debt: a part of a positive balance. To the nearest euro, as in
         the three official examples."""
-        return int(max(self.balance_eur or 0, 0) * self.small_debt_rate + 0.5)
+        return round_nearest(max(self.balance_eur or 0, 0) * self.small_debt_rate)
 
     @property
     def declared_eur(self) -> int | None:
@@ -96,11 +96,6 @@ def taxable_income(gross_eur: float, scheme_pct: float, rules: HomeRules) -> flo
     """The Work income after the expat scheme, whose part of the gross amount is not taxed."""
     covered = min(gross_eur, rules.income_tax.expat_limit_eur)
     return gross_eur - covered * scheme_pct / 100
-
-
-def to_nearest(amount_eur: float) -> int:
-    """An estimate is shown in whole euros, in nobody's favour."""
-    return math.floor(amount_eur + 0.5)
 
 
 def home_saving(
@@ -155,7 +150,8 @@ class PartnerSplit:
 
     @property
     def saving_eur(self) -> int:
-        return to_nearest(self.exact_eur)
+        """To the nearest euro: an estimate is in nobody's favour."""
+        return round_nearest(self.exact_eur)
 
 
 @dataclass(frozen=True)

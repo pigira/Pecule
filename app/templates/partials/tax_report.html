@@ -1,7 +1,7 @@
 {# The French Tax report (services/tax_report.FrenchReport). `printed`: on the printable page,
    which has no links to the app and nothing folded. #}
 {% from "macros.html" import icon, gain %}
-{% from "tax_macros.html" import income_figures, noted_figure, noted_title, income_table, reference_card, sales_table, sources_card with context %}
+{% from "tax_macros.html" import income_figures, noted_figure, noted_title, income_table, reference_card, report_status, sales_table, sources_card with context %}
 {% set part_labels = {
   "gains": {"income_tax": N_("Impôt sur les plus-values"), "social": N_("Prélèvements sociaux sur les plus-values")},
   "income": {"income_tax": N_("Impôt sur les dividendes et intérêts"), "social": N_("Prélèvements sociaux sur les dividendes et intérêts")},
@@ -10,25 +10,18 @@
 {% set computed_badge %}{% if is_computed %} <span class="badge badge-warn">{{ t("calculé par Pécule, à vérifier") }}</span>{% endif %}{% endset %}
 {% set details_url = tax_url(report.country, report.year, "/details") %}
 
-<div class="notice {% if not report.is_complete %}notice-warn{% endif %} tax-status">
-  {{ icon("alert") }}
-  <div>
-    <p><strong>{{ t("Estimation, à vérifier.") }}</strong> {{ t("Pécule ne remplit aucune déclaration et ne donne pas de conseil fiscal.") }}</p>
-    {% if not report.is_complete %}
-    <p><strong>{{ t("Incomplet.") }}</strong> {{ t("Il manque :") }}</p>
-    <ul>
-      {% if report.needs_prior_losses %}<li>{% if is_computed %}{{ t("vos moins-values des années précédentes : Pécule en a calculé {amount}, à vérifier et à taper ;", amount=report.available_losses_eur | money) }}{% else %}{{ t("vos moins-values des années précédentes, qui baisseraient l'impôt ;") }}{% endif %}</li>{% endif %}
-      {% if report.needs_already_paid %}<li>{{ t("l'impôt que vous avez déjà payé, pour savoir ce qui reste dû ;") }}</li>{% endif %}
-      {% for envelope in report.envelopes_without_country %}
-      {% set name %}{% if printed %}{{ envelope.name }}{% else %}<a href="/settings/envelopes/{{ envelope.id }}/edit">{{ envelope.name }}</a>{% endif %}{% endset %}
-      <li>{{ t("le pays du compte {name}, compté comme tenu en France.", name=name) }}</li>
-      {% endfor %}
-      {% if report.rows_without_rate %}<li>{{ tn(report.rows_without_rate, "le taux de change de {count} opération, comptée comme si elle était en euros.", "le taux de change de {count} opérations, comptées comme si elles étaient en euros.") }}</li>{% endif %}
-      {% if report.earlier_rows_without_rate %}<li>{{ tn(report.earlier_rows_without_rate, "le taux de change de {count} opération derrière les ventes des années précédentes : la moins-value calculée peut être fausse.", "le taux de change de {count} opérations derrière les ventes des années précédentes : la moins-value calculée peut être fausse.") }}</li>{% endif %}
-    </ul>
-    {% endif %}
-  </div>
-</div>
+{% call report_status(report.is_complete) %}
+<ul>
+  {% if report.needs_prior_losses %}<li>{% if is_computed %}{{ t("vos moins-values des années précédentes : Pécule en a calculé {amount}, à vérifier et à taper ;", amount=report.available_losses_eur | money) }}{% else %}{{ t("vos moins-values des années précédentes, qui baisseraient l'impôt ;") }}{% endif %}</li>{% endif %}
+  {% if report.needs_already_paid %}<li>{{ t("l'impôt que vous avez déjà payé, pour savoir ce qui reste dû ;") }}</li>{% endif %}
+  {% for envelope in report.envelopes_without_country %}
+  {% set name %}{% if printed %}{{ envelope.name }}{% else %}<a href="/settings/envelopes/{{ envelope.id }}/edit">{{ envelope.name }}</a>{% endif %}{% endset %}
+  <li>{{ t("le pays du compte {name}, compté comme tenu en France.", name=name) }}</li>
+  {% endfor %}
+  {% if report.rows_without_rate %}<li>{{ tn(report.rows_without_rate, "le taux de change de {count} opération, comptée comme si elle était en euros.", "le taux de change de {count} opérations, comptées comme si elles étaient en euros.") }}</li>{% endif %}
+  {% if report.earlier_rows_without_rate %}<li>{{ tn(report.earlier_rows_without_rate, "le taux de change de {count} opération derrière les ventes des années précédentes : la moins-value calculée peut être fausse.", "le taux de change de {count} opérations derrière les ventes des années précédentes : la moins-value calculée peut être fausse.") }}</li>{% endif %}
+</ul>
+{% endcall %}
 
 <section class="tax-figures" aria-label="{{ t("Chiffres clés") }}">
   {{ noted_figure("tax-due", t("Impôt estimé"), report.tax_eur | money, t("impôt et prélèvements sociaux, sur les revenus de {year}", year=report.year), printed) }}

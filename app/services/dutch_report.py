@@ -17,7 +17,7 @@ from app.config import Settings
 from app.i18n import name_key
 from app.models import Asset, Envelope, Income, Transaction
 from app.schemas import DutchTaxDetailsForm
-from app.services import backfill, curves, dutch_home, history, pricing, tax_report
+from app.services import backfill, curves, dutch_home, history, pricing, tax_data
 from app.services.dutch_home import HomeOnlyReport, HomePart, RefundPart, SavingPart
 from app.tax_rules import HOME_RULES, DutchRules, HomeRules
 from app.taxation import HALF_A_CENT
@@ -82,7 +82,7 @@ class IncomeRow:
 
     @property
     def is_dividend(self) -> bool:
-        return self.income.type in tax_report.DIVIDENDS
+        return self.income.type in tax_data.DIVIDENDS
 
 
 @dataclass(frozen=True)
@@ -248,11 +248,11 @@ def build(
     today = local_today(settings.display_timezone)
     last_day = date(year, 12, 31)
     end_day = min(today, last_day)
-    details = tax_report.read_details(session, country, year)
+    details = tax_data.read_details(session, country, year)
     assert isinstance(details, DutchTaxDetailsForm)
 
     positions, missing = _positions(session, year, end_day)
-    income = [_income_row(row, rules) for row in tax_report.income_of(session, year)]
+    income = [_income_row(row, rules) for row in tax_data.income_of(session, year)]
     wealth = Wealth(
         savings_eur=details.savings or 0.0,
         investments_eur=sum(row.start.value_eur for row in positions if row.start),
@@ -263,9 +263,9 @@ def build(
     if _has_old_method_only(rules, details):
         # Only the wealth of 1 January is taxed: what happened since matters for the credits only.
         missing = [one for one in missing if one.day == date(year, 1, 1)]
-        rows_without_rate = sum(tax_report.lacks_rate(r.income) for r in income if r.credit_eur)
+        rows_without_rate = sum(tax_data.lacks_rate(r.income) for r in income if r.credit_eur)
     else:
-        rows_without_rate = sum(tax_report.lacks_rate(row.income) for row in income)
+        rows_without_rate = sum(tax_data.lacks_rate(row.income) for row in income)
         rows_without_rate += sum(row.rows_without_rate for row in positions)
     return DutchReport(
         country=country,
@@ -345,7 +345,7 @@ def _positions(
                     end,
                     bought_eur=sum(_amount_eur(t) for t in traded if t.is_lot),
                     sold_eur=sum(_amount_eur(t) for t in traded if t.is_sale),
-                    rows_without_rate=sum(tax_report.lacks_rate(t) for t in traded),
+                    rows_without_rate=sum(tax_data.lacks_rate(t) for t in traded),
                 )
             )
     rows.sort(key=lambda row: (name_key(row.envelope.name), name_key(row.asset.name), row.asset.id))
@@ -363,8 +363,7 @@ def _amount_eur(transaction: Transaction) -> float:
     price = transaction.unit_price
     if transaction.is_lot:
         price = transaction.market_price or price
-    rate = (transaction.fx_rate or 1.0) if transaction.asset.currency != EUR else 1.0
-    return transaction.quantity * price / rate
+    return transaction.quantity * price / tax_data.rate_of(transaction)
 
 
 def _value(
@@ -414,10 +413,9 @@ def _last(known: _Known, day: date) -> tuple[date, float] | None:
 
 def _income_row(income: Income, rules: DutchRules) -> IncomeRow:
     """Everything received counts, gross, in every Envelope."""
-    fx_rate = income.fx_rate or 1.0
-    gross_eur, withheld_eur = income.gross / fx_rate, income.withholding / fx_rate
+    gross_eur, withheld_eur = tax_data.amounts_eur(income)
     source = (income.isin or "")[:2]
-    is_dividend = income.type in tax_report.DIVIDENDS
+    is_dividend = income.type in tax_data.DIVIDENDS
     is_dutch = is_dividend and source == countries.NETHERLANDS
     credit_eur = 0.0
     if is_dividend:

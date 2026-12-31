@@ -13,7 +13,7 @@ from app.config import Settings
 from app.db import get_session
 from app.formatting import format_input_number
 from app.schemas import EXPAT_SCHEMES, form_errors
-from app.services import dutch_report, dutch_report_file, tax_report, tax_report_file
+from app.services import dutch_report, dutch_report_file, tax_data, tax_report, tax_report_file
 from app.services.dutch_home import HomeOnlyReport
 from app.tax_rules import (
     FRANCE,
@@ -82,7 +82,7 @@ def tax_page(
     country, year = _chosen(request.query_params, "country", "year")
     last_country, last_year = _chosen(request.cookies, COUNTRY_COOKIE, YEAR_COOKIE)
     country = country or last_country
-    years = tax_report.year_choices(session, settings, country or "")
+    years = tax_data.year_choices(session, settings, country or "")
     known_years = years_with_rules(country or "")
     this_year = local_today(settings.display_timezone).year
     default = this_year - 1  # the last full one
@@ -158,10 +158,10 @@ def details_page(
     country, year = _chosen(request.query_params, "country", "year")
     if country is None or year is None or rules_of(country, year) is None:
         return _back_to_page(request)
-    details = tax_report.read_details(session, country, year)
+    details = tax_data.read_details(session, country, year)
     typed = details.model_dump()
     household_year = None
-    if country == FRANCE and (nearest := tax_report.nearest_household(session, year)):
+    if country == FRANCE and (nearest := tax_data.nearest_household(session, year)):
         household_year, situation = nearest
         typed |= situation
     values = {name: format_input_number(v) for name, v in typed.items()}
@@ -178,10 +178,10 @@ def save_details(
     if country is None or year is None or rules_of(country, year) is None:
         return _back_to_page(request)
     try:
-        form = tax_report.DETAILS_FORMS[country].model_validate(data)
+        form = tax_data.DETAILS_FORMS[country].model_validate(data)
     except ValidationError as exc:
         return _render_details(request, session, country, year, data, form_errors(exc))
-    tax_report.save_details(session, country, year, form)
+    tax_data.save_details(session, country, year, form)
     return RedirectResponse(tax_url(country, year), status_code=303)
 
 
