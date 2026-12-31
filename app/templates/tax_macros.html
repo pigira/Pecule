@@ -31,6 +31,21 @@
 </div>
 {%- endmacro %}
 
+{# What every Tax report says first: it is an estimate, and what it lacks, which the caller
+   lists. #}
+{% macro report_status(is_complete) -%}
+<div class="notice {% if not is_complete %}notice-warn{% endif %} tax-status">
+  {{ icon("alert") }}
+  <div>
+    <p><strong>{{ t("Estimation, à vérifier.") }}</strong> {{ t("Pécule ne remplit aucune déclaration et ne donne pas de conseil fiscal.") }}</p>
+    {% if not is_complete %}
+    <p><strong>{{ t("Incomplet.") }}</strong> {{ t("Il manque :") }}</p>
+    {{ caller() }}
+    {% endif %}
+  </div>
+</div>
+{%- endmacro %}
+
 {# A card of reference material: folded on screen, with its `figures` (number of rows, total)
    beside its title; as before on paper. `is_note_shown`: the note matters even when folded. #}
 {% macro reference_card(id, title, figures, note, printed, class="", is_note_shown=false) -%}

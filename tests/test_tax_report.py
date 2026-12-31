@@ -8,7 +8,7 @@ from html import unescape
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import event, select
 from sqlalchemy.orm import Session
 
 from app.config import Settings
@@ -102,6 +102,32 @@ def build(session: Session, settings: Settings) -> tax_report.FrenchReport:
 
 def amounts(report: tax_report.FrenchReport) -> dict[str, float]:
     return {total.box.code: round(total.amount, 2) for total in report.boxes}
+
+
+def test_more_securities_take_no_more_queries(
+    session: Session, settings: Settings, fictional: dict
+) -> None:
+    def queries() -> int:
+        found: list[str] = []
+
+        def note(_connection, _cursor, statement: str, *_others) -> None:
+            found.append(statement)
+
+        engine = session.get_bind()
+        event.listen(engine, "before_cursor_execute", note)
+        build(session, settings)
+        event.remove(engine, "before_cursor_execute", note)
+        session.expunge_all()
+        return len(found)
+
+    before = queries()
+    for exchange in ("AAA", "BBB", "CCC"):
+        listing = {**ETF, "exchange": exchange, "ticker": exchange}
+        envelope = session.get(Envelope, fictional["france"].id)
+        first = add_lot(session, settings, lot(envelope, listing, "05/01/2024", "10", "100"))
+        sell(session, first, {"trade_date": "01/09/2025", "quantity": "5", "unit_price": "110"})
+        session.expunge_all()
+    assert queries() == before
 
 
 # ---- amounts ---------------------------------------------------------------------------

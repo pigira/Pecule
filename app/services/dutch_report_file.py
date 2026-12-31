@@ -13,7 +13,7 @@ from app.services.dutch_home import (
     SavingPart,
 )
 from app.services.dutch_report import DutchReport, IncomeRow, Valuation
-from app.services.tax_report import lacks_rate
+from app.services.tax_data import lacks_rate
 from app.services.tax_report_file import INCOME_KINDS, envelope_cells, number
 
 CSV_COLUMNS = [

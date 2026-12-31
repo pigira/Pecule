@@ -1,7 +1,7 @@
 """The Dutch tax on wealth ("box 3"): pure functions, no I/O, no database.
 
 Both returns that the report compares, and the two methods of the Notional return until 2022. The
-rates are in tax_rules.py. The Notional return is rounded at each step to whole euros, like the
+rates are in tax_rules/. The Notional return is rounded at each step to whole euros, like the
 worked examples of the Belastingdienst: to the advantage of the taxpayer, but for the return on the
 debts from 2022 to 2025, to the nearest euro.
 """
@@ -10,22 +10,8 @@ import math
 from dataclasses import dataclass
 
 from app.calc import safe_ratio
+from app.rounding import round_down, round_nearest, round_up
 from app.tax_rules import DutchRules
-
-# 1920.0000000000002 is 1920: a float residue must not cost a euro.
-_RESIDUE = 1e-6
-
-
-def round_down(value: float) -> int:
-    return math.floor(value + _RESIDUE)
-
-
-def round_up(value: float) -> int:
-    return math.ceil(value - _RESIDUE)
-
-
-def round_nearest(value: float) -> int:
-    return round_down(value + 0.5)
 
 
 @dataclass(frozen=True)

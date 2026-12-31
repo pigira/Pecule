@@ -8,7 +8,8 @@ from typing import Any
 from app.models import REINVESTED, Envelope
 from app.services.csv_file import plain_number
 from app.services.french_scale import ScaleComparison
-from app.services.tax_report import COMPENSATION, FrenchReport, foreign_box
+from app.services.tax_data import COMPENSATION
+from app.services.tax_report import FrenchReport, foreign_box
 
 CSV_COLUMNS = [
     "kind",

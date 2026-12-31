@@ -2,7 +2,7 @@
 
 Notional return: "Hoe is het box 3-inkomen op mijn voorlopige aanslag 2026 berekend?".
 Actual return: "Rekenvoorbeelden berekening werkelijk rendement" and the questions on the form
-"Opgaaf werkelijk rendement". Their addresses are in app/tax_rules.py.
+"Opgaaf werkelijk rendement". Their addresses are in app/tax_rules/.
 """
 
 from dataclasses import replace

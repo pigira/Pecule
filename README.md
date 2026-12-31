@@ -576,7 +576,7 @@ capital: it does not change `invested`. When nothing was held nor bought there i
 
 ## Tax report
 
-`app/taxation.py` (France) and `app/box3.py` (Netherlands) hold its maths, `app/tax_rules.py` the
+`app/taxation.py` (France) and `app/box3.py` (Netherlands) hold its maths, `app/tax_rules/` the
 rules of each country and year with their official sources, which the page links to. A year without
 rules has no report: those of another year are never used. For France:
 
@@ -764,7 +764,9 @@ app/
   box1.py            Dutch home balance: notional amount, interest, costs, tax it saves (pure)
   box3.py            Dutch notional and actual returns (pure)
   progressive.py     pure functions: French income tax by brackets, holding period
-  tax_rules.py       tax rules per country and year, with their sources
+  tax_rules/         tax rules per country and year, with their sources: france.py, netherlands.py,
+                     dutch_home.py
+  rounding.py        whole euros of the Dutch report (pure)
   countries.py       countries an account can be held in
   isin.py            ISIN check digit
   schemas.py         validation of the purchase, sale, envelope, property and loan forms
@@ -785,11 +787,11 @@ app/
                      properties.py ("Immobilier": total cost), loans.py (their loans), property_import.py,
                      expected.py (published dividends: refresh, what is expected),
                      dividends_page.py (what "Dividendes" shows), sales_page.py (what "Ventes" shows),
-                     history_lists.py (their groups by year and filters), tax_report.py (the French
-                     Tax report), french_scale.py (its progressive scale), dutch_report.py (the Dutch one), dutch_home.py
-                     (its main home, the check of the provisional refund, the tax
-                     it saves), tax_report_file.py and
-                     dutch_report_file.py (their CSV)
+                     history_lists.py (their groups by year and filters), tax_data.py (what both
+                     Tax reports read), tax_report.py (the French one), french_scale.py (its
+                     progressive scale), dutch_report.py (the Dutch one), dutch_home.py (its main
+                     home, the check of the provisional refund, the tax it saves),
+                     tax_report_file.py and dutch_report_file.py (their CSV)
   routers/           pages.py, lots.py, sales.py, splits.py, unit_fees.py, income.py, imports.py, tax.py,
                      properties.py (Immobilier), loans.py, yearly_amounts.py (WOZ values,
                      interest of a year), settings.py (Paramètres, Comptes),

@@ -1,25 +1,31 @@
 """Builds the French Tax report of a year: the amounts to declare, their detail, the
-estimated tax, and what is missing. Derived on every read, never stored (docs/adr/0003). Reads
-the database only, but for `save_details`."""
+estimated tax, and what is missing. Derived on every read, never stored (docs/adr/0003)."""
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date
 
-from sqlalchemy import delete, func, select
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy import select
+from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app import countries, tax_rules, taxation
-from app.calc import EUR
 from app.config import Settings
 from app.i18n import name_key
-from app.models import REINVESTED, Asset, Envelope, Income, TaxDetail, Transaction
-from app.schemas import DutchTaxDetailsForm, TaxDetailsForm
+from app.models import Asset, Envelope, Income, TaxDetail, Transaction
+from app.schemas import TaxDetailsForm
 from app.services import french_scale, history
 from app.services.envelopes import effective_opening_date
+from app.services.tax_data import (
+    COMPENSATION,
+    DIVIDENDS,
+    amounts_eur,
+    income_of,
+    lacks_rate,
+    rate_of,
+    read_details,
+)
 from app.tax_rules import Box, FrenchRules, Source
 from app.taxation import HALF_A_CENT
-from app.timeutil import local_today
 
 # The only Envelope type taxed each year: the others are taxed when money is withdrawn, which
 # Pécule does not track.
@@ -28,8 +34,6 @@ TAXED_EACH_YEAR = "cto"
 INSURANCE_TYPES = ("assurance_vie", "per")
 INCOME_BOXES = (tax_rules.SHARE_DIVIDENDS, tax_rules.OTHER_DISTRIBUTIONS, tax_rules.INTEREST)
 CREDIT_BOXES = (tax_rules.CREDIT_ABROAD, tax_rules.CREDIT_IN_FRANCE)
-DIVIDENDS = ("dividende", REINVESTED)
-COMPENSATION = "indemnite"
 
 
 @dataclass(frozen=True)
@@ -253,20 +257,6 @@ def foreign_box(envelope: Envelope) -> str:
     return tax_rules.FOREIGN_INSURANCE if is_insurance else tax_rules.FOREIGN_ENVELOPES
 
 
-def year_choices(session: Session, settings: Settings, country: str) -> list[int]:
-    """The latest first: every year with a transaction, some Income or rules, to this one, or to the
-    next one when its rules are known."""
-    this_year = local_today(settings.display_timezone).year
-    firsts = [
-        session.scalar(select(func.min(Transaction.trade_date))),
-        session.scalar(select(func.min(Income.pay_date))),
-    ]
-    known = tax_rules.years_with_rules(country)
-    years = [day.year for day in firsts if day] + known
-    last = this_year + 1 if this_year + 1 in known else this_year
-    return list(range(last, min([this_year - 1, *years]) - 1, -1))
-
-
 def build(session: Session, settings: Settings, country: str, year: int) -> FrenchReport | None:
     """None: there are no rules for that year."""
     rules = tax_rules.rules_of(country, year)
@@ -343,25 +333,6 @@ def _open_in(session: Session, envelopes: Iterable[Envelope], year: int) -> list
 # ---- Income ------------------------------------------------------------------------------
 
 
-def income_of(session: Session, year: int, envelope_type: str | None = None) -> list[Income]:
-    """Of every Envelope, or of those of one type, by payment date, the oldest first."""
-    statement = (
-        select(Income)
-        .join(Income.envelope)
-        .options(joinedload(Income.asset), joinedload(Income.envelope))
-        .where(Income.pay_date.between(date(year, 1, 1), date(year, 12, 31)))
-        .order_by(Income.pay_date, Income.id)
-    )
-    if envelope_type:
-        statement = statement.where(Envelope.envelope_type == envelope_type)
-    return list(session.scalars(statement))
-
-
-def lacks_rate(row: Income | Transaction) -> bool:
-    currency = row.currency if isinstance(row, Income) else row.asset.currency
-    return currency != EUR and row.fx_rate is None
-
-
 def _asset_types(session: Session, income: Iterable[Income]) -> dict[str, set[str]]:
     """By ISIN, from the Assets of every Envelope: Income has no Asset of its own when the
     security was never bought in its Envelope."""
@@ -377,8 +348,7 @@ def _asset_types(session: Session, income: Iterable[Income]) -> dict[str, set[st
 def _income_row(
     income: Income, rules: FrenchRules, asset_types: Mapping[str, set[str]]
 ) -> IncomeRow:
-    rate = income.fx_rate or 1.0
-    gross_eur, withheld_eur = income.gross / rate, income.withholding / rate
+    gross_eur, withheld_eur = amounts_eur(income)
     if income.type == COMPENSATION:
         return IncomeRow(income, None, gross_eur, withheld_eur, 0.0, None, None)
 
@@ -465,7 +435,12 @@ def _sales_until(session: Session, last_year: int) -> list[SaleRow]:
     statement = (
         select(Transaction)
         .join(Transaction.envelope)
-        .options(joinedload(Transaction.asset), joinedload(Transaction.envelope))
+        .options(
+            joinedload(Transaction.asset).options(
+                selectinload(Asset.recorded_splits), selectinload(Asset.unit_fees)
+            ),
+            joinedload(Transaction.envelope),
+        )
         .where(
             Envelope.envelope_type == TAXED_EACH_YEAR,
             Transaction.trade_date <= date(last_year, 12, 31),
@@ -486,17 +461,21 @@ def _sales_until(session: Session, last_year: int) -> list[SaleRow]:
         movements = [_pool_movement(t) for t in transactions]
         results = taxation.taxable_sales(movements + _pool_events(transactions))
         realized = _realized_pl(transactions)
+        espp = {t.id for t in transactions if t.is_lot and t.origin == "espp"}
+        without_rate = frozenset(t.id for t in transactions if lacks_rate(t))
         for sale in sold:
             result = results[sale.id]
-            used = [t for t in transactions if t.id in {step.key for step in result.steps}]
-            has_espp = any(t.is_lot and t.origin == "espp" for t in used)
-            without_rate = frozenset(t.id for t in used if lacks_rate(t))
-            rows.append(SaleRow(sale, result, realized[sale.id], has_espp, without_rate))
+            used = {step.key for step in result.steps}
+            rows.append(
+                SaleRow(
+                    sale, result, realized[sale.id], not used.isdisjoint(espp), without_rate & used
+                )
+            )
     return sorted(rows, key=lambda row: (row.sale.trade_date, row.sale.id))
 
 
 def _pool_movement(transaction: Transaction) -> taxation.PoolMovement:
-    rate = (transaction.fx_rate or 1.0) if transaction.asset.currency != EUR else 1.0
+    rate = rate_of(transaction)
     price = transaction.unit_price
     if transaction.is_lot and transaction.origin == "espp":
         # The discount was taxed as a salary: it is part of the acquisition price.
@@ -575,56 +554,3 @@ def _boxes(
         for name, (amount, detail) in found.items()
         if name in boxes and amount >= HALF_A_CENT
     ]
-
-
-# ---- personal details ----------------------------------------------------------------------
-
-
-DetailsForm = TaxDetailsForm | DutchTaxDetailsForm
-DETAILS_FORMS: dict[str, type[TaxDetailsForm] | type[DutchTaxDetailsForm]] = {
-    tax_rules.FRANCE: TaxDetailsForm,
-    tax_rules.NETHERLANDS: DutchTaxDetailsForm,
-}
-
-
-def read_details(session: Session, country: str, year: int) -> DetailsForm:
-    rows = session.scalars(
-        select(TaxDetail).where(TaxDetail.country == country, TaxDetail.year == year)
-    )
-    return DETAILS_FORMS[country](**{row.name: row.amount_eur for row in rows})
-
-
-# What changes little from one year to the next. The income is never proposed: a wrong amount
-# would go unnoticed.
-HOUSEHOLD_SITUATION = ("household_couple", "household_parts")
-
-
-def nearest_household(session: Session, year: int) -> tuple[int, dict[str, float]] | None:
-    """What `year` lacks of the situation and the parts, from the nearest other year where both are
-    filled in, the earlier one when two are as near. None: there is none, or nothing is missing."""
-    rows = session.scalars(
-        select(TaxDetail).where(
-            TaxDetail.country == tax_rules.FRANCE, TaxDetail.name.in_(HOUSEHOLD_SITUATION)
-        )
-    )
-    by_year: dict[int, dict[str, float]] = {}
-    for row in rows:
-        by_year.setdefault(row.year, {})[row.name] = row.amount_eur
-    missing = [name for name in HOUSEHOLD_SITUATION if name not in by_year.get(year, {})]
-    filled = [y for y, values in by_year.items() if len(values) == len(HOUSEHOLD_SITUATION)]
-    if not missing:
-        return None
-    nearest = min(filled, key=lambda y: (abs(y - year), y), default=None)
-    return (
-        None if nearest is None else (nearest, {name: by_year[nearest][name] for name in missing})
-    )
-
-
-def save_details(session: Session, country: str, year: int, form: DetailsForm) -> None:
-    session.execute(delete(TaxDetail).where(TaxDetail.country == country, TaxDetail.year == year))
-    session.add_all(
-        TaxDetail(country=country, year=year, name=name, amount_eur=amount)
-        for name, amount in form.model_dump().items()
-        if amount is not None
-    )
-    session.commit()
