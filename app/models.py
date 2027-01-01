@@ -109,6 +109,10 @@ class Envelope(Base):
     # Where it is held, as an ISO code of app/countries.py. NULL: not filled in. Only the Tax
     # report uses it.
     country: Mapped[str | None] = mapped_column(String(2), nullable=True)
+    # For the user and their AI tool, in free text: where the Statements are, and how to get
+    # them. Never a login nor a password.
+    site: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    how_to_get_statements: Mapped[str | None] = mapped_column(String(2000), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)
 
     # Cost properties, as typed: percentages (0.5 = 0.5 %) and EUR amounts.
@@ -578,3 +582,12 @@ class LoanInterest(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)
 
     loan: Mapped[Loan] = relationship(back_populates="interests")
+
+
+class McpSwitch(Base):
+    """Whether the MCP server answers. At most one row; none means off."""
+
+    __tablename__ = "mcp_switch"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    is_on: Mapped[bool] = mapped_column(Boolean, default=False)

@@ -82,6 +82,28 @@
     </p>
   </section>
 
+  <section class="card" id="mcp" aria-labelledby="mcp-title">
+    <header class="card-header">
+      <h2 id="mcp-title" class="card-title">{{ t("Outil d'IA") }}</h2>
+      <p class="card-note">{{ t("Un outil d'IA, comme Claude Code, peut lire vos comptes par le serveur MCP de Pécule : leur nom, leur type, leur site et comment récupérer leurs relevés. Il ne reçoit ni valeur, ni gain, ni impôt, et ne peut rien modifier.") }}</p>
+    </header>
+    <p class="notice notice-warn">{{ icon("alert") }}<span>{{ t("Avec une IA hébergée, comme Claude, vos relevés et tout ce que les outils renvoient quittent cet ordinateur : ils sont envoyés à l'entreprise qui la fournit.") }}</span></p>
+    <form class="settings-actions" method="post" action="/settings/mcp">
+      {% if mcp_is_on %}
+      <button class="btn" type="submit" name="mcp" value="off">{{ t("Désactiver le serveur MCP") }}</button>
+      <span class="hint">{{ t("Le serveur MCP est activé.") }}</span>
+      {% else %}
+      <button class="btn btn-primary" type="submit" name="mcp" value="on">{{ t("Activer le serveur MCP") }}</button>
+      <span class="hint">{{ t("Le serveur MCP est désactivé : ses outils refusent de répondre.") }}</span>
+      {% endif %}
+    </form>
+    {% if mcp_is_on %}
+    <h3 class="settings-subtitle">{{ t("Connecter Claude Code") }}</h3>
+    <p class="card-note">{{ t("Copiez cette commande dans un terminal, sur l'ordinateur où Claude Code est installé. Pécule ne modifie pas ses fichiers.") }}</p>
+    <p class="command"><code>{{ mcp_command }}</code></p>
+    {% endif %}
+  </section>
+
   <section class="card" id="display" aria-labelledby="display-title">
     <header class="card-header">
       <h2 id="display-title" class="card-title">{{ t("Affichage") }}</h2>

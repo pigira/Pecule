@@ -27,6 +27,8 @@
         {% if row.costs %}
         <span class="cell-note">{% for name, value in row.costs.items() %}<code>{{ name }}</code> {{ value | money if name.endswith("_eur") else value | plain }}{% if not loop.last %} · {% endif %}{% endfor %}</span>
         {% endif %}
+        {% if envelope.site %}<span class="cell-note free-text">{{ envelope.site }}</span>{% endif %}
+        {% if envelope.how_to_get_statements %}<span class="cell-note free-text">{{ envelope.how_to_get_statements }}</span>{% endif %}
       </div>
     </li>
     {% endfor %}

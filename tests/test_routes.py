@@ -108,7 +108,14 @@ def test_no_fx_split_without_foreign_assets(
 def test_settings_start_with_what_is_used_most(client: TestClient) -> None:
     html = client.get("/settings").text
     titles = re.findall(r'<h2[^>]*class="card-title">([^<]*)</h2>', html)
-    assert titles == ["Comptes", "Vos données", "Affichage", "Informations techniques", "À propos"]
+    assert titles == [
+        "Comptes",
+        "Vos données",
+        "Outil d'IA",
+        "Affichage",
+        "Informations techniques",
+        "À propos",
+    ]
     # Folded: the data sources and the path of the database, there only.
     before, folded = html.split('<details class="fold"')
     for text in ("Durée du cache", "Base de données", "sqlite"):

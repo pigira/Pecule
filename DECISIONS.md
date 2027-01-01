@@ -669,3 +669,18 @@ GitHub issue #64. The rules were read on 31 December 2026. On that day the site 
 | 406 | The allowance comes after the losses, and the losses lower first the gains with the lowest allowance. | [Conseil d'État, 12 November 2015, n° 390265](https://www.legifrance.gouv.fr/ceta/id/CETATEXT000031471212/), read in an extract and a law firm's commentary: the taxpayer chooses the gains that the losses lower. This choice gives the lowest tax. |
 | 407 | A fund or an ETF bought before 2018 gets no allowance and is named. | It needs 75 % of shares, which Pécule does not know. |
 | 408 | The contribution on high incomes is stated with its thresholds, 250,000 and 500,000 EUR, not computed. | The issue asks for it. It depends on the whole income of the household and is due with both choices. |
+
+## MCP server, and the site of each Envelope
+
+GitHub issue #88, the first of the five of 333.
+
+| # | Decision | Why |
+|---|---|---|
+| 409 | The MCP server is at `/mcp`, in the same process as the pages, with the official `mcp` package. It keeps no session: each message is answered by itself. | A restart of Pécule does not disconnect the AI tool, and nothing is left to clean up. |
+| 410 | The switch is a row of the database (schema 14), read at each call. No row means off. It is not in the exports. | It applies at once and survives a restart. A database rebuilt from the exports starts with the MCP server off. |
+| 411 | Turned off, the server still gives the list of its tools; each of them refuses, and says where to turn it on. | The AI tool can pass on a clear message, rather than a failed connection. |
+| 412 | At `/mcp`, a request whose `Origin` is another site is refused whatever its method (completes 45). The check of the `mcp` package is turned off. | One pair of guards, which follows `ALLOWED_HOSTS`. That of the package would only know 127.0.0.1 and localhost. |
+| 413 | The command for Claude Code uses `--scope user`. In English, it also sends the `Pecule-Language` header. | Without the scope, Pécule would only be known in the folder where the command was typed. Without a language, an answer is in French. |
+| 414 | The descriptions of the tools are in English only. The messages meant for the user are in both languages. | The AI reads the descriptions, the user does not. |
+| 415 | "Site" holds 200 characters, "Comment récupérer les relevés" 2,000 on several lines. A longer text is refused, not cut. | Half an instruction would mislead without a sign. |
+| 416 | A file that leaves these two columns empty, or does not have them, says nothing about them: the row is the same as the stored Envelope. | The rule of the country, for older exports. |

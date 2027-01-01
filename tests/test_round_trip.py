@@ -107,6 +107,7 @@ def everything(
 ) -> None:
     """Every kind of data the exports hold."""
     default = {"name": "CTO Démo", "envelope_type": "cto", "broker": "Courtier, Démo"}
+    default |= {"site": "courtier.example", "how_to_get_statements": "Documents, puis\r\n« PDF »"}
     client.post("/settings/envelopes/1", data={**default, "exit_tax_rate_before_pct": "31,4"})
     in_pea = {"envelope_id": str(pea.id)}
     espp = {"origin": "espp", "market_price": "444,44", "espp_discount_pct": "10"}

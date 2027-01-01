@@ -80,6 +80,28 @@
     </div>
   </section>
 
+  <section class="card form-section" aria-labelledby="statements-section-title">
+    <header class="card-header">
+      <h2 id="statements-section-title" class="card-title">{{ t("Relevés") }}</h2>
+      <p class="card-note">{{ t("Un pense-bête pour vous, et pour un outil d'IA si vous activez le serveur MCP dans Paramètres. N'écrivez jamais d'identifiant ni de mot de passe.") }}</p>
+    </header>
+    <div class="form-grid">
+      <div class="field field-wide">
+        <label for="site">{{ t("Site") }} <span class="label-note">{{ t("facultatif") }}</span></label>
+        <input id="site" name="site" type="text" maxlength="200" autocomplete="off"
+               placeholder="{{ t("ex. www.mon-courtier.fr") }}" value="{{ values.get('site', '') }}" {{ describedby(errors, "site") }}>
+        {{ field_error(errors, "site") }}
+      </div>
+
+      <div class="field field-wide">
+        <label for="how_to_get_statements">{{ t("Comment récupérer les relevés") }} <span class="label-note">{{ t("facultatif") }}</span></label>
+        <textarea id="how_to_get_statements" name="how_to_get_statements" rows="4" maxlength="2000" autocomplete="off"
+                  placeholder="{{ t("ex. Menu Documents, puis Avis d'opéré : un fichier PDF par ordre") }}" {{ describedby(errors, "how_to_get_statements") }}>{{ values.get('how_to_get_statements', '') }}</textarea>
+        {{ field_error(errors, "how_to_get_statements") }}
+      </div>
+    </div>
+  </section>
+
   <section class="card form-section" aria-labelledby="fees-section-title">
     <header class="card-header">
       <h2 id="fees-section-title" class="card-title">{{ t("Frais") }}</h2>

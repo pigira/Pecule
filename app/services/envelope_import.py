@@ -15,10 +15,11 @@ from app.i18n import t
 from app.models import DEFAULT_ENVELOPE_NAME, Envelope
 from app.schemas import EnvelopeForm
 from app.services.csv_file import Cells, FileRow, read_rows, why_invalid
-from app.services.envelopes import COST_FIELDS, apply_fields
+from app.services.envelopes import COST_FIELDS, STATEMENT_FIELDS, apply_fields
 from app.timeutil import local_today
 
 REQUIRED_COLUMNS = ["name", "envelope_type"]
+LATER_COLUMNS = ("country", *STATEMENT_FIELDS)  # that an older export does not have
 
 # What becomes of a row.
 NEW = "new"
@@ -111,6 +112,7 @@ def _form(cells: Cells, today: date) -> EnvelopeForm:
         "broker": cells.text("broker"),
         "opening_date": cells.day("opening_date"),
         "country": cells.text("country"),
+        **{name: cells.text(name) for name in STATEMENT_FIELDS},
         **{name: cells.real(name) for name in COST_FIELDS},
     }
     try:
@@ -120,15 +122,15 @@ def _form(cells: Cells, today: date) -> EnvelopeForm:
 
 
 def _values(envelope: Envelope | EnvelopeForm) -> list[object]:
-    names = ("name", "envelope_type", "broker", "opening_date", "country", *COST_FIELDS)
+    names = ("name", "envelope_type", "broker", "opening_date", *LATER_COLUMNS, *COST_FIELDS)
     return [getattr(envelope, name) for name in names]
 
 
 def _is_same(known: Envelope, form: EnvelopeForm) -> bool:
-    """A file without the country, such as an older export, says nothing about it."""
-    if form.country is None:
-        form = form.model_copy(update={"country": known.country})
-    return _values(known) == _values(form)
+    """An older export has none of the later columns, and says nothing about them: what it leaves
+    empty is not a difference."""
+    unsaid = {name: getattr(known, name) for name in LATER_COLUMNS if getattr(form, name) is None}
+    return _values(known) == _values(form.model_copy(update=unsaid))
 
 
 def _untouched_default(stored: list[Envelope]) -> Envelope | None:

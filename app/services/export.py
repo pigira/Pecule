@@ -27,7 +27,7 @@ from app.models import (
 from app.schemas import yes_or_no
 from app.services import income, income_file
 from app.services.csv_file import plain_number
-from app.services.envelopes import COST_FIELDS
+from app.services.envelopes import COST_FIELDS, STATEMENT_FIELDS
 from app.services.properties import WITH_ALL_ROWS
 
 CSV_COLUMNS = [
@@ -178,7 +178,9 @@ ENVELOPE_COLUMNS = [
     "opening_date",
     *COST_FIELDS,
     "created_at",
-    "country",  # added later
+    # Added later.
+    "country",
+    *STATEMENT_FIELDS,
 ]
 
 
@@ -198,6 +200,7 @@ def envelopes_csv(session: Session) -> str:
                 *(plain_number(getattr(envelope, name)) for name in COST_FIELDS),
                 envelope.created_at.isoformat(timespec="seconds"),
                 envelope.country or "",
+                *(getattr(envelope, name) or "" for name in STATEMENT_FIELDS),
             ]
         )
     return buffer.getvalue()

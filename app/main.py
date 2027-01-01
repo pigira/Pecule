@@ -12,6 +12,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from app import APP_NAME
 from app.config import Settings, get_settings
 from app.db import init_db, make_engine, make_session_factory
+from app.mcp_server import build_mcp_server, mcp_routes
 from app.providers import build_fx_provider, build_price_provider
 from app.routers import (
     fragments,
@@ -76,12 +77,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(yearly_amounts.router)
     app.include_router(settings_pages.router)
     app.include_router(fragments.router)
+    app.state.mcp_server = build_mcp_server(app.state.session_factory)
+    app.router.routes.extend(mcp_routes(app.state.mcp_server))
     return app
 
 
 @contextlib.asynccontextmanager
 async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
-    """Start the periodic refresh when the server starts, stop it on shutdown."""
+    """Start the MCP server and the periodic refresh when the app starts, stop them on
+    shutdown."""
     logging.basicConfig(level=logging.INFO, format="%(levelname)s:     %(name)s - %(message)s")
     settings: Settings = app.state.settings
 
@@ -89,7 +93,8 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     if settings.background_refresh_hours > 0:
         task = asyncio.create_task(_background_refresh_loop(app))
     try:
-        yield
+        async with app.state.mcp_server.session_manager.run():
+            yield
     finally:
         if task is not None:
             task.cancel()

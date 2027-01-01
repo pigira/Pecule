@@ -200,9 +200,10 @@ Copy `.env.example` to `.env` and edit it. Every variable is optional.
 | `STALE_AFTER_HOURS` | `24` | Age after which a price gets the "périmé" badge. |
 | `BACKGROUND_REFRESH_HOURS` | `6` | Period of the in-process refresh; `0` disables it. |
 | `DISPLAY_TIMEZONE` | `Europe/Amsterdam` | Time zone of displayed times and of "today". |
-| `ALLOWED_HOSTS` | `127.0.0.1,localhost` | Host names the app answers to. |
+| `ALLOWED_HOSTS` | `127.0.0.1,localhost` | Host names the app answers to, its MCP server included. |
 
-There is no authentication: keep the app bound to `127.0.0.1` (uvicorn's default).
+There is no authentication: keep the app bound to `127.0.0.1` (uvicorn's default). To open it from
+another computer of a home network you trust, see [Pécule on another machine](#pécule-on-another-machine).
 
 ## Interface language
 
@@ -341,7 +342,8 @@ What they have in common:
 ### Accounts
 
 Only `name` and `envelope_type` are required. `country` is the ISO code of the country where the
-account is held (`FR`, `DE`…; `ZZ` for one that is not listed). Names are unique: a row whose name is already taken
+account is held (`FR`, `DE`…; `ZZ` for one that is not listed). `site` and `how_to_get_statements` are
+free texts, of 200 and 2,000 characters at most. An older file without these three columns is accepted. Names are unique: a row whose name is already taken
 is left out when it says the same, refused otherwise. The "Compte par défaut" of a new database, if
 you never used or changed it, gives way to the accounts of the file.
 
@@ -445,6 +447,47 @@ One file for the properties, their acquisition costs, their works, their loans a
 - Names are unique, as for the accounts. Identical costs are counted, as for the purchases: the ones
   already stored are left out, and an extra copy is imported with a warning.
 
+## Connecting an AI tool
+
+Pécule has an MCP server: an AI tool on your computer, such as Claude Code, can read your accounts
+through it. For now it has one tool, `list_envelopes`, which gives the name and the type of each
+account, and the two texts of its form, under "Relevés" ("Statements"): "Site" and "Comment récupérer
+les relevés". Never write a login or a password there. No tool gives a value, a gain or a tax, nor the
+properties and their loans, and none can change anything.
+
+1. Start Pécule. The AI tool does not start it.
+2. In Paramètres, under "Outil d'IA" ("AI tool"), click "Activer le serveur MCP". It is off by default.
+3. Copy the command shown there into a terminal, on the computer where Claude Code is installed. With
+   the default address, it is:
+
+   ```bash
+   claude mcp add --transport http --scope user pecule http://127.0.0.1:8000/mcp
+   ```
+
+4. In Claude Code, `/mcp` shows `pecule` as connected. Ask for example "Which accounts do I have in
+   Pécule?".
+
+"Désactiver le serveur MCP" applies at once: the tools refuse to answer, even if Claude Code is still
+connected. To remove it from Claude Code as well: `claude mcp remove --scope user pecule`.
+
+### What leaves your computer
+
+Pécule itself sends nothing to an AI. But with a hosted AI, such as Claude, whatever the tools return
+goes to the company that provides it, and so do the statements you let it read.
+
+### Pécule on another machine
+
+If Pécule runs on another machine of your home network (a NAS, for instance):
+
+1. In the `.env` of that machine, add the name you open Pécule with, without `http://` nor port:
+   `ALLOWED_HOSTS=127.0.0.1,localhost,nas.local`.
+2. Let Pécule answer to the network, and restart it: `uvicorn app.main:app --host 0.0.0.0`.
+3. From your computer, open `http://nas.local:8000/settings`. The command shown there has that address.
+
+An unknown name is refused, and so is a request sent by the page of another website. There is no
+password: anyone on that network can open Pécule, and what it sends is not encrypted. Do this only on
+a network you trust, and never make Pécule reachable from the Internet.
+
 ## Backup
 
 Everything lives in one file, `data/portfolio.db`. SQLite's online backup is
@@ -462,7 +505,7 @@ To restore, stop the app and copy the backup over `data/portfolio.db`.
 
 As a second, human-readable safety net, **Paramètres > Exporter CSV** downloads
 every purchase, sale, recorded split and fee in units (also available at `/export/transactions.csv`), and **Exporter les
-comptes** every Envelope with its fees and exit tax (`/export/envelopes.csv`). **Exporter les
+comptes** every Envelope with its fees, its exit tax and how to get its statements (`/export/envelopes.csv`). **Exporter les
 revenus** (`/export/income.csv`) the income, **Exporter les biens** (`/export/properties.csv`) the
 properties with their costs, works and loans. The CSV holds what you typed; prices and rates are a
 cache and can always be fetched again.
@@ -774,6 +817,7 @@ app/
   i18n.py            Interface language of the request, t() and plurals
   translations.py    the English catalogue, keyed by the French text
   security.py        Host and Origin checks
+  mcp_server.py      MCP server: the tools an AI tool can call
   providers/         base.py (interfaces), yahoo.py, frankfurter.py, mock.py, demo.py
   web.py             helpers shared by the routers
   timeutil.py        dates and time zone
@@ -787,6 +831,7 @@ app/
                      properties.py ("Immobilier": total cost), loans.py (their loans), property_import.py,
                      expected.py (published dividends: refresh, what is expected),
                      dividends_page.py (what "Dividendes" shows), sales_page.py (what "Ventes" shows),
+                     mcp_switch.py (is the MCP server on?),
                      history_lists.py (their groups by year and filters), tax_data.py (what both
                      Tax reports read), tax_report.py (the French one), french_scale.py (its
                      progressive scale), dutch_report.py (the Dutch one), dutch_home.py (its main
