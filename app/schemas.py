@@ -520,7 +520,7 @@ class EnvelopeForm(BaseModel):
     @field_validator("site", mode="before")
     @classmethod
     def _site(cls, value: Any) -> str | None:
-        return check_text(value, 200)
+        return check_text(" ".join(str(value or "").split()), 200)  # one line
 
     @field_validator("how_to_get_statements", mode="before")
     @classmethod

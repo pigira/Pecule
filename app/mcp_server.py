@@ -58,9 +58,9 @@ def build_mcp_server(session_factory: sessionmaker[Session]) -> MCPServer:
 
     @server.tool(annotations=READ_ONLY)
     def list_envelopes() -> EnvelopeList:
-        """List the accounts of the user (called Envelopes, "comptes" in French): name, type,
-        site of the broker, and how the user gets the statements there. The last two are free
-        text typed by the user, null when not filled in. No value nor gain is given."""
+        """List the Envelopes of the user (an "account" in the interface, "compte" in French):
+        name, type, site of the broker, and how the user gets the Statements there. The last two
+        are free text typed by the user, null when not filled in. No value nor gain is given."""
         with reading() as session:
             return EnvelopeList(
                 envelopes=[

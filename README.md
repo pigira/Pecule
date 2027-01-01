@@ -464,6 +464,8 @@ properties and their loans, and none can change anything.
    claude mcp add --transport http --scope user pecule http://127.0.0.1:8000/mcp
    ```
 
+   When Pécule is in English, the command shown ends with `--header "Pecule-Language: en"`, for the
+   messages of its tools to be in English too.
 4. In Claude Code, `/mcp` shows `pecule` as connected. Ask for example "Which accounts do I have in
    Pécule?".
 

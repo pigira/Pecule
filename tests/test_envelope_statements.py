@@ -110,3 +110,8 @@ def test_a_file_with_another_site_is_not_taken_for_the_same(client: TestClient) 
 def test_the_template_shows_how_to_fill_them_in() -> None:
     header = envelopes_template().partition("\n")[0]
     assert header.endswith(",country,site,how_to_get_statements")
+
+
+def test_the_site_stays_on_one_line(client: TestClient) -> None:
+    Importer(client, "envelopes").run('name,envelope_type,site\nPEA Démo,pea,"un\ndeux"\n')
+    assert 'value="un deux"' in edit_form(client, 1)  # "Compte par défaut" gave way to it

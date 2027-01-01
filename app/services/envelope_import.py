@@ -127,8 +127,8 @@ def _values(envelope: Envelope | EnvelopeForm) -> list[object]:
 
 
 def _is_same(known: Envelope, form: EnvelopeForm) -> bool:
-    """An older export has none of the later columns, and says nothing about them: what it leaves
-    empty is not a difference."""
+    """An older export lacks some of the later columns, and says nothing about them: what a file
+    leaves empty is not a difference."""
     unsaid = {name: getattr(known, name) for name in LATER_COLUMNS if getattr(form, name) is None}
     return _values(known) == _values(form.model_copy(update=unsaid))
 

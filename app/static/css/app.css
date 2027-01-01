@@ -589,7 +589,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline-offs
   border-top: 1px solid var(--border);
 }
 .settings-list dt { color: var(--text-2); }
-/* Shown again after a choice (/settings#display), clear of the top bar. */
+/* Shown again after a choice (/settings#display, /settings#mcp), clear of the top bar. */
 #display, #mcp { scroll-margin-top: 100px; }
 .command { margin-top: 10px; padding: 10px 14px; border-radius: var(--radius-small); background: var(--surface-raised); }
 .command code { user-select: all; }
