@@ -26,6 +26,10 @@ COST_FIELDS = (
     "exit_tax_rate_after_pct",
 )
 
+# Where the Statements are and how to get them, in free text (columns of Envelope, fields of
+# EnvelopeForm and columns of the CSV file share these names).
+STATEMENT_FIELDS = ("site", "how_to_get_statements")
+
 # Defaults each Envelope type suggests: the exit tax only, since fees depend on the
 # broker. Rates as of DEFAULTS_AS_OF, with their sources in DECISIONS.md (#54):
 # PFU 12.8 % + social charges 18.6 % (17.2 % on assurance-vie); 5 years for a PEA,
@@ -179,5 +183,5 @@ def apply_fields(envelope: Envelope, form: EnvelopeForm) -> None:
     envelope.broker = form.broker
     envelope.opening_date = form.opening_date
     envelope.country = form.country
-    for name in COST_FIELDS:
+    for name in (*STATEMENT_FIELDS, *COST_FIELDS):
         setattr(envelope, name, getattr(form, name))

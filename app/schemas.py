@@ -468,6 +468,15 @@ class UnitFeeForm(BaseModel):
         return self
 
 
+def check_text(value: Any, longest: int) -> str | None:
+    """A free text, which may have several lines. Refused rather than cut when it is too long."""
+    # A browser sends the line breaks of a text area as CRLF.
+    text = str(value or "").replace("\r\n", "\n").strip()
+    if len(text) > longest:
+        raise ValueError(t("{count} caractères au maximum", count=longest))
+    return text or None
+
+
 class EnvelopeForm(BaseModel):
     """An envelope ("compte") as submitted from Paramètres > Comptes."""
 
@@ -476,6 +485,8 @@ class EnvelopeForm(BaseModel):
     broker: str | None = None
     opening_date: OptionalDate = None
     country: str | None = None  # an ISO code
+    site: str | None = None
+    how_to_get_statements: str | None = None
     # Cost properties: percentages as typed (0,5 = 0.5 %), amounts in EUR, empty = None.
     management_fee_pct: OptionalDecimal = None
     custody_fee_pct: OptionalDecimal = None
@@ -505,6 +516,16 @@ class EnvelopeForm(BaseModel):
     @classmethod
     def _country(cls, value: Any) -> str | None:
         return check_country(value)
+
+    @field_validator("site", mode="before")
+    @classmethod
+    def _site(cls, value: Any) -> str | None:
+        return check_text(" ".join(str(value or "").split()), 200)  # one line
+
+    @field_validator("how_to_get_statements", mode="before")
+    @classmethod
+    def _how_to_get_statements(cls, value: Any) -> str | None:
+        return check_text(value, 2000)
 
     @field_validator("opening_date")
     @classmethod

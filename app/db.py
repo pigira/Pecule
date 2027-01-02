@@ -23,7 +23,7 @@ from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from app.timeutil import utc_now
 
-SCHEMA_VERSION = 13
+SCHEMA_VERSION = 14
 
 
 class Base(DeclarativeBase):
@@ -118,6 +118,9 @@ def init_db(engine: Engine) -> None:
             version = 12
         if version == 12:
             _add_columns(connection, V13_COLUMNS, version=13)
+            version = 13
+        if version == 13:
+            _add_columns(connection, V14_COLUMNS, version=14)
         connection.commit()
 
     with Session(engine) as session:
@@ -273,6 +276,13 @@ V8_COLUMNS = {"envelopes": {"country": "VARCHAR(2)"}}
 V13_COLUMNS = {
     "properties": {"main_home_since": "DATE"},
     "loans": {"interest_deductible": "BOOLEAN"},
+}
+
+
+# ---- version 13 -> 14: where the Statements of an Envelope are ---------------------
+
+V14_COLUMNS = {
+    "envelopes": {"site": "VARCHAR(200)", "how_to_get_statements": "VARCHAR(2000)"},
 }
 
 

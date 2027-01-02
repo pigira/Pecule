@@ -11,9 +11,9 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app import db
-from app.db import SCHEMA_VERSION, init_db, make_engine
+from app.db import SCHEMA_VERSION, init_db, make_engine, make_session_factory
 from app.models import Asset, Envelope, SchemaVersion, Transaction
-from app.services import envelopes
+from app.services import envelopes, mcp_switch
 
 # The schema as version 1 of the application created it, verbatim.
 V1_SCHEMA = """
@@ -427,13 +427,33 @@ INSERT INTO fx_rates VALUES ('USD', '2026-11-20', 1.1, 'ecb', '2026-11-20 10:00:
 )
 
 
+# Added to the envelopes by version 14.
+V14_COLUMNS = "site, how_to_get_statements"
+
+
+def with_empty_columns(
+    before: dict[str, tuple[str, list[tuple]]], added: dict[str, str] | None = None
+) -> dict[str, tuple[str, list[tuple]]]:
+    """The tables as today's version leaves them: their new columns at the end, empty. `added`:
+    by table, the columns newer than the database, but for those of version 14."""
+    added = {"envelopes": V14_COLUMNS, **(added or {})}
+    return {
+        table: (
+            ", ".join(filter(None, (columns, added.get(table)))),
+            [(*row, *[None] * len(added.get(table, "").split())) for row in kept],
+        )
+        for table, (columns, kept) in before.items()
+    }
+
+
 def assert_kept(path: Path, before: dict[str, tuple[str, list[tuple]]]) -> None:
-    """Every value is still there; the only new column of these tables is empty (version 8)."""
+    """Every value is still there; the new columns of these tables are empty (versions 8, 14)."""
     for table, (old_columns, old_rows) in before.items():
         assert rows(path, table, old_columns) == old_rows
-        added = ", country" if table == "envelopes" else ""
+        added = f", country, {V14_COLUMNS}" if table == "envelopes" else ""
         assert columns_of(path, table) == old_columns + added
-    assert {country for (country,) in rows(path, "envelopes", "country")} == {None}
+    new_columns = f"country, {V14_COLUMNS}"
+    assert set(rows(path, "envelopes", new_columns)) == {(None, None, None)}
 
 
 def test_v4_migration_only_adds_a_table(tmp_path: Path) -> None:
@@ -574,7 +594,8 @@ def test_v8_migration_only_adds_a_table(tmp_path: Path) -> None:
     init_db(engine)
     init_db(engine)  # up to date: no second backup
 
-    assert {table: (columns_of(path, table), rows(path, table)) for table in tables} == before
+    after = {table: (columns_of(path, table), rows(path, table)) for table in tables}
+    assert after == with_empty_columns(before)
     assert rows(path, "recorded_splits") == []  # what the provider published is not recorded
     assert rows(path, "schema_version", "version") == [(SCHEMA_VERSION,)]
     (backup,) = (tmp_path / "backups").iterdir()
@@ -619,7 +640,8 @@ def test_v9_migration_keeps_every_row_and_the_lot_of_every_income(tmp_path: Path
     init_db(engine)
     init_db(engine)  # up to date: no second backup
 
-    assert {table: (columns_of(path, table), rows(path, table)) for table in tables} == before
+    after = {table: (columns_of(path, table), rows(path, table)) for table in tables}
+    assert after == with_empty_columns(before)
     with closing(sqlite3.connect(path)) as connection:
         assert connection.execute(links).fetchall() == [(1, 2)]
         assert connection.execute("PRAGMA foreign_key_check").fetchall() == []
@@ -672,7 +694,8 @@ def test_v10_migration_only_adds_tables(tmp_path: Path) -> None:
     init_db(engine)
     init_db(engine)  # up to date: no second backup
 
-    assert {table: (columns_of(path, table), rows(path, table)) for table in tables} == before
+    after = {table: (columns_of(path, table), rows(path, table)) for table in tables}
+    assert after == with_empty_columns(before)
     assert rows(path, "properties") == rows(path, "property_costs") == []
     assert rows(path, "schema_version", "version") == [(SCHEMA_VERSION,)]
     (backup,) = (tmp_path / "backups").iterdir()
@@ -726,15 +749,6 @@ INSERT INTO property_costs VALUES
 )
 
 
-def with_empty_columns(
-    table: str, columns: str, kept: list[tuple], added: dict[str, str]
-) -> tuple[str, list[tuple]]:
-    """A table as version 13 leaves it: its new column at the end, empty."""
-    if table not in added:
-        return columns, kept
-    return f"{columns}, {added[table]}", [(*row, None) for row in kept]
-
-
 def test_v11_migration_only_adds_tables(tmp_path: Path) -> None:
     path = old_database(tmp_path, V11_DATABASE)
     with closing(sqlite3.connect(path)) as connection:
@@ -748,10 +762,8 @@ def test_v11_migration_only_adds_tables(tmp_path: Path) -> None:
     init_db(engine)
     init_db(engine)  # up to date: no second backup
 
-    assert {table: (columns_of(path, table), rows(path, table)) for table in tables} == {
-        table: with_empty_columns(table, *found, {"properties": "main_home_since"})
-        for table, found in before.items()
-    }
+    after = {table: (columns_of(path, table), rows(path, table)) for table in tables}
+    assert after == with_empty_columns(before, {"properties": "main_home_since"})
     assert rows(path, "loans") == rows(path, "loan_changes") == []
     assert rows(path, "schema_version", "version") == [(SCHEMA_VERSION,)]
     (backup,) = (tmp_path / "backups").iterdir()
@@ -816,15 +828,74 @@ def test_v12_migration_adds_two_columns_and_two_tables(tmp_path: Path) -> None:
     init_db(engine)  # up to date: no second backup
 
     added = {"properties": "main_home_since", "loans": "interest_deductible"}
-    assert {table: (columns_of(path, table), rows(path, table)) for table in tables} == {
-        table: with_empty_columns(table, *found, added) for table, found in before.items()
-    }
+    after = {table: (columns_of(path, table), rows(path, table)) for table in tables}
+    assert after == with_empty_columns(before, added)
     # A notary cost keeps its category, which now asks which deed it paid for.
     assert "notary" in {row[3] for row in rows(path, "property_costs")}
     assert rows(path, "woz_values") == rows(path, "loan_interests") == []
-    assert rows(path, "schema_version", "version") == [(SCHEMA_VERSION,)] == [(13,)]
+    assert rows(path, "schema_version", "version") == [(SCHEMA_VERSION,)]
     (backup,) = (tmp_path / "backups").iterdir()
     assert backup.name.startswith("old-v12-")
+    assert {table: (columns_of(backup, table), rows(backup, table)) for table in tables} == before
+
+
+# ---- version 14: where the Statements are, and the switch of the MCP server --------
+
+V13_DATABASE = (
+    V12_DATABASE.replace(
+        "INSERT INTO schema_version VALUES (12,", "INSERT INTO schema_version VALUES (13,"
+    )
+    + """
+ALTER TABLE properties ADD COLUMN main_home_since DATE;
+ALTER TABLE loans ADD COLUMN interest_deductible BOOLEAN;
+CREATE TABLE woz_values (
+    id INTEGER NOT NULL,
+    property_id INTEGER NOT NULL,
+    year INTEGER NOT NULL,
+    amount_eur FLOAT NOT NULL,
+    created_at DATETIME NOT NULL,
+    PRIMARY KEY (id),
+    CONSTRAINT uq_woz_values_property_year UNIQUE (property_id, year),
+    CONSTRAINT ck_woz_values_amount CHECK (amount_eur > 0),
+    FOREIGN KEY(property_id) REFERENCES properties (id)
+);
+CREATE TABLE loan_interests (
+    id INTEGER NOT NULL,
+    loan_id INTEGER NOT NULL,
+    year INTEGER NOT NULL,
+    amount_eur FLOAT NOT NULL,
+    created_at DATETIME NOT NULL,
+    PRIMARY KEY (id),
+    CONSTRAINT uq_loan_interests_loan_year UNIQUE (loan_id, year),
+    CONSTRAINT ck_loan_interests_amount CHECK (amount_eur >= 0),
+    FOREIGN KEY(loan_id) REFERENCES loans (id)
+);
+INSERT INTO woz_values VALUES (1, 1, 2025, 410000.0, '2026-12-30 10:00:00');
+INSERT INTO loan_interests VALUES (1, 1, 2025, 8123.45, '2026-12-30 10:00:00');
+"""
+)
+
+
+def test_v13_migration_keeps_every_row_and_leaves_the_mcp_server_off(tmp_path: Path) -> None:
+    path = old_database(tmp_path, V13_DATABASE)
+    with closing(sqlite3.connect(path)) as connection:
+        found = connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+        tables = sorted(name for (name,) in found if name != "schema_version")
+    assert len(tables) == 17
+    before = {table: (columns_of(path, table), rows(path, table)) for table in tables}
+    assert all(kept for _, kept in before.values())
+
+    engine = make_engine(f"sqlite:///{path}")
+    init_db(engine)
+    init_db(engine)  # up to date: no second backup
+
+    after = {table: (columns_of(path, table), rows(path, table)) for table in tables}
+    assert after == with_empty_columns(before)
+    with make_session_factory(engine)() as session:
+        assert not mcp_switch.is_on(session)
+    assert rows(path, "schema_version", "version") == [(SCHEMA_VERSION,)] == [(14,)]
+    (backup,) = (tmp_path / "backups").iterdir()
+    assert backup.name.startswith("old-v13-")
     assert {table: (columns_of(backup, table), rows(backup, table)) for table in tables} == before
 
 
@@ -843,6 +914,7 @@ def test_v12_migration_adds_two_columns_and_two_tables(tmp_path: Path) -> None:
         "loan_changes",
         "woz_values",
         "loan_interests",
+        "mcp_switch",
     ],
 )
 @pytest.mark.parametrize(

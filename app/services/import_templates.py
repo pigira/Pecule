@@ -103,6 +103,8 @@ def envelopes_template() -> str:
                 "exit_tax_threshold_years": "5",
                 "exit_tax_rate_after_pct": "18.6",
                 "country": "FR",
+                "site": "www.exemple-bourse.fr",
+                "how_to_get_statements": "Menu Documents : un fichier PDF par ordre",
             },
             {"name": EXAMPLE, "envelope_type": "cto", "exit_tax_rate_before_pct": "31.4"},
         ],

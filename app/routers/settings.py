@@ -10,14 +10,16 @@ from app.config import Settings
 from app.countries import country_choices
 from app.db import get_session
 from app.formatting import format_date, format_input_number
-from app.i18n import t
+from app.i18n import is_english, t
 from app.models import Asset, Envelope, Income, Property, Transaction
 from app.schemas import EnvelopeForm, form_errors
-from app.services import envelopes
+from app.security import MCP_PATH
+from app.services import envelopes, mcp_switch
 from app.services.errors import FormError
 from app.timeutil import local_today
 from app.web import (
     LANGUAGE_FIELD,
+    LANGUAGE_HEADER,
     confirm,
     get_fx_provider,
     get_price_provider,
@@ -67,6 +69,18 @@ def choose_language(data: dict[str, str] = Depends(read_form)) -> RedirectRespon
     response = RedirectResponse("/settings#display", status_code=303)
     remember_language(response, data.get(LANGUAGE_FIELD))
     return response
+
+
+@router.post("/settings/mcp")
+def switch_mcp_server(
+    data: dict[str, str] = Depends(read_form), session: Session = Depends(get_session)
+) -> RedirectResponse:
+    """Turns the MCP server on or off, at once. Any other choice changes nothing."""
+    choice = data.get("mcp")
+    if choice in ("on", "off"):
+        mcp_switch.turn(session, on=choice == "on")
+    # The fragment gives the focus back near the button.
+    return RedirectResponse("/settings#mcp", status_code=303)
 
 
 @router.post("/settings/envelopes", response_class=HTMLResponse)
@@ -166,6 +180,7 @@ def _envelope_values(envelope: Envelope) -> dict[str, str]:
         "envelope_type": envelope.envelope_type,
         "broker": envelope.broker or "",
         "country": envelope.country or "",
+        **{name: getattr(envelope, name) or "" for name in envelopes.STATEMENT_FIELDS},
         "opening_date": format_date(envelope.opening_date) if envelope.opening_date else "",
         **{name: format_input_number(getattr(envelope, name)) for name in envelopes.COST_FIELDS},
     }
@@ -178,6 +193,14 @@ def _default_values(envelope_type: str) -> dict[str, str]:
         "envelope_type": envelope_type,
         **{name: format_input_number(value) for name, value in defaults.items()},
     }
+
+
+def _mcp_command(request: Request) -> str:
+    """Adds the MCP server to Claude Code, at the address the user opened Pécule with. A request
+    without a language is answered in French: in English, the command asks for English."""
+    address = str(request.base_url).rstrip("/") + MCP_PATH
+    command = f"claude mcp add --transport http --scope user pecule {address}"
+    return f'{command} --header "{LANGUAGE_HEADER}: en"' if is_english() else command
 
 
 def _render_settings(
@@ -199,6 +222,8 @@ def _render_settings(
         envelope_types=envelopes.ENVELOPE_TYPE_LABELS,
         effective_opening_date=envelopes.effective_opening_date,
         envelope_error=envelope_error,
+        mcp_is_on=mcp_switch.is_on(session),
+        mcp_command=_mcp_command(request),
     )
     return render(request, "settings.html", context, status_code=422 if envelope_error else 200)
 

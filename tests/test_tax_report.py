@@ -594,8 +594,8 @@ def test_the_country_of_an_account_is_typed_exported_and_imported(client: TestCl
     client.post("/settings/envelopes", data={**form, "country": "DE"})
     assert '<option value="DE" selected' in client.get("/settings/envelopes/2/edit").text
     text = client.get("/export/envelopes.csv").text
-    assert text.splitlines()[0].endswith(",created_at,country")
-    assert text.splitlines()[2].endswith(",DE")
+    assert text.splitlines()[0].endswith(",created_at,country,site,how_to_get_statements")
+    assert text.splitlines()[2].endswith(",DE,,")
 
     refused = client.post("/settings/envelopes", data={**form, "name": "x", "country": "QQ"})
     assert refused.status_code == 422 and "Pays inconnu" in refused.text

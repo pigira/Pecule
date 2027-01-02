@@ -8,7 +8,8 @@ http://127.0.0.1:8000. These checks close the two classic doors:
   defeats "DNS rebinding", where a hostile domain is made to resolve to
   127.0.0.1 so that its scripts can read the portfolio.
 * Origin check: refuses state-changing requests (POST, DELETE...) sent from
-  another site ("cross-site request forgery").
+  another site ("cross-site request forgery"). At the address of the MCP server,
+  it refuses every request of another site, whatever the method.
 """
 
 from urllib.parse import urlsplit
@@ -18,13 +19,16 @@ from starlette.requests import Request
 from starlette.responses import PlainTextResponse, Response
 
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
+MCP_PATH = "/mcp"
 
 
 class SameOriginMiddleware(BaseHTTPMiddleware):
-    """Reject writes whose Origin header names another site."""
+    """Reject writes, and any request to the MCP server, whose Origin header names another
+    site."""
 
     async def dispatch(self, request: Request, call_next) -> Response:
-        if request.method not in SAFE_METHODS and not _is_same_origin(request):
+        is_guarded = request.method not in SAFE_METHODS or request.url.path == MCP_PATH
+        if is_guarded and not _is_same_origin(request):
             return PlainTextResponse("Cross-site request refused", status_code=403)
         return await call_next(request)
 
