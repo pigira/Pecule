@@ -684,3 +684,17 @@ GitHub issue #88, the first of the five of 333.
 | 414 | The descriptions of the tools are in English only. The messages meant for the user are in both languages. | The AI reads the descriptions, the user does not. |
 | 415 | "Site" holds 200 characters, "Comment récupérer les relevés" 2,000 on several lines. A longer text is refused, not cut. | Half an instruction would mislead without a sign. |
 | 416 | A file that leaves these two columns empty, or does not have them, says nothing about them: the row is the same as the stored Envelope. | The rule of the country, for older exports. |
+
+## Extension for Claude Desktop
+
+GitHub issue #89, the second of the five of 333.
+
+| # | Decision | Why |
+|---|---|---|
+| 417 | The extension is one script without any package, run by the Node.js of Claude Desktop. | The log of Claude Desktop 20.12914 says "Using built-in Node.js" for an installed extension, and that version carries Node.js 24. Nothing to install, build or update. |
+| 418 | Pécule makes the file at each download, from its sources. It is neither kept in the repository nor built beforehand. | No build step and no Node to run Pécule (the issue asks for it). The address and the language of the page go in the file, and a file kept apart could differ from its script. |
+| 419 | Only the address is asked, with the one Pécule was opened with already filled in. An address without `http://`, or that of a page, is understood. | One thing to check rather than to type. |
+| 420 | The extension always starts. While Pécule does not answer, it has one tool, `pecule_connection`, that says why. After any call that Pécule did not answer, it tries again every 10 seconds, then tells Claude that the tools may have changed. | Claude Desktop disconnects an extension that stops, and only its log says why. Pécule is often started after Claude Desktop. |
+| 421 | It tells apart: stopped (the machine refuses the connection), unreachable (no answer), too slow (30 seconds), a name missing from `ALLOWED_HOSTS`, another program, and an address that is not one. That the MCP server is off is said by the tools of Pécule (411). | Each one is solved in a different place. |
+| 422 | The messages of the extension are in the catalogue of Pécule and written in the file, in the language of the page it is downloaded from. Changing the language means downloading it again. | One place for the translations (ADR 0004). Claude Desktop does not give its language to an extension. |
+| 423 | It refuses `server/discover`, the start of the newest MCP protocol, so that Claude uses `initialize`. | One way of starting to support, also while Pécule is stopped. |

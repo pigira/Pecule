@@ -449,16 +449,23 @@ One file for the properties, their acquisition costs, their works, their loans a
 
 ## Connecting an AI tool
 
-Pécule has an MCP server: an AI tool on your computer, such as Claude Code, can read your accounts
-through it. For now it has one tool, `list_envelopes`, which gives the name and the type of each
+Pécule has an MCP server: an AI tool on your computer, such as Claude Desktop or Claude Code, can read
+your accounts through it. For now it has one tool, `list_envelopes`, which gives the name and the type of each
 account, and the two texts of its form, under "Relevés" ("Statements"): "Site" and "Comment récupérer
 les relevés". Never write a login or a password there. No tool gives a value, a gain or a tax, nor the
 properties and their loans, and none can change anything.
 
 1. Start Pécule. The AI tool does not start it.
 2. In Paramètres, under "Outil d'IA" ("AI tool"), click "Activer le serveur MCP". It is off by default.
-3. Copy the command shown there into a terminal, on the computer where Claude Code is installed. With
-   the default address, it is:
+3. Connect Claude Code or Claude Desktop, as below.
+
+"Désactiver le serveur MCP" applies at once: the tools refuse to answer, even if the AI tool is still
+connected.
+
+### Claude Code
+
+1. Copy the command shown in Paramètres into a terminal, on the computer where Claude Code is
+   installed. With the default address, it is:
 
    ```bash
    claude mcp add --transport http --scope user pecule http://127.0.0.1:8000/mcp
@@ -466,11 +473,41 @@ properties and their loans, and none can change anything.
 
    When Pécule is in English, the command shown ends with `--header "Pecule-Language: en"`, for the
    messages of its tools to be in English too.
-4. In Claude Code, `/mcp` shows `pecule` as connected. Ask for example "Which accounts do I have in
+2. In Claude Code, `/mcp` shows `pecule` as connected. Ask for example "Which accounts do I have in
    Pécule?".
 
-"Désactiver le serveur MCP" applies at once: the tools refuse to answer, even if Claude Code is still
-connected. To remove it from Claude Code as well: `claude mcp remove --scope user pecule`.
+To remove it from Claude Code: `claude mcp remove --scope user pecule`.
+
+### Claude Desktop
+
+Claude Desktop goes through a small extension, which passes its calls on to Pécule. It uses the
+Node.js that comes with Claude Desktop: there is nothing else to install.
+
+1. Open Pécule on the computer where Claude Desktop is installed. In Paramètres, click "Télécharger
+   l'extension" ("Download the extension"): it saves `pecule.mcpb`, in the language of the page.
+2. In Claude Desktop, open the settings, then Extensions, the advanced settings, and "Install
+   Extension…". Choose the file.
+3. Check the address: the one you open Pécule with is already there. Save, and turn the extension on.
+4. Ask for example "Which accounts do I have in Pécule?".
+
+When Pécule does not answer, Claude says whether it is stopped, unreachable, or its MCP server off,
+and what to do. If Claude Desktop was started first, it only sees a tool named `pecule_connection`
+until Pécule answers. If the tools of Pécule do not follow, turn the extension off and on again. On a
+Mac, Claude may need to be allowed under System Settings, Privacy & Security, Local Network, to reach
+Pécule on another machine.
+
+A new tool in Pécule needs no new extension: restart Claude Desktop if it does not show. Download it
+again only to change its language, or to get a newer version of the extension itself.
+
+**How the file is made.** Nothing is built beforehand, and Pécule needs no Node.js: at each download,
+`app/services/claude_desktop.py` zips a manifest, `app/claude_desktop/relay.js` as it is, and its texts.
+The same version, address and language give the same file. After a change to what it holds, raise
+`VERSION` in that module. The tests run the downloaded file, with the Node.js of your computer, and are
+skipped without one. To check the manifest with the official tool, unpack the file, then:
+
+```bash
+npx @anthropic-ai/mcpb validate manifest.json
+```
 
 ### What leaves your computer
 
@@ -484,7 +521,8 @@ If Pécule runs on another machine of your home network (a NAS, for instance):
 1. In the `.env` of that machine, add the name you open Pécule with, without `http://` nor port:
    `ALLOWED_HOSTS=127.0.0.1,localhost,nas.local`.
 2. Let Pécule answer to the network, and restart it: `uvicorn app.main:app --host 0.0.0.0`.
-3. From your computer, open `http://nas.local:8000/settings`. The command shown there has that address.
+3. From your computer, open `http://nas.local:8000/settings`. The command and the extension
+   you get there have that address.
 
 An unknown name is refused, and so is a request sent by the page of another website. There is no
 password: anyone on that network can open Pécule, and what it sends is not encrypted. Do this only on
@@ -820,6 +858,7 @@ app/
   translations.py    the English catalogue, keyed by the French text
   security.py        Host and Origin checks
   mcp_server.py      MCP server: the tools an AI tool can call
+  claude_desktop/    relay.js: the script of the extension for Claude Desktop
   providers/         base.py (interfaces), yahoo.py, frankfurter.py, mock.py, demo.py
   web.py             helpers shared by the routers
   timeutil.py        dates and time zone
@@ -834,6 +873,7 @@ app/
                      expected.py (published dividends: refresh, what is expected),
                      dividends_page.py (what "Dividendes" shows), sales_page.py (what "Ventes" shows),
                      mcp_switch.py (is the MCP server on?),
+                     claude_desktop.py (the extension for Claude Desktop, made at each download),
                      history_lists.py (their groups by year and filters), tax_data.py (what both
                      Tax reports read), tax_report.py (the French one), french_scale.py (its
                      progressive scale), dutch_report.py (the Dutch one), dutch_home.py (its main

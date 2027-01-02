@@ -1,7 +1,7 @@
 """Paramètres: the settings page and its "Comptes" section (add, edit, delete envelopes)."""
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from pydantic import ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -14,7 +14,7 @@ from app.i18n import is_english, t
 from app.models import Asset, Envelope, Income, Property, Transaction
 from app.schemas import EnvelopeForm, form_errors
 from app.security import MCP_PATH
-from app.services import envelopes, mcp_switch
+from app.services import claude_desktop, envelopes, mcp_switch
 from app.services.errors import FormError
 from app.timeutil import local_today
 from app.web import (
@@ -81,6 +81,19 @@ def switch_mcp_server(
         mcp_switch.turn(session, on=choice == "on")
     # The fragment gives the focus back near the button.
     return RedirectResponse("/settings#mcp", status_code=303)
+
+
+@router.get("/settings/claude-desktop.mcpb")
+def download_claude_desktop_extension(request: Request) -> Response:
+    """It suggests the address the user opened Pécule with."""
+    return Response(
+        claude_desktop.build_extension(_address(request), language_header=LANGUAGE_HEADER),
+        media_type="application/octet-stream",  # as a zip file, Safari would unpack it
+        headers={
+            "Content-Disposition": f'attachment; filename="{claude_desktop.FILE_NAME}"',
+            "Cache-Control": "no-store",
+        },
+    )
 
 
 @router.post("/settings/envelopes", response_class=HTMLResponse)
@@ -195,11 +208,15 @@ def _default_values(envelope_type: str) -> dict[str, str]:
     }
 
 
+def _address(request: Request) -> str:
+    """The address the user opened Pécule with."""
+    return str(request.base_url).rstrip("/")
+
+
 def _mcp_command(request: Request) -> str:
     """Adds the MCP server to Claude Code, at the address the user opened Pécule with. A request
     without a language is answered in French: in English, the command asks for English."""
-    address = str(request.base_url).rstrip("/") + MCP_PATH
-    command = f"claude mcp add --transport http --scope user pecule {address}"
+    command = f"claude mcp add --transport http --scope user pecule {_address(request)}{MCP_PATH}"
     return f'{command} --header "{LANGUAGE_HEADER}: en"' if is_english() else command
 
 
