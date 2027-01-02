@@ -49,7 +49,7 @@ def test_it_is_a_file_to_save(client: TestClient) -> None:
     answer = client.get(URL)
     assert answer.headers["content-disposition"] == 'attachment; filename="pecule.mcpb"'
     names = download(client).namelist()
-    assert names == ["manifest.json", "server/relay.js", "server/texts.json"]
+    assert names == ["manifest.json", "server/relay.js", "server/config.json"]
 
 
 def test_the_same_download_gives_the_same_file(client: TestClient) -> None:
@@ -113,7 +113,9 @@ class Extension:
             self.notifications.append(message["method"])
 
     def _write(self, message: dict[str, Any]) -> None:
-        self.process.stdin.write(json.dumps({"jsonrpc": "2.0", **message}) + "\n")
+        self.process.stdin.write(
+            json.dumps({"jsonrpc": "2.0", **message}, ensure_ascii=False) + "\n"
+        )
         self.process.stdin.flush()
 
     def start(self) -> dict[str, Any]:
@@ -237,22 +239,41 @@ def test_it_starts_before_pecule_then_finds_its_tools(app_on: FastAPI, start: St
 
     with pecule(app_on, port):
         is_error, text = extension.call("pecule_connection")
-        assert not is_error and "Pécule répond" in text
+        assert not is_error and "Pécule répond" in text and "Paramètres" in text
         assert extension.notifications == ["notifications/tools/list_changed"]
         assert extension.tools() == ["list_envelopes"]
         assert not extension.call("list_envelopes")[0]
 
 
 @needs_node
-def test_pecule_stopped_then_started_again(app_on: FastAPI, settings: Settings, start: Start):
+def test_pecule_stopped_then_started_again(
+    app_on: FastAPI, settings: Settings, start: Start
+) -> None:
     with pecule(app_on) as port:
         extension = start(f"http://127.0.0.1:{port}")
         extension.start()
         assert not extension.call("list_envelopes")[0]
     is_error, text = extension.call("list_envelopes")
     assert is_error and "Pécule est arrêté" in text
-    with pecule(create_app(settings), port):
+    with pecule(create_app(settings), port):  # the switch is kept in the database
         assert not extension.call("list_envelopes")[0]
+    # It may have been updated meanwhile: Claude reads the list of the tools again.
+    assert extension.notifications == ["notifications/tools/list_changed"]
+
+
+@needs_node
+def test_a_separator_that_json_allows_does_not_cut_a_message(app_on: FastAPI, start: Start) -> None:
+    with pecule(app_on) as port:
+        extension = start(f"http://127.0.0.1:{port}")
+        extension.start()
+
+        def echo(text: str) -> str:
+            return text
+
+        app_on.state.mcp_server.add_tool(echo)
+        text = "one\u2028two\u2029é"
+        answer = extension.ask("tools/call", name="echo", arguments={"text": text})
+    assert answer["result"]["content"][0]["text"] == text
 
 
 @needs_node
@@ -264,7 +285,7 @@ def test_a_machine_that_is_not_found_is_unreachable(start: Start) -> None:
 
 
 @needs_node
-def test_a_name_that_pecule_does_not_know(app_on: FastAPI, settings: Settings, start: Start):
+def test_a_name_that_pecule_does_not_know(settings: Settings, start: Start) -> None:
     hosts = settings.model_copy(update={"allowed_hosts": "nas.local"})
     with pecule(create_app(hosts)) as port:
         extension = start(f"http://127.0.0.1:{port}")
@@ -273,11 +294,11 @@ def test_a_name_that_pecule_does_not_know(app_on: FastAPI, settings: Settings, s
     assert is_error and "ALLOWED_HOSTS" in text
 
 
-@needs_node
-def test_another_program_at_that_address(start: Start) -> None:
+@contextmanager
+def other_program(status: int) -> Iterator[int]:
     class Other(BaseHTTPRequestHandler):
         def do_POST(self) -> None:
-            self.send_response(200)
+            self.send_response(status)
             self.end_headers()
             self.wfile.write(b"<html>null</html>")
 
@@ -287,13 +308,34 @@ def test_another_program_at_that_address(start: Start) -> None:
     server = HTTPServer(("127.0.0.1", 0), Other)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
-        extension = start(f"http://127.0.0.1:{server.server_port}")
-        extension.start()
-        is_error, text = extension.call("list_envelopes")
+        yield server.server_port
     finally:
         server.shutdown()
         server.server_close()
-    assert is_error and "Un programme répond" in text
+
+
+@needs_node
+@pytest.mark.parametrize(
+    ("status", "message"),
+    [(200, "Un programme répond"), (404, "Un programme répond"), (502, "Pécule est arrêté")],
+)
+def test_another_program_or_a_proxy_at_that_address(
+    start: Start, status: int, message: str
+) -> None:
+    with other_program(status) as port:
+        extension = start(f"http://127.0.0.1:{port}")
+        extension.start()
+        is_error, text = extension.call("list_envelopes")
+    assert is_error and message in text
+
+
+@needs_node
+def test_https_typed_for_http_is_not_called_unreachable(app_on: FastAPI, start: Start) -> None:
+    with pecule(app_on) as port:
+        extension = start(f"https://127.0.0.1:{port}")
+        extension.start()
+        is_error, text = extension.call("list_envelopes")
+    assert is_error and "Vérifiez l'adresse" in text and "injoignable" not in text
 
 
 @needs_node
@@ -326,5 +368,5 @@ def test_it_answers_in_english(client: TestClient, settings: Settings, start: St
 def test_no_text_of_the_file_is_left_unused(client: TestClient) -> None:
     archive = download(client)
     script = archive.read("server/relay.js").decode()
-    texts = json.loads(archive.read("server/texts.json"))["texts"]
+    texts = json.loads(archive.read("server/config.json"))["texts"]
     assert [name for name in texts if name not in script] == []

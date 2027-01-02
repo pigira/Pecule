@@ -9,6 +9,7 @@ from pathlib import Path
 
 from app import APP_NAME
 from app.i18n import language, t
+from app.security import MCP_PATH
 
 FILE_NAME = "pecule.mcpb"
 # To raise with each change of what is in the file: Claude Desktop shows it.
@@ -17,14 +18,18 @@ RELAY = Path(__file__).resolve().parent.parent / "claude_desktop" / "relay.js"
 _SAME_DATE = (2027, 1, 1, 0, 0, 0)  # a zip file dates what it holds
 
 
-def build_extension(address: str) -> bytes:
+def build_extension(address: str, *, language_header: str) -> bytes:
     """In the current language. `address` is only the one suggested at the installation."""
+    config = {
+        "version": VERSION,
+        "path": MCP_PATH,
+        "headers": {language_header: language()},
+        "texts": _relay_texts(),
+    }
     files = {
         "manifest.json": _json(_manifest(address)),
         "server/relay.js": RELAY.read_text(encoding="utf-8"),
-        "server/texts.json": _json(
-            {"language": language(), "version": VERSION, "texts": _relay_texts()}
-        ),
+        "server/config.json": _json(config),
     }
     content = io.BytesIO()
     with zipfile.ZipFile(content, "w") as archive:
@@ -50,7 +55,7 @@ def _manifest(address: str) -> dict[str, object]:
         "description": t("Donne à Claude l'accès aux outils de votre Pécule."),
         "author": {"name": "Pierre Giraud (pigira)", "url": "https://github.com/pigira/Pecule"},
         "homepage": "https://github.com/pigira/Pecule",
-        "license": "AGPL-3.0",
+        "license": "AGPL-3.0-only",
         "server": {
             "type": "node",
             "entry_point": "server/relay.js",
@@ -96,6 +101,10 @@ def _relay_texts() -> dict[str, str]:
             "réglages de l'extension. Sur un Mac, autorisez aussi Claude dans Réglages Système, "
             "Confidentialité et sécurité, Réseau local."
         ),
+        "too_slow": t(
+            "Pécule met trop de temps à répondre à l'adresse {address}. Réessayez ; si cela "
+            "continue, redémarrez Pécule."
+        ),
         "host_refused": t(
             "Pécule refuse le nom de l'adresse {address}. Sur la machine de Pécule, ajoutez ce nom "
             "à ALLOWED_HOSTS dans le fichier .env, puis redémarrez Pécule."
@@ -109,7 +118,8 @@ def _relay_texts() -> dict[str, str]:
             "Pécule, par exemple http://127.0.0.1:8000."
         ),
         "answers_again": t(
-            "Pécule répond. Si ses outils n'apparaissent pas, désactivez puis réactivez "
-            "l'extension dans les réglages de Claude Desktop."
+            "Pécule répond. Ses outils refusent tant que son serveur MCP n'est pas activé, dans "
+            "Pécule, page Paramètres, section « Outil d'IA ». S'ils n'apparaissent pas, désactivez "
+            "puis réactivez l'extension dans les réglages de Claude Desktop."
         ),
     }

@@ -87,7 +87,7 @@ def switch_mcp_server(
 def download_claude_desktop_extension(request: Request) -> Response:
     """It suggests the address the user opened Pécule with."""
     return Response(
-        claude_desktop.build_extension(_address(request)),
+        claude_desktop.build_extension(_address(request), language_header=LANGUAGE_HEADER),
         media_type="application/octet-stream",  # as a zip file, Safari would unpack it
         headers={
             "Content-Disposition": f'attachment; filename="{claude_desktop.FILE_NAME}"',
